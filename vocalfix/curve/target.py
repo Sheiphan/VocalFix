@@ -10,6 +10,12 @@ Extra for notes flagged late_landing (when fix_landing is on):
 The note-to-note shift is smoothed over `transition_ms` so corrections fade in and out.
 Outside the region the pitch line is untouched.
 
+Expression (optional, per edit; 1 keeps it as sung):
+  each note splits into its entry (until the pitch settles), body and exit (after it leaves the note).
+  body pitch = centre + drift * (slow line - centre) + vibrato * (my pitch - slow line)
+  entry and exit keep `entry` / `exit` of their own movement, so a scoop or a fall can be softened alone.
+  The slow line is a moving average one vibrato period long (as in analysis.notes.decompose).
+
 Drawn lines (from_curves): the singer sketches the pitch they want and refines it with points.
   line      = monotone cubic through the points (never overshoots them)
   new pitch = line + humanize * my vibrato and wobble (per note; scoops, drift and note jumps excluded)
@@ -32,7 +38,59 @@ def _raised_cosine_smooth(x, n):
     return np.convolve(np.pad(x, (pad, n - 1 - pad), mode="edge"), k, mode="valid")
 
 
-def build(track, notes, regions, cfg, targets=None, fix_landing=True):
+EXPRESSION_DEFAULT = {"drift": 1.0, "vibrato": 1.0, "entry": 1.0, "exit": 1.0}
+
+
+def _settle_frames(near, run=5):
+    """Frames before the pitch first stays near the note for `run` frames (len(near) if it never does)."""
+    count = 0
+    for i, ok in enumerate(near):
+        count = count + 1 if ok else 0
+        if count >= run:
+            return i - run + 1
+    return len(near)
+
+
+def shape_expression(dev, cents, notes, cfg, expression, tol_c=25, fade_s=0.03, max_edge=0.4):
+    """Rescale each note's own movement (dev = pitch - note centre) part by part. See the module docstring."""
+    ex = {**EXPRESSION_DEFAULT, **(expression or {})}
+    if all(abs(ex[k] - 1.0) < 1e-9 for k in ex):
+        return dev
+    fs = 1 / core.FRAME_S
+    win_default = cfg["decompose"]["drift_window_s"] * fs
+    fade = max(1, int(round(fade_s * fs)))
+    out = dev.copy()
+    for note in notes:
+        if not np.isfinite(note.centre):
+            continue
+        i0, i1 = int(round(note.start * fs)), min(len(cents), int(round(note.end * fs)))
+        length = i1 - i0
+        seg = cents[i0:i1]
+        ok = np.isfinite(seg)
+        if length < 6 or ok.sum() < 4:
+            continue
+        idx = np.arange(length)
+        filled = np.where(ok, seg, np.interp(idx, idx[ok], seg[ok]))
+        # one period of the note's own 3-9 Hz movement cancels it exactly, regular vibrato or not
+        win = fs / note.vibrato_hz if note.vibrato_hz > 0 else win_default
+        slow = _movavg(filled, int(round(win)))
+        drift_part, fast_part = slow - note.centre, filled - slow
+        near = ok & (np.abs(seg - note.centre) <= tol_c)
+        cap = int(max_edge * length)
+        n_in, n_out = min(cap, _settle_frames(near)), min(cap, _settle_frames(near[::-1]))
+        entry, exit_ = np.zeros(length), np.zeros(length)
+        entry[:n_in] = 1
+        exit_[length - n_out:] = 1
+        entry, exit_ = _movavg(entry, fade), _movavg(exit_, fade)      # cross-fade the parts, no steps
+        body = np.clip(1 - entry - exit_, 0, 1)
+        total = body + entry + exit_
+        shaped = (body * (ex["drift"] * drift_part + ex["vibrato"] * fast_part)
+                  + (entry * ex["entry"] + exit_ * ex["exit"]) * (drift_part + fast_part)) / total
+        out[i0:i1] = np.where(ok, shaped, out[i0:i1])
+    return out
+
+
+def build(track, notes, regions, cfg, targets=None, fix_landing=True, expression=None):
     """track: PitchTrack (10 ms). notes: analysed notes. regions: list of (start, end) seconds.
     targets: optional {note_index: target_cents} overriding note.target (cover mode).
     Returns new f0 (Hz) on the track grid."""
@@ -73,6 +131,7 @@ def build(track, notes, regions, cfg, targets=None, fix_landing=True):
     no_note = centre_line == 0
     centre_line[no_note] = np.where(np.isfinite(cents[no_note]), cents[no_note], 0)
     dev = np.where(np.isfinite(cents), cents - centre_line, 0.0)
+    dev = shape_expression(dev, cents, notes, cfg, expression)
     dev_scoop_removed = dev * body_dev_mask
     dev_new = (1 - landing_fix) * dev + landing_fix * dev_scoop_removed
     new = centre_line + shift + rc["humanize"] * dev_new
@@ -99,7 +158,7 @@ def _fast_movement(cents, notes, cfg, fs, limit_c=40):
             continue
         idx = np.arange(len(seg))
         seg = np.where(ok, seg, np.interp(idx, idx[ok], seg[ok]))
-        win = fs / note.vibrato_hz if note.has_vibrato and note.vibrato_hz > 0 else dc["drift_window_s"] * fs
+        win = fs / note.vibrato_hz if note.vibrato_hz > 0 else dc["drift_window_s"] * fs
         part = seg - _movavg(seg, int(round(win)))
         dev[i0:i1] = np.where(np.isfinite(cents[i0:i1]), np.clip(part, -limit_c, limit_c), 0.0)
     return dev
@@ -141,7 +200,7 @@ def from_curves(track, curves, cfg, notes=None, anchor_s=0.04, ease_c_per_s=2000
             continue
         line = line_from_points(points, np.arange(i0, i1) / fs)
         sung = cents[i0:i1]
-        wanted = line + rc["humanize"] * dev[i0:i1]
+        wanted = line + rc["humanize"] * rc.get("vibrato", 1.0) * dev[i0:i1]
         target = sung + rc["strength"] * (wanted - sung)
         gap = np.abs(target - sung)
         voiced = np.flatnonzero(np.isfinite(gap))

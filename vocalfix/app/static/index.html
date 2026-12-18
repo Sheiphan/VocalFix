@@ -210,6 +210,10 @@
         <details class="subpanel" id="pitchOptions">
           <summary>Expression &amp; glide</summary>
           <label class="knob" for="kHumanize" title="How much of your natural pitch movement (vibrato, wobble) to keep"><span>Humanize</span><input type="range" id="kHumanize" min="0" max="1.5" step="0.05" value="1"><output for="kHumanize">100%</output></label>
+          <label class="knob" for="kVibrato" title="Scale your own vibrato: 0% removes it, 150% deepens it. The note centre is set by the target."><span>Vibrato</span><input type="range" id="kVibrato" min="0" max="1.5" step="0.05" value="1"><output for="kVibrato">100%</output></label>
+          <label class="knob" for="kDrift" title="Keep the slow drift in the body of each note. 0% holds the note steady and keeps your vibrato."><span>Drift</span><input type="range" id="kDrift" min="0" max="1" step="0.05" value="1"><output for="kDrift">100%</output></label>
+          <label class="knob" for="kEntry" title="Keep the scoop into each note. 0% lands straight on the note."><span>Entry</span><input type="range" id="kEntry" min="0" max="1" step="0.05" value="1"><output for="kEntry">100%</output></label>
+          <label class="knob" for="kExit" title="Keep the fall or slide at the end of each note. 0% holds the note to its end."><span>Exit</span><input type="range" id="kExit" min="0" max="1" step="0.05" value="1"><output for="kExit">100%</output></label>
           <label class="knob" for="kTransition" title="How quickly the pitch glides between notes"><span>Glide</span><input type="range" id="kTransition" min="10" max="250" step="5" value="60"><output for="kTransition">60 ms</output></label>
           <label class="chk"><input type="checkbox" id="kLanding" checked> Shorten slow scoops into notes</label>
         </details>

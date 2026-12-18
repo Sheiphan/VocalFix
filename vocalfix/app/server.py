@@ -233,6 +233,10 @@ class Edit(BaseModel):
     humanize: float = 1.0
     transition_ms: float = 60
     fix_landing: bool = True
+    vibrato: float = 1.0            # expression, 1 = as sung: scale my vibrato (0..1.5)
+    drift: float = 1.0              # keep this much slow drift in the body of each note (0..1)
+    entry: float = 1.0              # keep this much of the scoop into each note (0..1)
+    exit: float = 1.0               # keep this much of the fall at the end of each note (0..1)
     cover_mode: str = "notes"       # notes | curve (method=original)
     targets: dict[str, float] = {}  # manual: note index -> target cents
     curves: list[list[tuple[float, float]]] = []   # curve: drawn lines, each a list of (seconds, cents) points
@@ -294,7 +298,7 @@ def save_desktop_session(sid: str, req: SaveReq):
 
 def _edit_f0(s, e):
     cfg = core.load_config()
-    cfg["repair"].update(strength=e.strength, humanize=e.humanize, transition_ms=e.transition_ms)
+    cfg["repair"].update(strength=e.strength, humanize=e.humanize, transition_ms=e.transition_ms, vibrato=e.vibrato)
     if e.method == "original":
         if s.orig is None:
             raise HTTPException(400, "Open the original vocal to match it.")
@@ -306,7 +310,8 @@ def _edit_f0(s, e):
         return targetmod.from_curves(s.an.track, e.curves, cfg, notes=s.an.notes)
     targets = {int(k): float(v) for k, v in e.targets.items()} if e.method == "manual" else None
     return targetmod.build(s.an.track, s.an.notes, [(e.start, e.end)], cfg, targets=targets,
-                           fix_landing=e.fix_landing)
+                           fix_landing=e.fix_landing,
+                           expression={"drift": e.drift, "vibrato": e.vibrato, "entry": e.entry, "exit": e.exit})
 
 
 def _engine_sections(edits):

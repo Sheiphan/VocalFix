@@ -1139,7 +1139,8 @@ $('#playToggle').onclick = togglePlay;
 $('#loop').onchange = restartPlayback;
 
 // ------------------------------------------------------------------ repair controls
-const knobs = { strength: '#kStrength', humanize: '#kHumanize', transition_ms: '#kTransition' };
+const knobs = { strength: '#kStrength', humanize: '#kHumanize', transition_ms: '#kTransition', vibrato: '#kVibrato', drift: '#kDrift', entry: '#kEntry', exit: '#kExit' };
+const EXPRESSION = ['vibrato', 'drift', 'entry', 'exit'];
 const rangeLabel = (a, b) => `${fmt(a)} – ${fmt(b)}`;
 const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes', curve: 'Drawn line' };
 const rendererLabel = { hifigan: 'HiFiGAN', 'td-psola': 'TD-PSOLA', soulx: 'SoulX-Singer' };
@@ -1164,7 +1165,7 @@ function visibleChecks() {
 }
 function setKnobs(v) {
   for (const [key, selector] of Object.entries(knobs)) {
-    $(selector).value = v[key];
+    $(selector).value = v[key] ?? 1;          // older fixes have no expression settings: as sung
     showKnob(selector);
   }
   $('#kLanding').checked = v.fix_landing;
@@ -1177,9 +1178,32 @@ function showKnob(selector) {
   setFill(e);
 }
 Object.values(knobs).forEach(selector => $(selector).oninput = () => showKnob(selector));
+// While a preview is open, settings apply to what you are hearing (the focused phrase, or every kept phrase)
+// and the audio updates in place. Changing the target itself still needs Preview again.
+for (const [key, selector] of Object.entries(knobs)) {
+  $(selector).addEventListener('change', () => key === 'strength'
+    ? S.preview.length && setLiveStrength(+$(selector).value, 200)
+    : applyLive({ [key]: +$(selector).value }));
+}
+$('#kLanding').addEventListener('change', () => applyLive({ fix_landing: $('#kLanding').checked }));
+function applyLive(change) {
+  if (!S.preview.length) return;
+  const ids = new Set(scopeEdits().map(edit => edit.id));
+  S.preview = S.preview.map(edit => ids.has(edit.id) ? { ...edit, ...change } : edit);
+  if (ratedEdit && S.preview.length === 1) ratedEdit = S.preview[0];
+  scheduleLive(200);
+}
+// Drift, entry and exit reshape your own notes, so they apply to Song key and My notes. Vibrato also scales the
+// movement kept on a drawn line or reference notes; the reference's full curve brings its own vibrato.
+function updateExpressionControls() {
+  const method = getMethod(), ownNotes = method === 'auto' || method === 'manual';
+  for (const selector of ['#kDrift', '#kEntry', '#kExit', '#kLanding']) $(selector).disabled = !ownNotes;
+  $('#kVibrato').disabled = method === 'original' && $('#kCoverMode').value === 'curve';
+}
 const getKnobs = () => ({
   strength: +$('#kStrength').value, humanize: +$('#kHumanize').value,
   transition_ms: +$('#kTransition').value, fix_landing: $('#kLanding').checked,
+  vibrato: +$('#kVibrato').value, drift: +$('#kDrift').value, entry: +$('#kEntry').value, exit: +$('#kExit').value,
   cover_mode: $('#kCoverMode').value, engine: $('#kRenderer').value,
 });
 const getMethod = () => $('input[name=method]:checked').value;
@@ -1265,6 +1289,7 @@ function updateSel() {
   $('#btnMark').disabled = !selected;
   $('#btnProtect').hidden = !selected || S.preview.length > 0;
   if (S.sess) methodHelp();
+  updateExpressionControls();
   for (const item of $$('.item[data-region]')) {
     const id = item.dataset.region;
     const active = id === S.editingId || id === S.selItem || (!!S.editingId && 'f' + id === S.editingId && item.closest('#listFlags'));
@@ -1993,7 +2018,8 @@ function refreshLists() {
     title: methodLabel[edit.method],
     badges: edit.rating ? [[edit.rating > 0 ? 'fixed' : 'likely', edit.rating > 0 ? 'Good' : 'Needs work']] : [],
     detail: `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength` +
-      (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · notes' : ' · full curve') : ''),
+      (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · notes' : ' · full curve') : '') +
+      EXPRESSION.filter(key => (edit[key] ?? 1) !== 1).map(key => ` · ${key} ${pct(edit[key])}`).join(''),
     select: () => editSelect(edit),
     actions: [
       ['Play this fix', 'i:play', () => play('render', edit.start, edit.end)],

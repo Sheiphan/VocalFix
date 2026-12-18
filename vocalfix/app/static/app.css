@@ -718,6 +718,8 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 
 .mix { display: flex; align-items: center; gap: 6px; }
 #mixGain { width: 64px; }
+.knob:has(input:disabled) { opacity: .45; }
+.chk:has(input:disabled) { opacity: .45; }
 .swatch.drawn { background: #ff9f43; }
 .swatch.measured { background: repeating-linear-gradient(90deg, #f4fff9 0 2px, transparent 2px 4px); }
 .sev.protect { background: var(--mine); box-shadow: 0 0 0 3px #7bdfff22; }
