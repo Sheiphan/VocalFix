@@ -8,7 +8,9 @@ and the audio outside repaired regions is bit-identical.
 Run: .venv/bin/python -m pytest tests/test_bad_takes.py -s
 """
 import numpy as np
+import pytest
 
+from scripts.setup_models import sources
 from vocalfix import core
 from vocalfix.analysis import analyze
 from vocalfix.analysis import pitch as pitchmod
@@ -82,6 +84,11 @@ def run_clip(name, rng, cfg):
 
 
 def test_bad_takes():
+    if any(not (core.ROOT / f"test_audio/gtsinger/{name}.wav").is_file() for name in CLIPS):
+        pytest.skip("Requires the five local GTSinger test clips listed in the README")
+    if any(not (core.MODELS / name).is_file() for src in sources() for name in src["files"]
+           if not name.endswith(".txt")):
+        pytest.skip("Requires the base models from scripts/setup_models.py")
     cfg = core.load_config()
     rng = np.random.default_rng(7)
     rows = [run_clip(c, rng, cfg) for c in CLIPS]

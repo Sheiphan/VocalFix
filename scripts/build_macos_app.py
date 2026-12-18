@@ -11,13 +11,12 @@ import sysconfig
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+if __package__:
+    from .setup_models import MODEL_DIR, sources
+else:
+    from setup_models import MODEL_DIR, sources
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = (
-    Path("rmvpe/rmvpe.pt"),
-    Path("game/GAME-1.0.3-small-onnx"),
-    Path("pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02"),
-)
 BUNDLE_ID = "local.vocalfix.editor"
 SKIP_CACHE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
@@ -57,16 +56,12 @@ def build(bundle, models):
     )
     shutil.copy2(ROOT / "desktop" / "engine.py", resources / "engine.py")
     workspace = resources / "workspace"
-    for name in ("vocalfix", "config"):
+    for name in ("vocalfix", "config", "licenses"):
         shutil.copytree(ROOT / name, workspace / name, ignore=SKIP_CACHE)
     for model in models:
-        source = ROOT / "models" / model
         target = workspace / "models" / model
         target.parent.mkdir(exist_ok=True, parents=True)
-        if source.is_dir():
-            shutil.copytree(source, target, ignore=SKIP_CACHE)
-        else:
-            shutil.copy2(source, target)
+        shutil.copy2(MODEL_DIR / model, target)
     subprocess.run([str(python / "bin" / "python3.11"), "-I", "-c",
                     "import onnxruntime, parselmouth, soundfile, swift_f0, torch, uvicorn"], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", str(bundle)], check=True)
@@ -89,14 +84,11 @@ def main():
         info = output / "Contents" / "Info.plist"
         if not args.replace or not info.is_file() or plistlib.loads(info.read_bytes()).get("CFBundleIdentifier") != BUNDLE_ID:
             parser.error("Output exists. Use --replace for a previously generated VocalFix beta.")
-    models = MODELS
-    if args.with_soulx:
-        from vocalfix.render.soulx_engine import MODEL_FILES
-
-        models += tuple(map(Path, MODEL_FILES))
-    missing = [str(model) for model in models if not (ROOT / "models" / model).exists()]
+    models = [name for src in sources(args.with_soulx) for name in src["files"]]
+    missing = [name for name in models if not (MODEL_DIR / name).is_file()]
     if missing:
-        parser.error("Missing models: " + ", ".join(missing))
+        setup = "python scripts/setup_models.py" + (" --with-soulx" if args.with_soulx else "")
+        parser.error(f"Missing {missing[0]}. Run {setup} before building.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".vocalfix-build-", dir=output.parent) as stage:
         bundle = Path(stage) / output.name

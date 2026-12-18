@@ -1,0 +1,57 @@
+{
+  "base": [
+    {
+      "url": "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/e6d0c1a17da07c33557852f9dfa2bd44cc75737d/rmvpe.pt",
+      "files": {
+        "rmvpe/rmvpe.pt": "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193"
+      }
+    },
+    {
+      "url": "https://github.com/openvpi/GAME/releases/download/v1.0.3/GAME-1.0.3-small-onnx.zip",
+      "files": {
+        "game/GAME-1.0.3-small-onnx/bd2dur.onnx": "6672d56b00f27a20e9bfaa92801c15e394bb520e49031d3ed2515b0a6cf27402",
+        "game/GAME-1.0.3-small-onnx/config.json": "60dfe7e7b57db29475604eeea9b2abf5f8cd2a49326f1f4bc0e1c14ed151a55e",
+        "game/GAME-1.0.3-small-onnx/dur2bd.onnx": "49d10d1ea186e43c51fd2c51cedb01a3852d363f1c7056ae77df50f7e8dd0996",
+        "game/GAME-1.0.3-small-onnx/encoder.onnx": "a6868a702d9c88ccc06b19e54f49d88b7f8cba4a68517f20806bd81ef6f94e06",
+        "game/GAME-1.0.3-small-onnx/estimator.onnx": "a84738b2504472a1f22773cc6b0eccad1353a8f36229ad490b8fea85388bb5e1",
+        "game/GAME-1.0.3-small-onnx/segmenter.onnx": "7724db4ba59a388fff5aba2f08f0ac025d4ca59caef80e7f474053a1455c88e5"
+      }
+    },
+    {
+      "url": "https://github.com/openvpi/vocoders/releases/download/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02.zip",
+      "files": {
+        "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/NOTICE.txt": "fcfca845812eb462e82f4c19985fce2abc772af979226b9297287c97e9a97f65",
+        "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/NOTICE.zh-CN.txt": "8983f1ac07a0b240b9d4c970c8081007b0f932e5e223d88f8f8aef0e6570ed81",
+        "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/STATEMENTS.txt": "fe208abd522fd9e77ee16063ca2b3d6466fe3a35db70578f615d28543dd62d85",
+        "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/config.json": "983bb78f45f6790e573033bfab46163743e0182d564fc5eca6938743cca6a2ea",
+        "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/model.ckpt": "d6dd28909d2a1a2dcf74b3e3aa0b82b48695b87979fdf41561940aeecd85c67f"
+      }
+    }
+  ],
+  "soulx": [
+    {
+      "url": "https://huggingface.co/Mauznemo/SoulX-Singer-SVC-ONNX/resolve/26c74976d80fa66d44430662fb85ed9edc62eb08/svc-frontend.onnx",
+      "files": {
+        "soulx/svc-frontend.onnx": "01c54ddc77bb439b1df1b5b224e3216e6ec1409b31c35b1ed8b87776efb076ff"
+      }
+    },
+    {
+      "url": "https://huggingface.co/Mauznemo/SoulX-Singer-SVC-ONNX/resolve/26c74976d80fa66d44430662fb85ed9edc62eb08/svc-dit.onnx",
+      "files": {
+        "soulx/svc-dit.onnx": "3614848e175b5e6d4b225b8f79cc75d3d1d0d4e018c7d831fd7935ea7026f432"
+      }
+    },
+    {
+      "url": "https://huggingface.co/pacoloco71/SoulX-Singer-ONNX/resolve/af26785272d913271b976fbe2ace1a06368e020c/vocos.onnx",
+      "files": {
+        "soulx/vocos.onnx": "47122b263290a109c8a453e004f8b2491f426cf0a8e72a23d242a39b7ba1c312"
+      }
+    },
+    {
+      "url": "https://huggingface.co/onnx-community/whisper-base_timestamped/resolve/608c49e61301901684bc36cac8f74b95ff6b5a8e/onnx/encoder_model.onnx",
+      "files": {
+        "whisper_base/encoder_model.onnx": "7fcea817bb2be4d86729b521e5a7fcbec28fa743edfed67e882b33ff15852540"
+      }
+    }
+  ]
+}
