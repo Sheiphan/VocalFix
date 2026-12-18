@@ -34,20 +34,20 @@ Open `dist/VocalFix.app` in Finder. Use **Reopen last session** on the next laun
 
 ## Repair a take
 
-1. Drop an isolated vocal on **Your take** (or click it to browse), then press **Analyse take**. The editor shows the waveform, an **Issues** lane, your pitch, detected notes, key and tuning offset. The steps at the top (**Load → Review & fix → Export**) and the hint above the editor show what to do next.
-2. Click an issue in the list or the **Issues** lane, use **Go to next issue**, or drag across the editor with **Select**. Under **Target pitch**, choose **Song key**, **Reference**, or **My notes**. For **My notes**, switch to **Move notes** (N) and drag a note up or down. Hold Shift for fine adjustment.
+1. Choose **Browse files** or drop an isolated vocal onto **New session**, then press **Analyse take**. For a cover, add the reference before analysing. Use **How it works** for a quick tour.
+2. Pick an issue in **Review** or drag across the timeline with **Select**. In **Pitch correction**, choose **Song key**, **Reference**, or **My notes**. To set a note yourself, use **Move notes** (N) and drag it vertically. Hold Shift for fine adjustments.
 3. Click **Preview fix**. Use **Before** and **After** (or press **C**) to switch between your take and the fix without losing your place. **Accept** adds the fix to **Fixes** and enables export. **Discard** restores the accepted version. Click an accepted fix to adjust it, or remove it from the **Fixes** tab.
 4. Click **Export WAV** to download the full mono, 44.1 kHz, 24-bit file from the same timeline start as the take. Under **File name and folder**, you can also enter your DAW project's audio folder to save an extra copy there.
 
-Under **More options**, open **Renderer** and choose **HiFiGAN** (recommended), **TD-PSOLA**, or **SoulX-Singer (experimental)**. While reviewing a preview, click a renderer next to **Try** or press **R** to cycle through them on the same target pitch and range. **Accept** saves the previewed renderer with that fix. SoulX-Singer uses eight inference steps and a voice sample from your take. It can take longer as it re-synthesizes the vocal.
+In **Pitch correction**, open **Renderer** and choose **HiFiGAN** (recommended), **TD-PSOLA**, or **SoulX-Singer (experimental)**. While reviewing a preview, click a renderer in **Compare** or press **R** to cycle through them on the same target pitch and range. **Accept** saves the previewed renderer with that fix. SoulX-Singer uses eight inference steps and a voice sample from your take. It can take longer as it re-synthesizes the vocal.
 
 Use **Preview fixes for N remaining issues** to review a batch. The preview card lets you accept or discard the batch as a group. For individual decisions, preview each issue separately. Use **Show** under the editor to hide notes, the reference, issues or marks when the view gets busy.
 
-Press **Space** to play or stop the selected range using the last source you chose. With no selection, playback starts at the cursor. Press **?** or click **Shortcuts** for the full keyboard map. **[** and **]** move between issues, **P** previews, **C** switches between before and after, and **E** focuses Export WAV.
+Press **Space** to play or stop the selected range using the last source you chose. With no selection, playback starts at the cursor. Press **L** to loop, **Z** to zoom to a phrase and **F** to fit the whole take. The counter shows each loop pass. Click the live spectrum above the waveform to reduce playback motion. Press **?** or click **Shortcuts** for the full keyboard map. **[** and **]** move between issues, **P** previews, **C** switches between before and after, and **E** focuses Export WAV.
 
 For a cover, add an isolated **Reference vocal** before pressing **Analyse**. Use **Reference** in the playback controls to hear the section aligned to your selection. Switching between **Mine**, **Reference** and **Fixed** during playback keeps your place. The **Reference** pitch target offers **Reference notes** (the default, with some of your own movement preserved) and **Full pitch curve** (including the reference's slides and vibrato). A lead vocal stem on a similar timeline works best.
 
-Use **Dismiss** on an issue, **Report a problem in this region** on a selection, or the preview rating buttons to save feedback. In the browser version, feedback goes to `outputs/app/feedback.jsonl` and sessions go to `outputs/app/<session>/`. After restarting the browser server, open and analyse the audio again to start a new session.
+Use **Dismiss** on an issue, **Mark a problem in this selection** on a selection, or **Rate this fix** to save feedback. In the browser version, feedback goes to `outputs/app/feedback.jsonl` and sessions go to `outputs/app/<session>/`. After restarting the browser server, open and analyse the audio again to start a new session.
 
 ## Development
 
