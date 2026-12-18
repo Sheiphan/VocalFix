@@ -3,183 +3,289 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0e121b">
+  <meta name="theme-color" content="#0b0f17">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=7">
+  <link rel="stylesheet" href="app.css?v=8">
 </head>
-<body>
+<body data-state="empty">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l11.6-7.2a1 1 0 0 0 0-1.72L8.5 3.94A1 1 0 0 0 7 4.8Z" fill="currentColor"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3"/><path d="M9 12h6"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="9" width="14" height="6" rx="2"/><path d="M12 2v4M9.5 4 12 1.5 14.5 4M12 22v-4M9.5 20l2.5 2.5 2.5-2.5"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M20 15v3a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-3"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M20 15v3a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-3"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/></symbol>
+    <symbol id="i-ref" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M11 18V5l10-2v13"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v10M12 4v10M16 4v10M6.5 14h3M10.5 14h3M14.5 14h3"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 4 1.2 2.8L19 8l-2.8 1.2L15 12l-1.2-2.8L11 8l2.8-1.2zM5 19l9-9"/><path d="M19 15v4M17 17h4"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-thumbup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v11M7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.3 8A2 2 0 0 1 18.2 21H7M7 10H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></symbol>
+    <symbol id="i-thumbdown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V3M17 14l-4 8a3 3 0 0 1-3-3v-4H4.5a2 2 0 0 1-2-2.3l1.3-8A2 2 0 0 1 5.8 3H17M17 14h3a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-3"/></symbol>
+  </defs>
+</svg>
+
+<input class="sr-only" type="file" id="fileTake" tabindex="-1" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open my take">
+<input class="sr-only" type="file" id="fileOrig" tabindex="-1" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open reference vocal">
+
 <header class="topbar">
   <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>VocalFix</h1></div>
-  <div class="sources">
-    <label class="source">
-      <input class="sr-only" type="file" id="fileTake" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open my take">
-      <span class="source-label">My take</span><strong id="nameTake">Choose audio file</strong>
-    </label>
-    <div class="source-wrap">
-      <label class="source">
-        <input class="sr-only" type="file" id="fileOrig" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open reference vocal">
-        <span class="source-label">Reference vocal</span><strong id="nameOrig">Add reference</strong>
-      </label>
-      <button class="btn ghost icon" type="button" id="clearOrig" aria-label="Remove reference vocal" title="Remove reference vocal" hidden>×</button>
+
+  <div class="session-files" id="sessionFiles" hidden>
+    <button class="file-pill" type="button" data-pick="take" title="Choose a different take">
+      <svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg>
+      <span class="pill-text"><span class="pill-label">Take</span><strong id="nameTake">Choose audio file</strong></span>
+    </button>
+    <div class="file-pill-wrap">
+      <button class="file-pill" type="button" data-pick="orig" title="Choose a reference vocal">
+        <svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg>
+        <span class="pill-text"><span class="pill-label">Reference</span><strong id="nameOrig">Add reference</strong></span>
+      </button>
+      <button class="icon-btn clear-orig" type="button" aria-label="Remove reference vocal" title="Remove reference vocal" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <button class="btn primary" id="btnAnalyze" disabled>Analyse</button>
+    <button class="btn primary" id="btnReanalyze" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Analyse new files</button>
   </div>
-  <button class="btn shortcut-button" id="btnShortcuts" aria-haspopup="dialog">Shortcuts <kbd>?</kbd></button>
+
+  <nav class="steps" aria-label="Progress">
+    <button class="step" type="button" data-step="load"><span class="step-n">1</span><span class="step-t">Load</span></button>
+    <span class="step-sep" aria-hidden="true"></span>
+    <button class="step" type="button" data-step="fix"><span class="step-n">2</span><span class="step-t">Review &amp; fix</span></button>
+    <span class="step-sep" aria-hidden="true"></span>
+    <button class="step" type="button" data-step="export"><span class="step-n">3</span><span class="step-t">Export</span></button>
+  </nav>
+
+  <button class="btn ghost shortcut-button" type="button" id="btnShortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)">
+    <svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span class="hide-sm">Shortcuts</span><kbd>?</kbd>
+  </button>
 </header>
 
-<div class="resume-bar" id="resumeBar" hidden>
-  <span id="resumeTake"></span>
-  <button class="btn" id="resumeSession">Reopen last session</button>
-</div>
+<!-- ============================================================ welcome -->
+<section id="welcome" aria-labelledby="welcomeTitle">
+  <div class="welcome-card">
+    <span class="empty-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <h2 id="welcomeTitle">Fix the pitch of a vocal take</h2>
+    <p class="lede">VocalFix listens to an isolated vocal, points out notes worth checking, and lets you preview each fix before exporting a WAV for your DAW. Everything runs on this computer.</p>
 
-<main>
-  <section id="editor" aria-labelledby="editorTitle">
-    <div class="editor-heading">
-      <div class="heading-text"><h2 id="editorTitle">Pitch editor</h2><span class="muted" id="activeTake"></span></div>
-      <div class="info" id="info" aria-live="polite"></div>
+    <div class="resume" id="resumeBar" hidden>
+      <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>
+      <span>Continue where you left off: <strong id="resumeTake"></strong></span>
+      <button class="btn" type="button" id="resumeSession">Reopen last session</button>
     </div>
+
+    <div class="drops">
+      <div class="drop-wrap">
+        <button class="drop" type="button" id="dropTake" data-pick="take">
+          <span class="drop-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
+          <span class="drop-title">Your take <span class="req">Required</span></span>
+          <span class="drop-name" id="dropTakeName">Drop an isolated vocal here, or click to browse</span>
+          <span class="drop-hint">WAV, AIFF, FLAC, MP3 or M4A</span>
+        </button>
+      </div>
+      <div class="drop-wrap">
+        <button class="drop" type="button" id="dropOrig" data-pick="orig">
+          <span class="drop-icon"><svg aria-hidden="true"><use href="#i-ref"/></svg></span>
+          <span class="drop-title">Reference vocal <span class="opt">Optional</span></span>
+          <span class="drop-name" id="dropOrigName">For covers: the original singer's isolated vocal</span>
+          <span class="drop-hint">Lets you match its pitch and hear it lined up with yours</span>
+        </button>
+        <button class="icon-btn clear-orig" type="button" aria-label="Remove reference vocal" title="Remove reference vocal" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+
+    <button class="btn primary lg" type="button" id="btnAnalyze" disabled><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><span class="lbl">Analyse take</span><kbd>A</kbd></button>
+
+    <ol class="how" aria-label="How it works">
+      <li><span class="how-n">1</span><div><b>Analyse</b><span>Pitch, notes, key and likely problems are detected.</span></div></li>
+      <li><span class="how-n">2</span><div><b>Review &amp; fix</b><span>Pick an issue, preview the fix and compare before and after.</span></div></li>
+      <li><span class="how-n">3</span><div><b>Export</b><span>Save a full-length WAV that lines up with your original take.</span></div></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============================================================ workspace -->
+<main id="workspace" hidden>
+  <section id="editor" aria-label="Pitch editor">
+    <div class="session-meta" id="info" aria-live="polite"></div>
+
     <div class="toolbar" aria-label="Editor controls">
-      <div class="group" role="group" aria-label="Playback">
-        <button class="btn" id="playMine" title="Play my take (1)" disabled><span aria-hidden="true">▶</span> Mine <kbd>1</kbd></button>
-        <button class="btn" id="playOrig" title="Play the aligned reference (2)" disabled><span aria-hidden="true">▶</span> Reference <kbd>2</kbd></button>
-        <button class="btn" id="playFixed" title="Play the rendered take (3)" disabled><span aria-hidden="true">▶</span> <span id="fixedLabel">Fixed</span> <kbd>3</kbd></button>
-        <button class="btn icon" id="stop" title="Stop playback" aria-label="Stop playback" disabled>■</button>
-        <label class="chk"><input type="checkbox" id="loop" disabled> Loop</label>
+      <div class="transport" role="group" aria-label="Playback">
+        <button class="play-btn" type="button" id="playToggle" title="Play or stop (Space)" aria-label="Play" disabled>
+          <svg class="i-play" aria-hidden="true"><use href="#i-play"/></svg><svg class="i-stop" aria-hidden="true"><use href="#i-stop"/></svg>
+        </button>
+        <div class="seg sources" role="group" aria-label="Listen to">
+          <button class="seg-btn" type="button" id="playMine" title="Listen to your take (1)" disabled><i class="dot mine"></i>Mine<kbd>1</kbd></button>
+          <button class="seg-btn" type="button" id="playOrig" title="Listen to the reference, lined up with your take (2)" disabled hidden><i class="dot reference"></i>Reference<kbd>2</kbd></button>
+          <button class="seg-btn" type="button" id="playFixed" title="Listen to the fixed take (3)" disabled><i class="dot fixed"></i><span id="fixedLabel">Fixed</span><kbd>3</kbd></button>
+        </div>
+        <label class="toggle" title="Loop the selection (L)"><input class="sr-only" type="checkbox" id="loop" disabled><svg class="ico" aria-hidden="true"><use href="#i-loop"/></svg><span class="hide-md">Loop</span></label>
+        <div class="clock" aria-label="Playhead position"><span id="clockNow">0:00.00</span><span class="clock-dur" id="clockDur">/ 0:00.00</span></div>
       </div>
-      <div class="group" role="group" aria-label="Editing tool">
-        <button class="btn tool active" data-tool="select" title="Drag to select a region (S)" aria-pressed="true" disabled>Select <kbd>S</kbd></button>
-        <button class="btn tool" data-tool="notes" title="Drag a note. Hold Shift for fine adjustment. Double-click to reset. (N)" aria-pressed="false" disabled>Move notes <kbd>N</kbd></button>
-      </div>
-      <div class="group zoom" role="group" aria-label="Timeline zoom">
-        <button class="btn icon" id="zoomOut" aria-label="Zoom out" disabled>−</button>
-        <button class="btn" id="zoomFit" title="Fit full take" disabled>Fit</button>
-        <button class="btn icon" id="zoomIn" aria-label="Zoom in" disabled>+</button>
+
+      <div class="toolbar-right">
+        <div class="seg" role="group" aria-label="Editing tool">
+          <button class="seg-btn tool active" type="button" data-tool="select" title="Select: drag across the editor to choose a region (S)" aria-pressed="true" disabled><svg class="ico" aria-hidden="true"><use href="#i-select"/></svg>Select<kbd>S</kbd></button>
+          <button class="seg-btn tool" type="button" data-tool="notes" title="Move notes: drag a note up or down. Shift for fine steps, double-click to reset (N)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>Move notes<kbd>N</kbd></button>
+        </div>
+        <div class="seg zoom" role="group" aria-label="Timeline zoom">
+          <button class="seg-btn icon" type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out (−)" disabled><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+          <button class="seg-btn icon" type="button" id="zoomFit" aria-label="Fit full take" title="Fit full take (F)" disabled><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
+          <button class="seg-btn icon" type="button" id="zoomIn" aria-label="Zoom in" title="Zoom in (+)" disabled><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+        </div>
       </div>
     </div>
+
+    <div class="guide" id="guide" aria-live="polite"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span id="guideText"></span></div>
 
     <div id="canvasWrap">
       <canvas id="cv" tabindex="0" role="img" aria-label="Vocal waveform and piano roll"></canvas>
-      <div id="empty">
-        <span class="empty-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-        <h3>Open a vocal take</h3>
-        <p>Choose an isolated vocal and press <b>Analyse</b>. Add a reference vocal to match its pitch and hear the aligned recording.</p>
-      </div>
     </div>
     <div class="editor-footer">
       <input type="range" id="scroll" min="0" max="1000" value="0" aria-label="Scroll timeline" disabled>
-      <div class="legend" aria-label="Pitch editor legend">
-        <span><i class="swatch mine"></i> Your pitch</span>
-        <span><i class="swatch notes"></i> Notes</span>
-        <span id="legendReference" hidden><i class="swatch reference"></i> Reference</span>
-        <span><i class="swatch fixed"></i> Repair pitch</span>
-        <span><i class="swatch flag"></i> Flag</span>
-        <span><i class="swatch mark"></i> Your mark</span>
-        <span><i class="swatch accepted"></i> Accepted region</span>
+      <div class="legend" role="group" aria-label="Show or hide layers">
+        <span class="legend-title">Show</span>
+        <span class="layer static"><i class="swatch mine"></i>Your pitch</span>
+        <button class="layer" type="button" data-layer="notes" aria-pressed="true"><i class="swatch notes"></i>Notes</button>
+        <button class="layer" type="button" data-layer="reference" aria-pressed="true" id="legendReference" hidden><i class="swatch reference"></i>Reference</button>
+        <button class="layer" type="button" data-layer="flags" aria-pressed="true"><i class="swatch flag"></i>Issues</button>
+        <button class="layer" type="button" data-layer="marks" aria-pressed="true"><i class="swatch mark"></i>My marks</button>
+        <span class="layer static"><i class="swatch fixed"></i>Fixed pitch</span>
+        <span class="legend-tip hide-md">Scroll to pan · ⌘/Ctrl + scroll to zoom</span>
       </div>
     </div>
     <div id="hover" aria-hidden="true"></div>
   </section>
 
-  <aside aria-label="Repairs and export">
-    <section class="panel" id="pSel">
-      <div class="panel-heading"><h2>Repair</h2><span id="selRange" class="selection">No selection</span></div>
-      <p id="selectionHint" class="hint">Select a range in the editor or choose a flag.</p>
+  <aside id="inspector" aria-label="Fixes and export">
+    <!-- ---------------------------------------------------- fix selection -->
+    <section class="panel" id="pSel" aria-labelledby="selTitle">
+      <div class="panel-heading"><h2 id="selTitle">Fix selection</h2><span id="selRange" class="sel-chip">No selection</span></div>
+      <p id="selectionHint" class="hint"></p>
+
       <fieldset id="repairControls" disabled>
-        <legend class="sr-only">Pitch target</legend>
+        <legend class="field-label">Target pitch</legend>
         <div class="methods">
-          <label><input type="radio" name="method" value="auto" checked><span>Song key</span></label>
-          <label><input type="radio" name="method" value="original" id="mOrig" disabled><span>Reference</span></label>
-          <label><input type="radio" name="method" value="manual"><span>Moved notes</span></label>
+          <label title="Pull each note to the nearest note of the song's key"><input type="radio" name="method" value="auto" checked><span><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg>Song key</span></label>
+          <label id="mOrigLabel" title="Match the reference vocal's pitch"><input type="radio" name="method" value="original" id="mOrig" disabled><span><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg>Reference</span></label>
+          <label title="Use the notes you moved with the Move notes tool"><input type="radio" name="method" value="manual"><span><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>My notes</span></label>
         </div>
-        <label class="select-row" id="coverModeWrap" hidden><span>Match</span>
+        <p class="method-help" id="methodHelp"></p>
+        <div class="field-row" id="coverModeWrap" hidden><label for="kCoverMode">Match</label>
           <select id="kCoverMode"><option value="notes">Reference notes</option><option value="curve">Full pitch curve</option></select>
-        </label>
-        <label class="select-row" id="rendererWrap" hidden><span>Renderer</span>
-          <select id="kRenderer">
-            <option value="hifigan">PC-NSF-HiFiGAN</option>
-            <option value="td-psola">TD-PSOLA</option>
-            <option value="soulx" hidden>SoulX-Singer (experimental)</option>
-          </select>
-        </label>
+        </div>
         <label class="knob" for="kStrength"><span>Strength</span><input type="range" id="kStrength" min="0" max="1" step="0.05" value="1"><output for="kStrength">100%</output></label>
         <details class="subpanel" id="pitchOptions">
-          <summary>Pitch settings</summary>
-          <label class="knob" for="kHumanize"><span>Humanize</span><input type="range" id="kHumanize" min="0" max="1.5" step="0.05" value="1"><output for="kHumanize">100%</output></label>
-          <label class="knob" for="kTransition"><span>Transition</span><input type="range" id="kTransition" min="10" max="250" step="5" value="60"><output for="kTransition">60 ms</output></label>
-          <label class="chk"><input type="checkbox" id="kLanding" checked> Shorten slow scoops</label>
+          <summary>More options</summary>
+          <div class="field-row" id="rendererWrap" hidden><label for="kRenderer" title="The engine that re-sings the corrected pitch">Renderer</label>
+            <select id="kRenderer">
+              <option value="hifigan">HiFiGAN (recommended)</option>
+              <option value="td-psola">TD-PSOLA (fast)</option>
+              <option value="soulx" hidden>SoulX-Singer (experimental)</option>
+            </select>
+          </div>
+          <label class="knob" for="kHumanize" title="How much of your natural pitch movement (vibrato, wobble) to keep"><span>Humanize</span><input type="range" id="kHumanize" min="0" max="1.5" step="0.05" value="1"><output for="kHumanize">100%</output></label>
+          <label class="knob" for="kTransition" title="How quickly the pitch glides between notes"><span>Glide</span><input type="range" id="kTransition" min="10" max="250" step="5" value="60"><output for="kTransition">60 ms</output></label>
+          <label class="chk"><input type="checkbox" id="kLanding" checked> Shorten slow scoops into notes</label>
         </details>
-        <button class="btn primary full" id="btnPreview" disabled>Preview repair</button>
+        <button class="btn primary full" type="button" id="btnPreview" disabled><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><span class="lbl">Preview fix</span><kbd>P</kbd></button>
       </fieldset>
 
       <div class="review" id="review" role="region" aria-labelledby="reviewTitle" hidden>
-        <div><strong id="reviewTitle" aria-live="polite"></strong><div id="reviewDetail" class="hint"></div></div>
-        <div class="row2" id="reviewRenderers" role="group" aria-label="Compare renderers" hidden>
-          <button class="btn" data-preview-renderer="hifigan" aria-pressed="false">HiFiGAN</button>
-          <button class="btn" data-preview-renderer="td-psola" aria-pressed="false">TD-PSOLA</button>
-          <button class="btn" data-preview-renderer="soulx" aria-pressed="false" hidden>SoulX-Singer</button>
+        <div class="review-head"><span class="pulse" aria-hidden="true"></span><strong id="reviewTitle" aria-live="polite"></strong></div>
+        <div id="reviewDetail" class="hint"></div>
+        <div class="ab" role="group" aria-label="Compare before and after">
+          <button class="ab-btn" type="button" id="abBefore" title="Play your original singing for this range"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Before</button>
+          <button class="ab-btn" type="button" id="abAfter" title="Play the fixed version for this range"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>After</button>
+          <span class="ab-hint">Press <kbd>C</kbd> to switch</span>
         </div>
-        <div class="row2">
-          <button class="btn" id="btnCompare">Compare with Mine</button>
-          <button class="btn primary" id="btnAccept" disabled>Accept</button>
-          <button class="btn ghost" id="btnDiscard" disabled>Discard</button>
+        <div class="renderer-chips" id="reviewRenderers" role="group" aria-label="Try another renderer" hidden>
+          <span class="chips-label">Try</span>
+          <button class="chip" type="button" data-preview-renderer="hifigan" aria-pressed="false">HiFiGAN</button>
+          <button class="chip" type="button" data-preview-renderer="td-psola" aria-pressed="false">TD-PSOLA</button>
+          <button class="chip" type="button" data-preview-renderer="soulx" aria-pressed="false" hidden>SoulX</button>
         </div>
+        <div class="review-actions">
+          <button class="btn" type="button" id="btnDiscard" disabled>Discard<kbd>D</kbd></button>
+          <button class="btn success" type="button" id="btnAccept" disabled><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="lbl">Accept</span><kbd>↵</kbd></button>
+        </div>
+        <div class="review-foot"><button class="inline-link" type="button" id="btnAdjust" aria-expanded="false">Adjust settings and preview again</button></div>
       </div>
+
       <div class="rate" id="rateBox" hidden>
-        <span>How does this repair sound?</span>
-        <div class="row2">
-          <button class="btn" data-rate="1" aria-label="Repair sounds good" aria-pressed="false">👍</button>
-          <button class="btn" data-rate="-1" aria-label="Repair needs work" aria-pressed="false">👎</button>
-          <input id="rateComment" aria-label="Repair feedback" placeholder="Comment (optional)">
-          <button class="btn" id="rateSend">Send</button>
+        <div class="rate-row">
+          <span>How does this fix sound?</span>
+          <button class="icon-btn" type="button" data-rate="1" aria-label="Sounds good" title="Sounds good" aria-pressed="false"><svg aria-hidden="true"><use href="#i-thumbup"/></svg></button>
+          <button class="icon-btn" type="button" data-rate="-1" aria-label="Needs work" title="Needs work" aria-pressed="false"><svg aria-hidden="true"><use href="#i-thumbdown"/></svg></button>
+        </div>
+        <div class="rate-row">
+          <input id="rateComment" aria-label="Fix feedback" placeholder="What could be better? (optional)">
+          <button class="btn sm" type="button" id="rateSend">Send</button>
         </div>
       </div>
-      <details class="subpanel" id="markOptions">
-        <summary>Mark a problem</summary>
-        <div class="row2">
+
+      <details class="subpanel mark-panel" id="markOptions">
+        <summary>Report a problem in this region</summary>
+        <div class="mark-row">
           <select id="markTag" aria-label="Problem type">
             <option value="off_pitch">Off pitch</option><option value="shaky">Shaky</option><option value="robotic">Sounds robotic</option><option value="timing">Timing</option><option value="missing">Something missing</option><option value="other">Other</option>
           </select>
           <input id="markComment" aria-label="Problem note" placeholder="Note (optional)">
-          <button class="btn" id="btnMark" disabled>Mark</button>
+          <button class="btn sm" type="button" id="btnMark" disabled>Mark</button>
         </div>
       </details>
     </section>
 
-    <section class="panel grow" aria-label="Regions and edits">
-      <div class="tabs" aria-label="Lists">
-        <button class="tab active" data-tab="flags" aria-pressed="true">Flags <b id="nFlags">0</b></button>
-        <button class="tab" data-tab="marks" aria-pressed="false">My marks <b id="nMarks">0</b></button>
-        <button class="tab" data-tab="edits" aria-pressed="false">Fixes <b id="nEdits">0</b></button>
+    <!-- ---------------------------------------------------- lists -->
+    <section class="panel grow" id="pList" aria-label="Issues, marks and fixes">
+      <div class="tabs" role="tablist" aria-label="Lists">
+        <button class="tab active" type="button" role="tab" id="tabFlags" data-tab="flags" aria-selected="true" aria-controls="listFlags">Issues <b id="nFlags">0</b></button>
+        <button class="tab" type="button" role="tab" id="tabMarks" data-tab="marks" aria-selected="false" aria-controls="listMarks">My marks <b id="nMarks">0</b></button>
+        <button class="tab" type="button" role="tab" id="tabEdits" data-tab="edits" aria-selected="false" aria-controls="listEdits">Fixes <b id="nEdits">0</b></button>
       </div>
-      <div class="list" id="listFlags"><p class="hint">Flags will appear after analysis.</p></div>
-      <div class="list" id="listMarks" hidden><p class="hint">Your problem marks will appear here.</p></div>
-      <div class="list" id="listEdits" hidden><p class="hint">Accepted repairs will appear here.</p></div>
-      <div class="list-actions" id="flagActions"><button class="btn full" id="btnFixAll" disabled>Preview eligible flags</button></div>
+      <div class="progress" id="listProgress" hidden><div class="progress-text" id="progressText"></div><div class="progress-bar"><i id="progressFill"></i></div></div>
+      <div class="list" id="listFlags" role="tabpanel" aria-labelledby="tabFlags"></div>
+      <div class="list" id="listMarks" role="tabpanel" aria-labelledby="tabMarks" hidden></div>
+      <div class="list" id="listEdits" role="tabpanel" aria-labelledby="tabEdits" hidden></div>
+      <div class="list-actions" id="flagActions"><button class="btn full" type="button" id="btnFixAll" disabled title="Preview a fix for every remaining issue at once (Shift+P)">Preview all issues</button></div>
     </section>
 
-    <section class="panel" id="pExport">
-      <div class="panel-heading"><h2>Export</h2><span class="muted">WAV · 44.1 kHz · 24-bit</span></div>
-      <div class="export-row"><span class="hint" id="exportStatus">Accept a repair to export.</span><button class="btn primary" id="btnExport" disabled>Export WAV</button></div>
+    <!-- ---------------------------------------------------- export -->
+    <section class="panel" id="pExport" aria-labelledby="exportTitle">
+      <div class="export-row">
+        <div class="export-text"><h2 id="exportTitle">Export</h2><span class="hint" id="exportStatus">Accept a fix to export.</span></div>
+        <button class="btn primary" type="button" id="btnExport" disabled><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Export WAV<kbd>E</kbd></button>
+      </div>
       <details class="subpanel" id="exportOptions">
-        <summary>File and save location</summary>
-        <label>File name<input id="expName" placeholder="Use the take name"></label>
-        <label>Save a copy to folder<input id="expFolder" placeholder="Optional folder path"></label>
+        <summary>File name and folder <span class="muted">· WAV, 44.1 kHz, 24-bit, full length</span></summary>
+        <label>File name<input id="expName" placeholder="Uses the take name"></label>
+        <label>Also save a copy to this folder<input id="expFolder" placeholder="e.g. ~/Music/My Project/Audio"></label>
       </details>
       <div id="expResult" class="hint" aria-live="polite"></div>
     </section>
   </aside>
 </main>
 
+<div id="dropOverlay" hidden><div class="drop-overlay-card"><svg aria-hidden="true"><use href="#i-upload"/></svg><strong id="dropOverlayText">Drop to open as your take</strong><span class="muted">Drop two files to add a reference too</span></div></div>
+
 <dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
   <div class="shortcut-heading">
     <h2 id="shortcutTitle">Keyboard shortcuts</h2>
-    <form method="dialog"><button class="btn" autofocus>Close</button></form>
+    <form method="dialog"><button class="icon-btn" aria-label="Close" autofocus><svg aria-hidden="true"><use href="#i-x"/></svg></button></form>
   </div>
-  <p class="hint">Space plays the selected range using the last audio source you chose.</p>
+  <p class="hint">Space plays the selection with the last source you chose. Shortcuts pause while you type in a field.</p>
   <div id="shortcutList"></div>
 </dialog>
-<div id="busy" role="status" hidden><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div></div>
+<div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

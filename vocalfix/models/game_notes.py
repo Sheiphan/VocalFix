@@ -4,6 +4,7 @@
     notes = game.extract(audio_44k)   # list of (start_s, end_s, midi_float) for voiced notes
 """
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -18,8 +19,15 @@ class GameNotes:
         opts = ort.SessionOptions()
         opts.log_severity_level = 3
 
+        # The segmenter runs 56 small calls per take; they scale better across independent runs
+        # (threads below) than across ORT's intra-op threads.
+        seg_opts = ort.SessionOptions()
+        seg_opts.log_severity_level = 3
+        seg_opts.intra_op_num_threads = 2
+
         def load(name):
-            return ort.InferenceSession(str(model_dir / name), opts, providers=list(providers))
+            return ort.InferenceSession(str(model_dir / name), seg_opts if name == "segmenter.onnx" else opts,
+                                        providers=list(providers))
 
         self.encoder = load("encoder.onnx")
         self.segmenter = load("segmenter.onnx")
@@ -72,8 +80,16 @@ class GameNotes:
         x_seg, x_est, mask_t = self.encoder.run(None, {"waveform": wav, "duration": duration})
         known = self.dur2bd.run(None, {"durations": duration[None], "maskT": mask_t})[0]
         lang = np.array([self.cfg.get("languages", {}).get(language, 0)], dtype=np.int64)
-        samples = [self._sample_boundaries(x_seg, known, lang, mask_t, seg_threshold, seg_radius_frames, t0, nsteps)
-                   for _ in range(max(1, runs))]
+        runs = max(1, runs)
+
+        def sample(_):
+            return self._sample_boundaries(x_seg, known, lang, mask_t, seg_threshold, seg_radius_frames, t0, nsteps)
+
+        if runs == 1:
+            samples = [sample(0)]
+        else:
+            with ThreadPoolExecutor(min(runs, 8)) as pool:   # ORT sessions release the GIL and are thread-safe
+                samples = list(pool.map(sample, range(runs)))
         boundaries = samples[0] if runs <= 1 else (self._vote(samples) | known.astype(bool))
         durations, mask_n = self.bd2dur.run(None, {"boundaries": boundaries, "maskT": mask_t})
         presence, scores = self.estimator.run(None, {

@@ -5,20 +5,33 @@ const $$ = s => [...document.querySelectorAll(s)];
 const NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName = c => { const k = Math.round(c / 100); return NAMES[((k % 12) + 12) % 12] + (Math.floor(k / 12) - 1); };
 const fmt = t => t.toFixed(2) + 's';
+const fmtClock = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const desktop = window.vocalfixDesktop === true;
 
+const FLAG_LABEL = {
+  off_original: 'Off the reference', off_pitch: 'Off key', shaky: 'Shaky pitch', drift: 'Pitch drift',
+  late_landing: 'Slow to land', uncertain: 'Unclear pitch', large_correction: 'Large correction',
+  flattened: 'Flattened expression', step_transition: 'Abrupt transition',
+};
+const kindLabel = kind => FLAG_LABEL[kind] || kind.replaceAll('_', ' ');
+const MARK_LABEL = { off_pitch: 'Off pitch', shaky: 'Shaky', robotic: 'Sounds robotic', timing: 'Timing', missing: 'Something missing', other: 'Other' };
+const SEV_RGB = { likely: '255,125,110', check: '242,181,79' };
+
+const LAYERS_KEY = 'vf_layers';
 const S = {
-  files: { take: null, orig: null }, sess: null, view: { t0: 0, pps: 100 }, range: { lo: 48, hi: 72 },
+  files: { take: null, orig: null }, loaded: { take: null, orig: null }, sess: null, view: { t0: 0, pps: 100 }, range: { lo: 48, hi: 72 },
   sel: null, selectionAnchor: null, noteFocus: null, tool: 'select', edits: [], preview: [], editingId: null,
-  plan: null, planRegions: [], manual: {}, marks: [],
+  plan: null, planRegions: [], manual: {}, marks: [], exported: false, adjusting: false,
   hiddenFlags: new Set(), selItem: null, play: null, playhead: 0, bufs: {}, ac: null, rating: 0,
   lastSource: 'take', busy: false, peakScale: 1,
+  layers: { notes: true, reference: true, flags: true, marks: true, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
 
 // ------------------------------------------------------------------ layout
 const cv = $('#cv'), g = cv.getContext('2d');
-const GUT = 52, WAVE_H = 72, RULER = 18;
+const GUT = 52, WAVE_H = 64, LANE = 18, RULER = 20;
 let W = 0, H = 0;
 function resize() {
   const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
@@ -29,16 +42,21 @@ function resize() {
 new ResizeObserver(resize).observe($('#canvasWrap'));
 const tx = t => GUT + (t - S.view.t0) * S.view.pps;
 const xt = x => S.view.t0 + (x - GUT) / S.view.pps;
-const rollTop = () => WAVE_H + 6, rollBot = () => H - RULER;
+const rollTop = () => WAVE_H + LANE, rollBot = () => H - RULER;
 const rowH = () => (rollBot() - rollTop()) / (S.range.hi - S.range.lo + 1);
 const cy = c => rollTop() + (S.range.hi + 0.5 - c / 100) * rowH();       // cents -> y (row centre)
 const yc = y => (S.range.hi + 0.5 - (y - rollTop()) / rowH()) * 100;     // y -> cents
 
 // ------------------------------------------------------------------ helpers
-function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+function toast(msg, ms = 2600, type) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'show ' + (type || (ms >= 6000 ? 'error' : ''));
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms);
+}
 function busy(on, text) {
   S.busy = on;
-  $('header').inert = $('#resumeBar').inert = $('main').inert = on;
+  $('header').inert = $('#welcome').inert = $('main').inert = on;
   if (text) $('#busyText').textContent = text;
   $('#busy').hidden = !on;
 }
@@ -53,33 +71,98 @@ async function loadBuf(url) {
   if (!response.ok) throw new Error('Could not load the session audio.');
   return S.ac.decodeAudioData(await response.arrayBuffer());
 }
-const allFlags = () => [...(S.sess?.cover?.flags || []).map(f => ({ ...f, src: 'cover' })), ...(S.sess?.flags || []).filter(f => !(S.sess.cover && f.kind === 'off_pitch')).map(f => ({ ...f, src: 'auto' }))];   // in a cover, 'off pitch vs key' repeats 'off original'   // cover flags first: in a cover, the original is the reference
+const allFlags = () => [...(S.sess?.cover?.flags || []).map(f => ({ ...f, src: 'cover' })), ...(S.sess?.flags || []).filter(f => !(S.sess.cover && f.kind === 'off_pitch')).map(f => ({ ...f, src: 'auto' }))];   // in a cover, 'off pitch vs key' repeats 'off original'; cover flags first: the original is the reference
 function mapT(time) {
   const mapping = S.sess.cover.mapping;
   const frame = clamp(time * 100, 0, mapping.length - 1);
   const before = Math.floor(frame), after = Math.ceil(frame);
   return (mapping[before] + (mapping[after] - mapping[before]) * (frame - before)) / 100;
 }
-
-// ------------------------------------------------------------------ open + analyse
-const noReference = $('#nameOrig').textContent;
-function updateFiles() {
-  $('#nameTake').textContent = S.files.take?.name || 'Choose audio file';
-  $('#nameOrig').textContent = S.files.orig?.name || noReference;
-  $('#clearOrig').hidden = !S.files.orig;
-  $('#btnAnalyze').disabled = !S.files.take;
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function icon(name, cls = 'ico') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', cls); svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use'); use.setAttribute('href', '#i-' + name);
+  svg.append(use); return svg;
 }
-$('#fileTake').onchange = e => { S.files.take = e.target.files[0]; updateFiles(); };
-$('#fileOrig').onchange = e => { S.files.orig = e.target.files[0]; updateFiles(); };
-$('#clearOrig').onclick = () => { $('#fileOrig').value = ''; S.files.orig = null; updateFiles(); };
+function setFill(input) { const min = +input.min || 0, max = +input.max || 1; input.style.setProperty('--fill', ((input.value - min) / (max - min)) * 100 + '%'); }
+
+// ------------------------------------------------------------------ files: pick, drop, analyse
+const AUDIO_EXT = /\.(wav|mp3|flac|aiff?|m4a|ogg|aac)$/i;
+const isAudio = file => file && (file.type.startsWith('audio/') || AUDIO_EXT.test(file.name));
+const filesDirty = () => !!S.sess && (S.files.take !== S.loaded.take || S.files.orig !== S.loaded.orig);
+function setFile(kind, file) {
+  if (!isAudio(file)) return toast(`${file?.name || 'That file'} is not an audio file VocalFix can open.`, 6000);
+  S.files[kind] = file;
+  updateFiles();
+}
+function updateFiles() {
+  const take = S.files.take, orig = S.files.orig;
+  const sameTake = take === S.loaded.take;
+  const takeName = take?.name || S.sess?.take_name;
+  const origName = orig?.name || (sameTake && !orig && S.loaded.orig === null ? S.sess?.cover?.name : null);
+  $('#nameTake').textContent = takeName || 'Choose audio file';
+  $('#nameOrig').textContent = origName || 'Add reference';
+  $('[data-pick=orig].file-pill').classList.toggle('empty', !origName);
+  $('[data-pick=take].file-pill').classList.toggle('dirty', !!S.sess && take !== S.loaded.take);
+  $('[data-pick=orig].file-pill').classList.toggle('dirty', !!S.sess && orig !== S.loaded.orig);
+  $$('.clear-orig').forEach(b => b.hidden = !orig);
+  // welcome drop zones
+  $('#dropTake').classList.toggle('filled', !!take);
+  $('#dropTakeName').textContent = take?.name || 'Drop an isolated vocal here, or click to browse';
+  $('#dropOrig').classList.toggle('filled', !!orig);
+  $('#dropOrigName').textContent = orig?.name || "For covers: the original singer's isolated vocal";
+  $('#btnAnalyze').disabled = !take;
+  $('#btnAnalyze .lbl').textContent = orig ? 'Analyse take and reference' : 'Analyse take';
+  $('#btnReanalyze').hidden = !filesDirty();
+}
+$('#fileTake').onchange = e => { if (e.target.files[0]) setFile('take', e.target.files[0]); e.target.value = ''; };
+$('#fileOrig').onchange = e => { if (e.target.files[0]) setFile('orig', e.target.files[0]); e.target.value = ''; };
+$$('[data-pick]').forEach(b => b.onclick = () => $(b.dataset.pick === 'take' ? '#fileTake' : '#fileOrig').click());
+$$('.clear-orig').forEach(b => b.onclick = event => { event.stopPropagation(); S.files.orig = null; updateFiles(); });
 $('#btnAnalyze').onclick = analyse;
+$('#btnReanalyze').onclick = analyse;
+
+// Drag and drop: onto a zone or pill sets that slot; anywhere else opens the take (and a second file as the reference).
+let dragDepth = 0;
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+const zoneOf = e => e.target instanceof Element ? e.target.closest('[data-pick]') : null;
+window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; if (S.sess) $('#dropOverlay').hidden = false; });
+window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; $('#dropOverlay').hidden = true; } });
+window.addEventListener('dragover', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  $$('.drop.over').forEach(z => z.classList.remove('over'));
+  zoneOf(e)?.classList.add('over');
+});
+window.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();                                   // never let the browser navigate away to the dropped file
+  dragDepth = 0; $('#dropOverlay').hidden = true; $$('.drop.over').forEach(z => z.classList.remove('over'));
+  if (S.busy) return;
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  const zone = zoneOf(e)?.dataset.pick;
+  if (zone) { setFile(zone, files[0]); if (zone === 'take' && files[1]) setFile('orig', files[1]); return; }
+  setFile('take', files[0]);
+  if (files[1]) setFile('orig', files[1]);
+  if (S.sess) toast(`Ready to analyse ${files[0].name}. Press “Analyse new files”.`, 4000);
+});
+
 async function analyse() {
-  if (S.preview.length && !window.confirm('Discard the current preview and analyse a new take?')) return;
+  if (!S.files.take) {
+    toast(S.sess ? 'Choose your take again to analyse it with the new reference.' : 'Choose your take first.');
+    return $('#fileTake').click();
+  }
+  const lose = S.edits.length && !S.exported;
+  if ((S.preview.length || lose) && !window.confirm(lose
+    ? `Start a new analysis? This closes the current session, and its ${plural(S.edits.length, 'accepted fix', 'accepted fixes')} ${S.edits.length === 1 ? 'has' : 'have'} not been exported yet.`
+    : 'Discard the current preview and analyse a new take?')) return;
   ensureAudio(); stop();
   const fd = new FormData(); fd.append('take', S.files.take); if (S.files.orig) fd.append('original', S.files.orig);
-  busy(true, S.files.orig ? 'Analysing your take and the original, lining them up…' : 'Analysing: pitch, notes, key, flags…');
+  busy(true, S.files.orig ? 'Analysing your take and lining it up with the reference…' : 'Analysing pitch, notes, key and issues…');
   try {
-    await loadSession(await api('/api/session', fd, true));
+    await loadSession(await api('/api/session', fd, true), { ...S.files });
   } catch (e) {
     toast('Could not analyse the audio. ' + e.message, 6000);
   } finally {
@@ -87,7 +170,14 @@ async function analyse() {
   }
 }
 
-async function loadSession(d) {
+function setView(hasSession) {
+  document.body.dataset.state = hasSession ? 'session' : 'empty';
+  $('#welcome').hidden = hasSession;
+  $('#workspace').hidden = !hasSession;
+  $('#sessionFiles').hidden = !hasSession;
+}
+
+async function loadSession(d, files = { take: null, orig: null }) {
   const root = `/api/session/${d.sid}`;
   const bufs = { take: await loadBuf(root + '/audio/take.wav') };
   if (d.cover) bufs.orig = await loadBuf(root + '/audio/original.wav');
@@ -98,7 +188,10 @@ async function loadSession(d) {
     sess: d, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
     planRegions: rendered?.regions ?? [], manual: {}, marks: [], hiddenFlags: new Set(),
     sel: null, selItem: null, selectionAnchor: null, noteFocus: null, playhead: 0, lastSource: 'take', bufs,
+    files: { ...files }, loaded: { ...files }, exported: false, adjusting: false,
   });
+  setView(true);
+  resize();                                  // the canvas was hidden until now: measure it before fitting
   const p = d.peaks;
   S.peakScale = 1 / p.max.reduce((max, peak, i) => Math.max(max, Math.abs(peak), Math.abs(p.min[i])), 1e-3);
   setRange();
@@ -109,16 +202,32 @@ async function loadSession(d) {
   showRate(false);
   activateTab(edits.length ? 'edits' : 'flags');
   $('#expResult').replaceChildren();
-  $('#resumeBar').hidden = $('#empty').hidden = true;
+  $('#resumeBar').hidden = true;
   $('#legendReference').hidden = !d.cover;
   $('#mOrig').disabled = !d.cover;
-  $('#playOrig').disabled = !d.cover;
-  $$('#playMine, #stop, #loop, #zoomOut, #zoomFit, #zoomIn, #scroll, .tool').forEach(el => el.disabled = false);
-  $('#activeTake').textContent = d.take_name;
-  const k = d.key, c = d.cover;
-  $('#info').textContent = `${k.name} · ${k.offset >= 0 ? '+' : ''}${k.offset.toFixed(0)}¢ tuning · ${d.notes.length} notes · ${fmt(d.duration)}` +
-    (c ? ` · Reference aligned (${c.lag_ms} ms${c.octave_shift_c ? ', octave ' + (c.octave_shift_c > 0 ? '+' : '') + c.octave_shift_c / 1200 : ''})` : '');
+  $('#mOrigLabel').title = d.cover ? "Match the reference vocal's pitch" : 'Add a reference vocal to use this target';
+  $('#playOrig').disabled = $('#playOrig').hidden = !d.cover;
+  $$('#playMine, #playToggle, #loop, #zoomOut, #zoomFit, #zoomIn, #scroll, .tool').forEach(e => e.disabled = false);
+  $('#clockDur').textContent = '/ ' + fmtClock(d.duration);
+  renderMeta(d);
+  updateFiles();
   refreshAll();
+  cv.focus({ preventScroll: true });
+}
+
+function renderMeta(d) {
+  const k = d.key, c = d.cover, chips = [];
+  const chip = (cls, html, title) => { const e = el('span', 'meta-chip ' + cls); e.title = title; e.append(...html); chips.push(e); };
+  const b = text => el('b', null, text);
+  chip('key', [b(k.name)], 'Detected key. "Song key" fixes pull notes toward this scale.');
+  chip('', [b(`${k.offset >= 0 ? '+' : '−'}${Math.abs(k.offset).toFixed(0)}¢`), ' tuning'], 'Your overall tuning offset from A440 in cents. Note snapping follows it so fixes still fit your track.');
+  chip('', [b(String(d.notes.length)), ' notes'], 'Notes detected in the take');
+  chip('', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
+  if (c) {
+    const oct = c.octave_shift_c ? `, ${c.octave_shift_c > 0 ? '+' : ''}${c.octave_shift_c / 1200} octave` : '';
+    chip('ref', [el('i'), 'Reference lined up ', b(`${c.lag_ms} ms${oct}`)], `The reference vocal${c.name ? ` (${c.name})` : ''} is time-aligned to your take. Offset ${c.lag_ms} ms${oct}.`);
+  }
+  $('#info').replaceChildren(...chips);
 }
 
 if (desktop) {
@@ -138,6 +247,8 @@ if (desktop) {
       busy(false);
     }
   };
+} else {
+  window.addEventListener('beforeunload', e => { if ((S.edits.length && !S.exported) || S.preview.length) { e.preventDefault(); e.returnValue = ''; } });
 }
 function setRange() {
   const v = [...S.sess.pitch, ...(S.sess.cover?.pitch_warped || [])].filter(x => x != null).sort((a, b) => a - b);
@@ -145,12 +256,12 @@ function setRange() {
   const lo = v[Math.floor(v.length * 0.01)] / 100, hi = v[Math.floor(v.length * 0.99)] / 100;
   S.range = { lo: Math.floor(lo - 2), hi: Math.ceil(hi + 2) };
 }
-function fit() { if (!S.sess) return; S.view.t0 = 0; S.view.pps = (W - GUT - 8) / S.sess.duration; syncScroll(); draw(); }
+function fit() { if (!S.sess) return; S.view.t0 = 0; S.view.pps = Math.max(1, W - GUT - 8) / S.sess.duration; syncScroll(); draw(); }
 
 // ------------------------------------------------------------------ drawing
 function line(arr, color, width, alpha, onlyIn) {
   const i0 = Math.max(0, Math.floor(S.view.t0 * 100) - 1), i1 = Math.min(arr.length, Math.ceil(xt(W) * 100) + 1);
-  g.strokeStyle = color; g.lineWidth = width; g.globalAlpha = alpha; g.beginPath(); let pen = false;
+  g.strokeStyle = color; g.lineWidth = width; g.globalAlpha = alpha; g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath(); let pen = false;
   for (let i = i0; i < i1; i++) {
     const v = arr[i], t = i / 100;
     const ok = v != null && (!onlyIn || onlyIn.some(([a, b]) => t >= a && t <= b));
@@ -161,56 +272,89 @@ function line(arr, color, width, alpha, onlyIn) {
   g.stroke(); g.globalAlpha = 1;
 }
 function span(a, b, fill, top = rollTop(), bot = rollBot()) { const x0 = Math.max(GUT, tx(a)), x1 = Math.min(W, tx(b)); if (x1 > x0) { g.fillStyle = fill; g.fillRect(x0, top, x1 - x0, bot - top); } }
+function vline(t, color, top, bot, w = 1) { const x = tx(t); if (x < GUT || x > W) return; g.fillStyle = color; g.fillRect(x - w / 2, top, w, bot - top); }
+const fixedIds = () => new Set(S.edits.map(e => e.id));
+const previewIds = () => new Set(S.preview.map(e => e.id));
 function draw() {
+  updateClock();
   g.clearRect(0, 0, W, H);
   if (!S.sess) return;
-  const d = S.sess, rh = rowH();
+  const d = S.sess, rh = rowH(), top = rollTop(), bot = rollBot();
   // piano-roll rows
+  g.font = '10px system-ui, -apple-system, sans-serif';
   for (let m = S.range.lo; m <= S.range.hi; m++) {
-    const y = cy(m * 100) - rh / 2, black = [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
-    g.fillStyle = black ? '#0d1014' : '#13171d'; g.fillRect(GUT, y, W - GUT, rh);
-    g.fillStyle = black ? '#11151a' : '#1b2129'; g.fillRect(0, y, GUT - 2, rh);
-    if (rh >= 10 || m % 12 === 0) { g.fillStyle = m % 12 === 0 ? '#cfd7e2' : '#7d8897'; g.font = '10px system-ui'; g.fillText(noteName(m * 100), 6, y + rh / 2 + 3.5); }
-    g.fillStyle = '#ffffff08'; g.fillRect(GUT, y, W - GUT, 1);
+    const y = cy(m * 100) - rh / 2, pc = ((m % 12) + 12) % 12, black = [1, 3, 6, 8, 10].includes(pc);
+    g.fillStyle = black ? '#0c1118' : '#111721'; g.fillRect(GUT, y, W - GUT, rh);
+    g.fillStyle = black ? '#121823' : '#19212d'; g.fillRect(0, y, GUT - 1, rh);
+    if (rh >= 10 || pc === 0) { g.fillStyle = pc === 0 ? '#dfe6f0' : '#7b889b'; g.fillText(noteName(m * 100), 8, y + rh / 2 + 3.5); }
+    g.fillStyle = pc === 0 ? '#ffffff14' : '#ffffff06'; g.fillRect(GUT, y + rh - 1, W - GUT, 1);
   }
-  // spans
-  for (const f of allFlags()) if (!S.hiddenFlags.has(f.id)) span(f.start, f.end, S.selItem === f.id ? 'rgba(255,196,0,.22)' : 'rgba(255,196,0,.09)');
-  for (const m of S.marks) span(m.start, m.end, 'rgba(190,120,255,.16)');
-  for (const e of S.edits) span(e.start, e.end, 'rgba(61,220,132,.11)');
-  for (const e of S.preview) span(e.start, e.end, 'rgba(131,178,255,.18)');
-  if (S.sel) { span(S.sel.a, S.sel.b, 'rgba(78,161,255,.16)', 0, rollBot()); g.fillStyle = '#4ea1ff'; g.fillRect(tx(S.sel.a), 0, 1, rollBot()); g.fillRect(tx(S.sel.b), 0, 1, rollBot()); }
+  // time grid
+  const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]; const st = steps.find(s => s * S.view.pps >= 70) || 60;
+  g.fillStyle = '#ffffff07';
+  for (let t = Math.ceil(S.view.t0 / st) * st; t < xt(W); t += st) g.fillRect(tx(t), top, 1, bot - top);
+  // region spans
+  const fixed = fixedIds(), pending = previewIds();
+  const flags = S.layers.flags ? allFlags().filter(f => !S.hiddenFlags.has(f.id)) : [];
+  for (const f of flags) {
+    const on = S.selItem === f.id || S.editingId === 'f' + f.id;
+    const rgb = fixed.has('f' + f.id) ? '79,214,156' : SEV_RGB[f.severity] || SEV_RGB.check;
+    span(f.start, f.end, `rgba(${rgb},${on ? 0.16 : 0.045})`);
+  }
+  if (S.layers.marks) for (const m of S.marks) span(m.start, m.end, 'rgba(184,146,240,.13)');
+  for (const e of S.edits) span(e.start, e.end, 'rgba(79,214,156,.07)');
+  for (const e of S.preview) span(e.start, e.end, 'rgba(126,170,255,.12)');
+  if (S.sel) span(S.sel.a, S.sel.b, 'rgba(126,170,255,.13)', 0, bot);
   // waveform lane
-  g.fillStyle = '#0f1216'; g.fillRect(GUT, 0, W - GUT, WAVE_H);
-  const P = d.peaks, mid = WAVE_H / 2, sc = (WAVE_H / 2 - 4) * S.peakScale;
-  g.fillStyle = '#548ac1';
+  g.fillStyle = '#0b1017'; g.fillRect(GUT, 0, W - GUT, WAVE_H);
+  g.fillStyle = '#121823'; g.fillRect(0, 0, GUT - 1, WAVE_H);
+  const P = d.peaks, mid = WAVE_H / 2, sc = (WAVE_H / 2 - 5) * S.peakScale;
+  const grad = g.createLinearGradient(0, 4, 0, WAVE_H - 4); grad.addColorStop(0, '#79b3ff'); grad.addColorStop(0.5, '#4f86d6'); grad.addColorStop(1, '#79b3ff');
+  g.fillStyle = grad;
   for (let x = GUT; x < W; x++) {
     const i0 = Math.floor(xt(x) * 100), i1 = Math.max(i0 + 1, Math.floor(xt(x + 1) * 100));
     if (i0 >= P.max.length || i1 < 0) continue;
     let lo = 0, hi = 0; for (let i = Math.max(0, i0); i < Math.min(P.max.length, i1); i++) { lo = Math.min(lo, P.min[i]); hi = Math.max(hi, P.max[i]); }
     g.fillRect(x, mid - hi * sc, 1, Math.max(1, (hi - lo) * sc));
   }
-  for (const e of S.edits) span(e.start, e.end, 'rgba(61,220,132,.25)', WAVE_H - 4, WAVE_H);
-  for (const e of S.preview) span(e.start, e.end, 'rgba(131,178,255,.65)', WAVE_H - 4, WAVE_H);
-  if (S.sel) span(S.sel.a, S.sel.b, 'rgba(78,161,255,.19)', 0, WAVE_H);
-  g.fillStyle = '#7d8897'; g.font = '10px system-ui'; g.fillText('wave', 8, 14);
-  // original (cover)
-  if (d.cover) {
-    for (const n of d.cover.notes) { const x0 = tx(n.start), x1 = tx(n.end); if (x1 < GUT || x0 > W) continue; g.strokeStyle = 'rgba(255,92,92,.55)'; g.lineWidth = 1; g.strokeRect(x0, cy(n.centre) - rh * 0.42, x1 - x0, rh * 0.84); }
-    line(d.cover.pitch_warped, '#ff5c5c', 3, 0.35);
+  for (const e of S.edits) span(e.start, e.end, 'rgba(79,214,156,.55)', WAVE_H - 3, WAVE_H);
+  for (const e of S.preview) span(e.start, e.end, 'rgba(126,170,255,.8)', WAVE_H - 3, WAVE_H);
+  if (S.sel) span(S.sel.a, S.sel.b, 'rgba(126,170,255,.18)', 0, WAVE_H);
+  g.fillStyle = '#6c7b91'; g.font = '600 9px system-ui, -apple-system, sans-serif'; g.fillText('WAVE', 8, 14);
+  // issues lane
+  g.fillStyle = '#0e131b'; g.fillRect(0, WAVE_H, W, LANE);
+  g.fillStyle = '#ffffff0d'; g.fillRect(0, WAVE_H, W, 1); g.fillRect(0, top - 1, W, 1);
+  g.fillStyle = '#6c7b91'; g.fillText('ISSUES', 8, WAVE_H + 12);
+  for (const f of flags) {
+    const x0 = Math.max(GUT, tx(f.start)), x1 = Math.min(W, tx(f.end)); if (x1 <= x0) continue;
+    const on = S.selItem === f.id || S.editingId === 'f' + f.id, done = fixed.has('f' + f.id);
+    const rgb = done ? '79,214,156' : SEV_RGB[f.severity] || SEV_RGB.check;
+    g.fillStyle = `rgba(${rgb},${on ? 1 : done ? 0.55 : 0.8})`;
+    roundRect(x0, WAVE_H + 5, Math.max(3, x1 - x0 - 1), LANE - 10, 3); g.fill();
+    if (pending.has('f' + f.id)) { g.strokeStyle = '#7eaaff'; g.lineWidth = 1.5; g.stroke(); }
+    if (on) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke(); }
+  }
+  if (S.layers.marks) for (const m of S.marks) span(m.start, m.end, 'rgba(184,146,240,.9)', top - 3, top - 1);
+  // reference (cover)
+  if (d.cover && S.layers.reference) {
+    for (const n of d.cover.notes) { const x0 = tx(n.start), x1 = tx(n.end); if (x1 < GUT || x0 > W) continue; g.strokeStyle = 'rgba(255,127,138,.5)'; g.lineWidth = 1; roundRect(x0, cy(n.centre) - rh * 0.42, x1 - x0, rh * 0.84, 3); g.stroke(); }
+    line(d.cover.pitch_warped, '#ff7f8a', 3, 0.33);
   }
   // my notes (+ moved notes, auto targets of flagged notes)
   for (const n of d.notes) {
     if (n.centre == null) continue;
     const x0 = tx(n.start), x1 = tx(n.end); if (x1 < GUT || x0 > W) continue;
-    const moved = S.manual[n.i];
-    g.fillStyle = moved != null ? 'rgba(107,124,147,.25)' : 'rgba(107,124,147,.55)';
-    roundRect(x0 + 1, cy(n.centre) - rh * 0.35, Math.max(2, x1 - x0 - 2), rh * 0.7, 3); g.fill();
+    const moved = S.manual[n.i], showNote = S.layers.notes || moved != null || S.tool === 'notes';
+    if (showNote) {
+      g.fillStyle = moved != null ? 'rgba(120,138,165,.2)' : 'rgba(120,138,165,.42)';
+      roundRect(x0 + 1, cy(n.centre) - rh * 0.35, Math.max(2, x1 - x0 - 2), rh * 0.7, 3); g.fill();
+    }
     if (moved != null) {
-      g.fillStyle = 'rgba(255,159,67,.8)'; roundRect(x0 + 1, cy(moved) - rh * 0.35, Math.max(2, x1 - x0 - 2), rh * 0.7, 3); g.fill();
-      g.strokeStyle = '#ff9f43'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo((x0 + x1) / 2, cy(n.centre)); g.lineTo((x0 + x1) / 2, cy(moved)); g.stroke(); g.setLineDash([]);
-      if (x1 - x0 > 30) { g.fillStyle = '#111'; g.font = '10px system-ui'; g.fillText(noteName(moved) + fmtC(moved), x0 + 4, cy(moved) + 3.5); }
-    } else if (n.flags.length && n.target != null) {
-      g.strokeStyle = 'rgba(255,255,255,.5)'; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x0, cy(n.target)); g.lineTo(x1, cy(n.target)); g.stroke(); g.setLineDash([]);
+      g.fillStyle = 'rgba(255,159,67,.88)'; roundRect(x0 + 1, cy(moved) - rh * 0.35, Math.max(2, x1 - x0 - 2), rh * 0.7, 3); g.fill();
+      g.strokeStyle = '#ff9f43'; g.lineWidth = 1; g.setLineDash([3, 3]); g.beginPath(); g.moveTo((x0 + x1) / 2, cy(n.centre)); g.lineTo((x0 + x1) / 2, cy(moved)); g.stroke(); g.setLineDash([]);
+      if (x1 - x0 > 30) { g.fillStyle = '#1a1206'; g.font = '600 10px system-ui, -apple-system, sans-serif'; g.fillText(noteName(moved) + fmtC(moved), x0 + 5, cy(moved) + 3.5); }
+    } else if (S.layers.notes && n.flags.length && n.target != null) {
+      g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x0, cy(n.target)); g.lineTo(x1, cy(n.target)); g.stroke(); g.setLineDash([]);
     }
     if (S.tool === 'notes' && S.noteFocus === n.i) {
       g.strokeStyle = '#e1edff';
@@ -218,18 +362,42 @@ function draw() {
       g.strokeRect(x0 + 1, cy(moved ?? n.centre) - rh * 0.38, Math.max(2, x1 - x0 - 2), rh * 0.76);
     }
   }
-  line(d.pitch, '#4ea1ff', 1.6, 0.95);
-  if (S.plan) line(S.plan, '#3ddc84', 1.6, 0.95, S.planRegions);
+  line(d.pitch, '#5aa9ff', 1.7, 0.95);
+  if (S.plan) line(S.plan, '#4fd69c', 2, 0.95, S.planRegions);
+  // selection edges + length label
+  if (S.sel) {
+    vline(S.sel.a, '#7eaaff', 0, bot); vline(S.sel.b, '#7eaaff', 0, bot);
+    const label = (S.sel.b - S.sel.a).toFixed(2) + ' s', x = (Math.max(GUT, tx(S.sel.a)) + Math.min(W, tx(S.sel.b))) / 2;
+    g.font = '600 10px system-ui, -apple-system, sans-serif';
+    const w = g.measureText(label).width + 12;
+    if (tx(S.sel.b) - tx(S.sel.a) > w + 4) { g.fillStyle = '#7eaaff'; roundRect(x - w / 2, 4, w, 15, 7); g.fill(); g.fillStyle = '#0b1020'; g.fillText(label, x - w / 2 + 6, 15); }
+  }
   // ruler
-  g.fillStyle = '#181c22'; g.fillRect(0, rollBot(), W, RULER);
-  const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]; const st = steps.find(s => s * S.view.pps >= 60) || 60;
-  g.fillStyle = '#8a96a6'; g.font = '10px system-ui';
-  for (let t = Math.ceil(S.view.t0 / st) * st; t < xt(W); t += st) { const x = tx(t); g.fillRect(x, rollBot(), 1, 5); g.fillText(t.toFixed(st < 1 ? 2 : 0) + 's', x + 3, rollBot() + 13); }
+  g.fillStyle = '#0e131b'; g.fillRect(0, bot, W, RULER);
+  g.fillStyle = '#ffffff10'; g.fillRect(0, bot, W, 1);
+  g.fillStyle = '#7b889b'; g.font = '10px system-ui, -apple-system, sans-serif';
+  for (let t = Math.ceil(S.view.t0 / st) * st; t < xt(W); t += st) { const x = tx(t); if (x < GUT) continue; g.fillRect(x, bot, 1, 5); g.fillText(t.toFixed(st < 1 ? 2 : 0) + 's', x + 4, bot + 14); }
   // playhead
-  const ph = playheadT(); g.fillStyle = S.play ? '#fff' : '#ffffff80'; g.fillRect(tx(ph), 0, 1.5, rollBot());
+  const ph = playheadT(), px = tx(ph);
+  if (px >= GUT && px <= W) {
+    g.fillStyle = S.play ? '#ffffff' : '#ffffffa0'; g.fillRect(px - 0.75, 0, 1.5, bot);
+    g.beginPath(); g.moveTo(px - 5, 0); g.lineTo(px + 5, 0); g.lineTo(px, 6); g.closePath(); g.fill();
+  }
 }
 function fmtC(c) { const d = Math.round(c - Math.round(c / 100) * 100); return d ? (d > 0 ? ' +' : ' ') + d + 'c' : ''; }
-function roundRect(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function roundRect(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+function updateClock() { if (S.sess) $('#clockNow').textContent = fmtClock(playheadT()); }
+
+// layer toggles
+function applyLayers() {
+  for (const b of $$('[data-layer]')) b.setAttribute('aria-pressed', S.layers[b.dataset.layer]);
+}
+$$('[data-layer]').forEach(b => b.onclick = () => {
+  S.layers[b.dataset.layer] = !S.layers[b.dataset.layer];
+  localStorage.setItem(LAYERS_KEY, JSON.stringify(S.layers));
+  applyLayers(); draw();
+});
+applyLayers();
 
 // ------------------------------------------------------------------ view: scroll + zoom
 function syncScroll() { if (!S.sess) return; const vis = (W - GUT) / S.view.pps, maxT0 = Math.max(0, S.sess.duration - vis * 0.9); S.view.t0 = clamp(S.view.t0, 0, maxT0); $('#scroll').value = maxT0 ? (S.view.t0 / maxT0) * 1000 : 0; }
@@ -242,18 +410,25 @@ cv.addEventListener('wheel', e => {
   else { S.view.t0 += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / S.view.pps; syncScroll(); draw(); }
 }, { passive: false });
 
-// ------------------------------------------------------------------ mouse: select, seek, move notes
+// ------------------------------------------------------------------ mouse: select, seek, move notes, pick issues
 let drag = null;
 function noteAt(x, y) {
   const t = xt(x), c = yc(y);
   return S.sess.notes.find(n => n.centre != null && t >= n.start && t <= n.end && Math.abs((S.manual[n.i] ?? n.centre) - c) <= 60);
 }
+const inLane = y => y >= WAVE_H && y < rollTop();
+function flagAt(x) {
+  if (!S.layers.flags) return null;
+  const t = xt(x), slop = 3 / S.view.pps;
+  return allFlags().find(f => !S.hiddenFlags.has(f.id) && t >= f.start - slop && t <= f.end + slop);
+}
 cv.addEventListener('pointerdown', e => {
   if (!S.sess || e.button !== 0 || !e.isPrimary || e.offsetX < GUT) return;
   cv.focus({ preventScroll: true });
   S.selectionAnchor = null;
-  cv.setPointerCapture(e.pointerId);
   const x = e.offsetX, y = e.offsetY;
+  if (inLane(y)) { const f = flagAt(x); if (f) { pickFlag(f); return; } }
+  cv.setPointerCapture(e.pointerId);
   if (S.tool === 'notes' && y > rollTop()) {
     const n = noteAt(x, y);
     if (n) { S.noteFocus = n.i; drag = { kind: 'note', n, y0: y, c0: S.manual[n.i] ?? n.centre }; draw(); return; }
@@ -267,15 +442,16 @@ cv.addEventListener('pointermove', e => {
     let c = drag.c0 + (drag.y0 - y) / rowH() * 100;
     const off = S.sess.key.offset || 0;
     c = e.shiftKey ? Math.round(c) : Math.round((c - off) / 100) * 100 + off;     // snap to semitones of the take's own tuning
-    S.manual[drag.n.i] = c; drag.moved = true; draw(); hover(e.clientX, e.clientY, `${noteName(c)}${fmtC(c)} (was ${noteName(drag.n.centre)}${fmtC(drag.n.centre)})`);
+    S.manual[drag.n.i] = c; drag.moved = true; draw(); hover(e.clientX, e.clientY, `${noteName(c)}${fmtC(c)}  (sung ${noteName(drag.n.centre)}${fmtC(drag.n.centre)})`);
     return;
   }
   if (S.sess && x >= GUT && x <= W && y >= 0 && y <= H && !drag) {
-    const t = xt(x); let txt = fmt(t);
-    if (y > rollTop() && y < rollBot()) txt += ' · ' + noteName(yc(y));
-    const f = allFlags().find(f => !S.hiddenFlags.has(f.id) && t >= f.start && t <= f.end); if (f) txt += ' · ' + f.kind.replace('_', ' ') + ': ' + f.reason;
-    const m = S.marks.find(m => t >= m.start && t <= m.end); if (m) txt += ' · your mark: ' + m.tag + (m.comment ? ' (' + m.comment + ')' : '');
-    hover(e.clientX, e.clientY, txt); cv.style.cursor = S.tool === 'notes' && y > rollTop() && noteAt(x, y) ? 'ns-resize' : 'crosshair';
+    const t = xt(x), lines = [fmt(t) + (y > rollTop() && y < rollBot() ? ' · ' + noteName(yc(y)) : '')];
+    const f = S.layers.flags && allFlags().find(f => !S.hiddenFlags.has(f.id) && t >= f.start && t <= f.end);
+    if (f) lines.push(`${kindLabel(f.kind)}: ${f.reason}` + (inLane(y) ? ' — click to select' : ''));
+    const m = S.layers.marks && S.marks.find(m => t >= m.start && t <= m.end); if (m) lines.push('Your mark: ' + (MARK_LABEL[m.tag] || m.tag) + (m.comment ? ` (${m.comment})` : ''));
+    hover(e.clientX, e.clientY, lines.join('\n'));
+    cv.style.cursor = inLane(y) ? (flagAt(x) ? 'pointer' : 'default') : S.tool === 'notes' && y > rollTop() && noteAt(x, y) ? 'ns-resize' : 'crosshair';
   } else if (!drag) $('#hover').style.display = 'none';
 });
 cv.addEventListener('pointerup', e => {
@@ -292,7 +468,11 @@ cv.addEventListener('dblclick', e => {
   if (S.tool !== 'notes' || !S.sess) return;
   const n = noteAt(e.offsetX, e.offsetY); if (n && S.manual[n.i] != null) { delete S.manual[n.i]; manualCandidate(); draw(); toast('Note reset to what you sang.'); }
 });
-function hover(x, y, txt) { const h = $('#hover'); h.textContent = txt; h.style.display = 'block'; h.style.left = (x + 14) + 'px'; h.style.top = (y + 14) + 'px'; }
+function hover(x, y, txt) {
+  const h = $('#hover'); h.textContent = txt; h.style.display = 'block';
+  const r = h.getBoundingClientRect();
+  h.style.left = Math.min(x + 14, innerWidth - r.width - 8) + 'px'; h.style.top = Math.min(y + 14, innerHeight - r.height - 8) + 'px';
+}
 cv.addEventListener('mouseleave', () => { if (!drag) $('#hover').style.display = 'none'; });
 
 function manualCandidate(note = null) {
@@ -312,49 +492,66 @@ function setTool(t) {
     b.classList.toggle('active', active);
     b.setAttribute('aria-pressed', active);
   });
-  if (t === 'notes') {
-    focusNote();
-    toast('Drag a note or use arrow keys. Hold Shift for fine adjustment. Double-click to reset.');
-  }
+  if (t === 'notes') focusNote();
+  updateGuide();
   draw();
 }
 
 // ------------------------------------------------------------------ playback
+const sourceReady = src => !!S.bufs[src];
 function playSrc(src) {
   if (!S.sess) return;
-  if (src === 'orig' && !S.bufs.orig) return toast('Open the original vocal for this.');
-  if (src === 'render' && !S.bufs.render) return toast('Preview a repair first.');
+  if (src === 'orig' && !S.bufs.orig) return toast('Add a reference vocal to hear it here.');
+  if (src === 'render' && !S.bufs.render) return toast('Preview a fix first.');
+  if (S.play && S.play.src !== src) return play(src, S.play.ta, S.play.tb, playheadT());   // A/B: switch sources without losing your place
   const a = S.sel ? S.sel.a : (S.playhead < S.sess.duration ? S.playhead : 0), b = S.sel ? S.sel.b : S.sess.duration;
   play(src, a, b);
 }
-function play(src, ta, tb) {
+function togglePlay() { if (!S.sess) return; S.play ? stop() : playSrc(sourceReady(S.lastSource) ? S.lastSource : 'take'); }
+function play(src, ta, tb, from = ta) {
   ensureAudio(); stop();
   const buf = S.bufs[src]; if (!buf) return;
-  const oa = clamp(src === 'orig' ? mapT(ta) : ta, 0, buf.duration);
-  const ob = clamp(src === 'orig' ? mapT(tb) : tb, 0, buf.duration);
+  const toBuf = t => clamp(src === 'orig' ? mapT(t) : t, 0, buf.duration);
+  const oa = toBuf(ta), ob = toBuf(tb);
   if (ob - oa < 1 / buf.sampleRate) return toast(src === 'orig' ? 'No reference audio in this range.' : 'Select a longer range to play.');
+  const os = from > ta && from < tb - 0.02 ? clamp(toBuf(from), oa, ob) : oa;
   const node = S.ac.createBufferSource(); node.buffer = buf; node.connect(S.ac.destination);
   const loop = $('#loop').checked;
-  if (loop) { node.loop = true; node.loopStart = oa; node.loopEnd = ob; node.start(0, oa); } else node.start(0, oa, ob - oa);
-  S.play = { node, src, ta, tb, oa, ob, t: S.ac.currentTime, loop };
+  if (loop) { node.loop = true; node.loopStart = oa; node.loopEnd = ob; node.start(0, os); } else node.start(0, os, ob - os);
+  S.play = { node, src, ta, tb, oa, ob, os, t: S.ac.currentTime, loop };
   node.onended = () => { if (S.play?.node === node) { S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
   S.lastSource = src; highlightPlay(); tick(node);
 }
 function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
-function playheadT(p = S.play) { if (!p) return S.playhead; let el = S.ac.currentTime - p.t; const dur = p.ob - p.oa; if (p.loop) el %= dur; return p.ta + clamp(el / dur, 0, 1) * (p.tb - p.ta); }
+function playheadT(p = S.play) {
+  if (!p) return S.playhead;
+  const dur = p.ob - p.oa;
+  let pos = p.os + (S.ac.currentTime - p.t);
+  if (p.loop) pos = p.oa + ((pos - p.oa) % dur);
+  return p.ta + clamp((pos - p.oa) / dur, 0, 1) * (p.tb - p.ta);
+}
 function tick(node) { if (S.play?.node !== node) return; draw(); requestAnimationFrame(() => tick(node)); }
 function highlightPlay() {
   const controls = { take: '#playMine', orig: '#playOrig', render: '#playFixed' };
-  for (const [source, selector] of Object.entries(controls)) $(selector).classList.toggle('active', S.play?.src === source);
-  $('#btnCompare').textContent = S.lastSource === 'render' ? 'Play mine' : 'Play preview';
+  for (const [source, selector] of Object.entries(controls)) {
+    $(selector).classList.toggle('active', S.play?.src === source);
+    $(selector).classList.toggle('source-current', !S.play && S.lastSource === source);
+  }
+  const playing = !!S.play;
+  $('#playToggle').classList.toggle('playing', playing);
+  $('#playToggle').setAttribute('aria-label', playing ? 'Stop' : 'Play');
+  $('#abBefore').classList.toggle('active', S.play?.src === 'take');
+  $('#abAfter').classList.toggle('active', S.play?.src === 'render');
 }
-$('#playMine').onclick = () => playSrc('take'); $('#playOrig').onclick = () => playSrc('orig'); $('#playFixed').onclick = () => playSrc('render'); $('#stop').onclick = stop;
+$('#playMine').onclick = () => playSrc('take'); $('#playOrig').onclick = () => playSrc('orig'); $('#playFixed').onclick = () => playSrc('render');
+$('#playToggle').onclick = togglePlay;
+$('#loop').onchange = () => { if (S.play) play(S.play.src, S.play.ta, S.play.tb, playheadT()); };
 
 // ------------------------------------------------------------------ repair controls
 const knobs = { strength: '#kStrength', humanize: '#kHumanize', transition_ms: '#kTransition' };
 const rangeLabel = (a, b) => `${fmt(a)} – ${fmt(b)}`;
-const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'Moved notes' };
-const rendererLabel = { hifigan: 'PC-NSF-HiFiGAN', 'td-psola': 'TD-PSOLA', soulx: 'SoulX-Singer' };
+const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes' };
+const rendererLabel = { hifigan: 'HiFiGAN', 'td-psola': 'TD-PSOLA', soulx: 'SoulX-Singer' };
 const sessionRenderers = () => S.sess?.renderers || ['hifigan'];
 const engineOf = edit => edit?.engine || 'hifigan';
 const visibleFlags = () => allFlags().filter(f => !S.hiddenFlags.has(f.id));
@@ -372,8 +569,9 @@ function setKnobs(v) {
   $('#kRenderer').value = engineOf(v);
 }
 function showKnob(selector) {
-  const el = $(selector);
-  el.nextElementSibling.textContent = selector === '#kTransition' ? el.value + ' ms' : Math.round(el.value * 100) + '%';
+  const e = $(selector);
+  e.nextElementSibling.textContent = selector === '#kTransition' ? e.value + ' ms' : Math.round(e.value * 100) + '%';
+  setFill(e);
 }
 Object.values(knobs).forEach(selector => $(selector).oninput = () => showKnob(selector));
 const getKnobs = () => ({
@@ -387,23 +585,79 @@ function setMethod(method) {
   updateSel();
 }
 $$('input[name=method]').forEach(radio => radio.onchange = updateSel);
+$('#kCoverMode').onchange = updateSel;
+const hasSelection = () => !!S.sel && S.sel.b - S.sel.a > 0.03;
+const selectedFlag = () => S.selItem ? allFlags().find(f => f.id === S.selItem) : S.editingId?.startsWith('f') ? allFlags().find(f => 'f' + f.id === S.editingId) : null;
+function movedInSelection() {
+  if (!S.sel) return 0;
+  return S.sess.notes.filter(n => n.centre != null && n.end > S.sel.a && n.start < S.sel.b && S.manual[n.i] != null).length;
+}
+function methodHelp() {
+  const help = $('#methodHelp');
+  help.classList.remove('warn');
+  const method = getMethod();
+  if (method === 'auto') {
+    help.replaceChildren('Pulls each note toward the nearest note in ', el('b', null, S.sess?.key.name || 'the song key'), '.');
+  } else if (method === 'original') {
+    help.textContent = $('#kCoverMode').value === 'curve'
+      ? "Copies the reference's full pitch curve, including its slides and vibrato."
+      : "Moves your notes onto the reference singer's notes, keeping some of your own movement.";
+  } else {
+    const n = movedInSelection();
+    if (n) { help.replaceChildren('Uses the ', el('b', null, plural(n, 'note')), ' you moved in this range.'); return; }
+    help.classList.add('warn');
+    const link = el('button', 'inline-link', 'Move notes');
+    link.type = 'button'; link.onclick = () => setTool('notes');
+    help.replaceChildren('No moved notes here yet. Switch to ', link, ' (N) and drag a note up or down.');
+  }
+}
 function updateSel() {
-  const hasSelection = !!S.sel && S.sel.b - S.sel.a > 0.03;
-  $('#selRange').textContent = hasSelection ? rangeLabel(S.sel.a, S.sel.b) : 'No selection';
-  $('#selectionHint').textContent = S.editingId
-    ? 'Preview changes to this accepted repair.'
-    : hasSelection ? 'Choose a pitch target and preview the repair.' : 'Select a range in the editor or choose a flag.';
+  const selected = hasSelection(), flag = selectedFlag(), panel = $('#pSel');
+  panel.classList.toggle('has-sel', selected);
+  panel.classList.toggle('reviewing', S.preview.length > 0);
+  panel.classList.toggle('adjusting', S.adjusting);
+  $('#btnAdjust').setAttribute('aria-expanded', S.adjusting);
+  $('#selTitle').textContent = S.editingId ? 'Edit accepted fix' : 'Fix selection';
+  $('#selRange').textContent = selected ? `${rangeLabel(S.sel.a, S.sel.b)} · ${(S.sel.b - S.sel.a).toFixed(2)} s` : 'No selection';
+  const hint = $('#selectionHint');
+  if (selected && flag) {
+    const box = el('div', 'sel-context');
+    const body = el('div');
+    body.append(el('b', null, kindLabel(flag.kind)), el('span', null, flag.reason));
+    box.append(el('i', 'sev ' + (fixedIds().has('f' + flag.id) ? 'fix' : flag.severity)), body);
+    hint.replaceChildren(box);
+  } else if (S.editingId) {
+    hint.textContent = 'Change the settings and preview again to update this fix.';
+  } else if (selected) {
+    hint.textContent = 'Choose what pitch to aim for, then preview the fix.';
+  } else if (!S.preview.length) {
+    const next = S.sess && nextOpenFlag();
+    hint.replaceChildren(S.edits.length ? 'Pick another issue below, or drag across the editor to select any region.' : 'Pick an issue from the list below, or drag across the editor to select any region.');
+    if (next) {
+      const go = el('button', 'btn sm next-issue');
+      go.type = 'button';
+      go.append(el('span', null, `Go to ${S.edits.length ? 'next' : 'first'} issue: ${kindLabel(next.kind)} at ${fmt(next.start)}`), el('kbd', null, ']'));
+      go.onclick = () => { const card = pickFlag(next); card?.querySelector('.item-main').focus({ preventScroll: true }); };
+      hint.append(go);
+    }
+  } else {
+    hint.textContent = '';
+  }
   $('#repairControls').disabled = !S.sess;
   $('#coverModeWrap').hidden = getMethod() !== 'original';
   $('#rendererWrap').hidden = sessionRenderers().length < 2;
   for (const option of $$('#kRenderer option')) option.hidden = option.disabled = !sessionRenderers().includes(option.value);
-  $('#btnPreview').disabled = !hasSelection;
-  $('#btnMark').disabled = !hasSelection;
+  $('#btnPreview').disabled = !selected;
+  $('#btnPreview .lbl').textContent = S.editingId ? 'Preview changes' : S.preview.length ? 'Preview again' : 'Preview fix';
+  $('#btnMark').disabled = !selected;
+  if (S.sess) methodHelp();
   for (const item of $$('.item[data-region]')) {
-    const active = item.dataset.region === (S.editingId || S.selItem);
-    item.classList.toggle('sel', active);
-    item.querySelector('.item-main').setAttribute('aria-pressed', active);
+    const id = item.dataset.region;
+    const active = id === S.editingId || id === S.selItem || (!!S.editingId && 'f' + id === S.editingId && item.closest('#listFlags'));
+    item.classList.toggle('sel', !!active);
+    item.querySelector('.item-main').setAttribute('aria-pressed', !!active);
   }
+  updateGuide();
 }
 function updateReview() {
   const count = S.preview.length;
@@ -419,22 +673,64 @@ function updateReview() {
   }
   if (count) {
     const first = S.preview[0];
-    $('#reviewTitle').textContent = count === 1 ? 'Repair ready to review' : `${count} repairs ready to review`;
+    $('#reviewTitle').textContent = count === 1 ? 'Fix ready — have a listen' : `${count} fixes ready — have a listen`;
     $('#reviewDetail').textContent = count === 1
       ? `${rangeLabel(first.start, first.end)} · ${methodLabel[first.method]} · ${rendererLabel[activeEngine]}`
-      : `${rendererLabel[activeEngine]} · compare the full take before accepting.`;
-    $('#btnAccept').textContent = count === 1 ? 'Accept' : `Accept ${count}`;
+      : `${rendererLabel[activeEngine]} · plays the whole take so you can hear every fix in context.`;
+    $('#btnAccept .lbl').textContent = count === 1 ? 'Accept fix' : `Accept all ${count}`;
   }
   $('#fixedLabel').textContent = count ? 'Preview' : 'Fixed';
   $('#playFixed').disabled = !S.bufs.render;
-  $('#playFixed').title = count ? 'Play the preview (3)' : 'Play the fixed take (3)';
-  $('#btnExport').disabled = !S.edits.length;
-  $('#exportStatus').textContent = S.edits.length
-    ? `${S.edits.length} accepted ${S.edits.length === 1 ? 'repair' : 'repairs'}`
-    : 'Accept a repair to export.';
+  $('#playFixed').title = count ? 'Listen to the preview (3)' : 'Listen to the fixed take (3)';
+  const n = S.edits.length;
+  $('#btnExport').disabled = !n;
+  $('#pExport').classList.toggle('ready', n > 0 && !count);
+  $('#exportStatus').textContent = n
+    ? `${plural(n, 'fix', 'fixes')} ready${count ? ' · finish reviewing the preview first' : ''}`
+    : 'Accept a fix to enable export.';
   const eligible = eligibleFlags().length;
   $('#btnFixAll').disabled = !eligible;
-  $('#btnFixAll').textContent = eligible ? `Preview ${eligible} eligible ${eligible === 1 ? 'flag' : 'flags'}` : 'Preview eligible flags';
+  $('#btnFixAll').textContent = eligible ? `Preview fixes for ${plural(eligible, 'remaining issue')}` : visibleFlags().length ? 'All issues handled' : 'No issues to fix';
+  updateSteps();
+}
+function updateSteps() {
+  const has = !!S.sess, edits = S.edits.length > 0, reviewing = S.preview.length > 0;
+  const state = { load: has ? 'done' : 'current', fix: !has ? '' : edits && !reviewing ? 'done' : 'current', export: S.exported ? 'done' : edits && !reviewing ? 'current' : '' };
+  for (const step of $$('.step')) {
+    step.classList.toggle('done', state[step.dataset.step] === 'done');
+    step.classList.toggle('current', state[step.dataset.step] === 'current');
+    step.disabled = !has;
+    if (state[step.dataset.step] === 'current') step.setAttribute('aria-current', 'step'); else step.removeAttribute('aria-current');
+  }
+}
+$$('.step').forEach(step => step.onclick = () => {
+  if (step.dataset.step === 'load') return $('#fileTake').click();
+  if (step.dataset.step === 'fix') return focusList('flags');
+  $('#pExport').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  $('#btnExport').disabled ? toast('Accept at least one fix first.') : $('#btnExport').focus();
+});
+function updateGuide() {
+  const guide = $('#guide'), text = $('#guideText');
+  if (!S.sess) return;
+  const kbd = k => el('kbd', null, k), b = t => el('b', null, t);
+  guide.classList.toggle('is-review', S.preview.length > 0);
+  if (S.preview.length) {
+    text.replaceChildren('Listen with ', b('Before'), ' / ', b('After'), ' (', kbd('C'), ' switches without losing your place), then ', b('Accept'), ' or ', b('Discard'), '.');
+  } else if (S.tool === 'notes') {
+    text.replaceChildren('Drag a note up or down (', kbd('Shift'), ' for fine steps). Double-click resets it. Then press ', b('Preview fix'), '.');
+  } else if (hasSelection()) {
+    text.replaceChildren('Press ', kbd('Space'), ' to hear the selection, choose a target pitch, then ', b('Preview fix'), ' ', kbd('P'), '.');
+  } else if (S.exported) {
+    text.replaceChildren('Exported. Keep fixing if you like, then ', b('Export WAV'), ' again: each export includes every accepted fix.');
+  } else if (S.edits.length && !eligibleFlags().length) {
+    text.replaceChildren(`${plural(S.edits.length, 'fix', 'fixes')} accepted and no issues left. When you're happy, `, b('Export WAV'), ' ', kbd('E'), '.');
+  } else if (S.edits.length) {
+    text.replaceChildren(`${plural(S.edits.length, 'fix', 'fixes')} accepted. Pick the next issue with `, kbd(']'), ', or ', b('Export WAV'), ' when you are done.');
+  } else {
+    const n = visibleFlags().length;
+    text.replaceChildren(n ? `Found ${plural(n, 'issue')} worth checking. Click one in the list or the ISSUES lane, or drag across the editor. ` : 'No issues found. Drag across the editor to select any region. ',
+      kbd('Space'), ' plays.');
+  }
 }
 
 // ------------------------------------------------------------------ preview and accepted edits
@@ -449,7 +745,7 @@ function buildCandidate() {
   if (method === 'manual') {
     const notes = S.sess.notes.filter(n => n.centre != null && n.end > edit.start && n.start < edit.end);
     if (!notes.some(n => S.manual[n.i] != null)) {
-      toast('Use Move notes (N) to move a note in this range first.');
+      toast('Move a note in this range first: press N, then drag a note up or down.', 4200);
       return null;
     }
     for (const n of notes) edit.targets[n.i] = S.manual[n.i] ?? n.centre;
@@ -464,10 +760,10 @@ function saveAccepted(edits) {
   if (!desktop) return Promise.resolve();
   return api(`/api/desktop/session/${S.sess.sid}/save`, { edits });
 }
-async function renderEdits(accepted, preview, message = 'Rendering repair…', persist = false) {
+async function renderEdits(accepted, preview, message = 'Rendering the fix…', persist = false) {
   const edits = applyPreview(accepted, preview);
   stop();
-  busy(true, edits.some(edit => edit.engine === 'soulx') ? 'Rendering with SoulX-Singer. This can take longer…' : message);
+  busy(true, edits.some(edit => edit.engine === 'soulx') ? 'Rendering with SoulX-Singer. This can take a while…' : message);
   try {
     const rendered = edits.length ? await api(`/api/session/${S.sess.sid}/render`, { edits }) : null;
     const buffer = rendered ? await loadBuf(rendered.url) : null;
@@ -484,9 +780,10 @@ async function renderEdits(accepted, preview, message = 'Rendering repair…', p
     }
     S.edits = accepted;
     S.preview = preview;
+    if (!preview.length) S.adjusting = false;
     return true;
   } catch (error) {
-    toast('Could not render the repair. ' + error.message, 6000);
+    toast('Could not render the fix. ' + error.message, 6000);
     return false;
   } finally {
     busy(false);
@@ -503,14 +800,24 @@ function clearManualTargets(removed) {
     }
   }
 }
-function playPreview(src) {
-  const first = S.preview[0];
-  const single = S.preview.length === 1;
-  const start = single ? first.start : 0;
-  const end = single ? first.end : S.sess.duration;
-  play(src, start, end);
+function previewSpan() {
+  const first = S.preview[0], single = S.preview.length === 1;
+  return single ? [first.start, first.end] : [0, S.sess.duration];
 }
-$('#btnCompare').onclick = () => playPreview(S.lastSource === 'render' ? 'take' : 'render');
+function playPreview(src) {
+  if (!S.preview.length) return;
+  const [start, end] = previewSpan();
+  const same = S.play && Math.abs(S.play.ta - start) < 1e-6 && Math.abs(S.play.tb - end) < 1e-6;
+  play(src, start, end, same ? playheadT() : start);
+}
+function compare() {
+  if (!S.preview.length) return;
+  const current = S.play ? S.play.src : S.lastSource;
+  playPreview(current === 'render' ? 'take' : 'render');
+}
+$('#abBefore').onclick = () => playPreview('take');
+$('#abAfter').onclick = () => playPreview('render');
+$('#btnAdjust').onclick = () => { S.adjusting = !S.adjusting; updateSel(); };
 async function auditionRenderer(engine) {
   if (!S.preview.length || engine === engineOf(S.preview[0]) || !sessionRenderers().includes(engine)) return;
   const preview = S.preview.map(({ rating, ...edit }) => ({ ...edit, engine }));
@@ -524,6 +831,7 @@ $$('[data-preview-renderer]').forEach(button => button.onclick = () => auditionR
 $('#btnPreview').onclick = async () => {
   const edit = buildCandidate();
   if (!edit || !await renderEdits(S.edits, [edit])) return;
+  S.adjusting = false;
   showRate(edit);
   refreshAll();
   playPreview('render');
@@ -533,11 +841,11 @@ $('#btnAccept').onclick = async () => {
   const count = S.preview.length;
   const accepted = applyPreview(S.edits, S.preview);
   if (desktop) {
-    busy(true, 'Saving accepted repairs…');
+    busy(true, 'Saving accepted fixes…');
     try {
       await saveAccepted(accepted);
     } catch (error) {
-      toast('Could not save the accepted repairs. ' + error.message, 6000);
+      toast('Could not save the accepted fixes. ' + error.message, 6000);
       return;
     } finally {
       busy(false);
@@ -545,13 +853,18 @@ $('#btnAccept').onclick = async () => {
   }
   S.edits = accepted;
   S.preview = [];
+  S.adjusting = false;
+  S.exported = false;
+  if (S.sel) S.playhead = S.sel.a;              // close the selection so the next issue is one click away
+  S.sel = S.selItem = S.editingId = S.selectionAnchor = null;
   $('#expResult').replaceChildren();
   refreshAll();
-  toast(count === 1 ? 'Repair accepted.' : `${count} repairs accepted.`);
+  const left = eligibleFlags().length;
+  toast((count === 1 ? 'Fix accepted.' : `${count} fixes accepted.`) + (left ? ` ${plural(left, 'issue')} left — press ] for the next.` : ' Ready to export.'), 3600, 'success');
 };
 $('#btnDiscard').onclick = async () => {
   const discarded = S.preview;
-  if (!discarded.length || !await renderEdits(S.edits, [], 'Restoring accepted repairs…')) return;
+  if (!discarded.length || !await renderEdits(S.edits, [], 'Restoring accepted fixes…')) return;
   clearManualTargets(discarded);
   showRate(null);
   refreshAll();
@@ -563,10 +876,10 @@ $('#btnFixAll').onclick = async () => {
     id: 'f' + f.id, start: Math.max(0, f.start - 0.05), end: Math.min(S.sess.duration, f.end + 0.05),
     method: f.src === 'cover' ? 'original' : 'auto', ...settings, targets: {},
   }));
-  if (!batch.length || !await renderEdits(S.edits, batch, `Rendering ${batch.length} flagged regions…`)) return;
+  if (!batch.length || !await renderEdits(S.edits, batch, `Rendering fixes for ${plural(batch.length, 'issue')}…`)) return;
   showRate(null);
   refreshAll();
-  $('#review').scrollIntoView({ block: 'nearest' });
+  $('#review').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 };
 
 // ------------------------------------------------------------------ feedback
@@ -581,7 +894,7 @@ function showRate(edit) {
   $('#rateComment').value = '';
   setRating(0);
 }
-$$('[data-rate]').forEach(button => button.onclick = () => setRating(+button.dataset.rate));
+$$('[data-rate]').forEach(button => button.onclick = () => setRating(S.rating === +button.dataset.rate ? 0 : +button.dataset.rate));
 async function saveFeedback(entry) {
   try {
     await api(`/api/session/${S.sess.sid}/feedback`, entry);
@@ -594,13 +907,13 @@ async function saveFeedback(entry) {
 $('#rateSend').onclick = async () => {
   if (!ratedEdit) return;
   const comment = $('#rateComment').value.trim();
-  if (!S.rating && !comment) return toast('Choose a rating or write a comment.');
+  if (!S.rating && !comment) return toast('Choose thumbs up or down, or write a comment.');
   const edit = ratedEdit, rating = S.rating;
   if (!await saveFeedback({ kind: 'fix_rating', rating: rating || null, comment, start: edit.start, end: edit.end, edit })) return;
   edit.rating = rating;
   if (ratedEdit === edit) showRate(null);
   refreshAll();
-  toast('Feedback saved.');
+  toast('Thanks — feedback saved.', 2600, 'success');
 };
 $('#btnMark').onclick = async () => {
   if (!S.sel) return;
@@ -609,13 +922,14 @@ $('#btnMark').onclick = async () => {
   S.marks.push(mark);
   $('#markComment').value = '';
   refreshAll();
-  toast('Problem marked.');
+  toast('Problem marked. Find it under My marks.', 2600, 'success');
 };
 async function flagWrong(flag) {
   if (!await saveFeedback({ kind: 'flag_wrong', start: flag.start, end: flag.end, flag })) return;
   S.hiddenFlags.add(flag.id);
+  if (S.selItem === flag.id) { S.selItem = null; }
   refreshAll();
-  toast('Flag dismissed and feedback saved.');
+  toast('Issue dismissed. Thanks — this helps tune detection.', 2600, 'success');
 }
 
 // ------------------------------------------------------------------ region lists
@@ -623,12 +937,22 @@ function activateTab(name) {
   for (const tab of $$('.tab')) {
     const active = tab.dataset.tab === name;
     tab.classList.toggle('active', active);
-    tab.setAttribute('aria-pressed', active);
+    tab.setAttribute('aria-selected', active);
+    tab.tabIndex = active ? 0 : -1;
     $(`#list${tab.dataset.tab[0].toUpperCase() + tab.dataset.tab.slice(1)}`).hidden = !active;
   }
   $('#flagActions').hidden = name !== 'flags';
+  updateProgress();
 }
-$$('.tab').forEach(tab => tab.onclick = () => activateTab(tab.dataset.tab));
+$$('.tab').forEach(tab => {
+  tab.onclick = () => activateTab(tab.dataset.tab);
+  tab.onkeydown = e => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    const tabs = $$('.tab'), next = tabs[(tabs.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+    activateTab(next.dataset.tab); next.focus();
+  };
+});
 function selectRange(start, end, id, method, pad = 0.05) {
   S.sel = { a: Math.max(0, start - pad), b: Math.min(S.sess.duration, end + pad) };
   S.selItem = id;
@@ -644,99 +968,128 @@ function revealRange(start, end) {
     syncScroll();
   }
 }
-function item({ start, end, title, detail, id, select, actions }) {
-  const card = document.createElement('div');
-  card.className = 'item';
-  if (id) card.dataset.region = id;
-  const main = document.createElement('button');
-  main.className = 'item-main';
-  main.onclick = select;
-  for (const [style, value] of [['k', title], ['t', rangeLabel(start, end)], ['r', detail]]) {
-    if (!value) continue;
-    const span = document.createElement('span');
-    span.className = style;
-    span.textContent = value;
-    main.append(span);
+function editSelect(edit) {
+  setKnobs(edit);
+  if (edit.method === 'manual') {
+    for (const [key, value] of Object.entries(edit.targets)) {
+      if (value !== S.sess.notes.find(note => note.i === +key)?.centre) S.manual[key] = value;
+    }
   }
-  const buttons = document.createElement('div');
-  buttons.className = 'acts';
-  for (const [label, text, callback] of actions) {
-    const button = document.createElement('button');
-    button.className = 'btn ghost';
+  selectRange(edit.start, edit.end, null, edit.method, 0);
+  S.editingId = edit.id;
+  updateSel();
+  draw();
+}
+function pickFlag(f) {
+  const edit = S.edits.find(e => e.id === 'f' + f.id);
+  if (edit) editSelect(edit); else selectRange(f.start, f.end, f.id, f.src === 'cover' ? 'original' : 'auto');
+  activateTab('flags');
+  const card = $(`#listFlags .item[data-region="${f.id}"]`);
+  card?.scrollIntoView({ block: 'nearest' });
+  return card;
+}
+function item({ start, end, title, detail, id, select, actions, sev, badges = [], cls }) {
+  const card = el('div', 'item' + (cls ? ' ' + cls : ''));
+  if (id) card.dataset.region = id;
+  const main = el('button', 'item-main');
+  main.type = 'button';
+  main.onclick = select;
+  main.setAttribute('aria-pressed', 'false');
+  if (sev) main.append(el('i', 'sev ' + sev));
+  const head = el('span', 'k');
+  head.append(el('span', 'k-text', title));
+  for (const [kind, text] of badges) head.append(el('span', 'badge ' + kind, text));
+  main.append(head);
+  const sub = el('span', 'r');
+  sub.append(el('span', 't', `${start.toFixed(2)}–${end.toFixed(2)}s`));
+  if (detail) sub.append(' · ' + detail);
+  main.append(sub);
+  const buttons = el('div', 'acts');
+  for (const [label, content, callback] of actions) {
+    const button = el('button', content.startsWith('i:') ? 'icon-btn' : 'text-btn');
+    button.type = 'button';
     button.title = label;
     button.setAttribute('aria-label', label);
-    button.textContent = text;
+    if (content.startsWith('i:')) button.append(icon(content.slice(2), '')); else button.textContent = content;
     button.onclick = callback;
     buttons.append(button);
   }
   card.append(main, buttons);
   return card;
 }
-function fillList(selector, elements, emptyText) {
+function fillList(selector, elements, emptyIcon, emptyText) {
   const list = $(selector);
   if (elements.length) {
     list.replaceChildren(...elements);
   } else {
-    const hint = document.createElement('p');
-    hint.className = 'hint';
-    hint.textContent = emptyText;
-    list.replaceChildren(hint);
+    const empty = el('div', 'list-empty');
+    empty.append(icon(emptyIcon, ''), el('span', null, emptyText));
+    list.replaceChildren(empty);
   }
 }
 async function removeEdit(edit) {
   const accepted = S.edits.filter(e => e.id !== edit.id);
   const preview = S.preview.filter(e => e.id !== edit.id);
-  if (!await renderEdits(accepted, preview, 'Updating accepted repairs…', true)) return;
+  if (!await renderEdits(accepted, preview, 'Updating accepted fixes…', true)) return;
   if (S.editingId === edit.id) S.editingId = null;
   clearManualTargets([edit]);
   if (ratedEdit?.id === edit.id) showRate(null);
+  S.exported = false;
   $('#expResult').replaceChildren();
   refreshAll();
+  toast('Fix removed.');
+}
+function updateProgress() {
+  const box = $('#listProgress');
+  if (!S.sess || $('#listFlags').hidden) { box.hidden = true; return; }
+  const flags = visibleFlags(), fixed = fixedIds(), done = flags.filter(f => fixed.has('f' + f.id)).length, dismissed = S.hiddenFlags.size;
+  box.hidden = !flags.length && !dismissed;
+  if (box.hidden) return;
+  const text = $('#progressText');
+  const summary = el('span');
+  summary.append(el('b', null, `${done} of ${flags.length}`), ' fixed');
+  text.replaceChildren(summary, el('span', null, dismissed ? `${dismissed} dismissed` : ''));
+  $('#progressFill').style.width = (flags.length ? (done / flags.length) * 100 : 100) + '%';
 }
 function refreshLists() {
   if (!S.sess) return;
-  const flags = visibleFlags();
+  const flags = visibleFlags(), fixed = fixedIds(), pending = previewIds();
   fillList('#listFlags', flags.map(f => {
-    const select = () => selectRange(f.start, f.end, f.id, f.src === 'cover' ? 'original' : 'auto');
-    const card = item({ ...f, title: f.kind.replaceAll('_', ' '), detail: f.reason, select, actions: [
-      ['Play flagged region', '▶', () => { select(); playSrc('take'); }], ['Dismiss flag as wrong', 'Wrong', () => flagWrong(f)],
+    const isFixed = fixed.has('f' + f.id), isPending = pending.has('f' + f.id);
+    const select = () => pickFlag(f);
+    const badges = isPending ? [['pending', 'Previewing']] : isFixed ? [['fixed', 'Fixed']] : [[f.severity, f.severity === 'likely' ? 'Likely' : 'Check']];
+    return item({ ...f, title: kindLabel(f.kind), detail: f.reason, select, sev: isFixed ? 'fix' : f.severity, badges, cls: isFixed ? 'is-fixed' : '', actions: [
+      ['Play this region', 'i:play', () => { select(); playSrc(isFixed && S.bufs.render ? 'render' : 'take'); }],
+      ...(isFixed ? [] : [['Not a problem: hide this issue and send feedback', 'Dismiss', () => flagWrong(f)]]),
     ] });
-    card.classList.add('sev-' + f.severity);
-    return card;
-  }), 'No flags to review. You can select any region in the editor.');
+  }), 'check', 'No issues to review. Drag across the editor to select any region you want to fix.');
   fillList('#listMarks', S.marks.map(mark => item({
-    ...mark, title: mark.tag.replaceAll('_', ' '), detail: mark.comment,
+    ...mark, title: MARK_LABEL[mark.tag] || mark.tag.replaceAll('_', ' '), detail: mark.comment, sev: 'mark',
     select: () => selectRange(mark.start, mark.end, null),
-    actions: [['Remove problem mark', '×', () => { S.marks = S.marks.filter(m => m !== mark); refreshAll(); }]],
-  })), 'Select a range and use Mark a problem to add a note.');
+    actions: [['Remove this mark', 'i:x', () => { S.marks = S.marks.filter(m => m !== mark); refreshAll(); }]],
+  })), 'flag', 'Select a region and use “Report a problem” to leave yourself a note.');
   fillList('#listEdits', S.edits.map(edit => item({
-    ...edit, title: methodLabel[edit.method] + (edit.rating ? (edit.rating > 0 ? ' 👍' : ' 👎') : ''),
-    detail: `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength · ${edit.transition_ms} ms` +
-      (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · Notes' : ' · Full curve') : ''),
-    select: () => {
-      setKnobs(edit);
-      if (edit.method === 'manual') {
-        for (const [key, value] of Object.entries(edit.targets)) {
-          if (value !== S.sess.notes.find(note => note.i === +key)?.centre) S.manual[key] = value;
-        }
-      }
-      selectRange(edit.start, edit.end, null, edit.method, 0);
-      S.editingId = edit.id;
-      updateSel();
-    },
+    ...edit, id: edit.id, sev: 'fix',
+    title: methodLabel[edit.method],
+    badges: edit.rating ? [[edit.rating > 0 ? 'fixed' : 'likely', edit.rating > 0 ? 'Good' : 'Needs work']] : [],
+    detail: `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength` +
+      (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · notes' : ' · full curve') : ''),
+    select: () => editSelect(edit),
     actions: [
-      ['Play repair', '▶', () => play('render', edit.start, edit.end)],
-      ['Remove accepted repair', '×', () => removeEdit(edit)],
+      ['Play this fix', 'i:play', () => play('render', edit.start, edit.end)],
+      ['Remove this fix', 'i:x', () => removeEdit(edit)],
     ],
-  })), 'Preview and accept a repair to add it here.');
+  })), 'wand', 'Fixes you accept appear here. Click one to adjust it later.');
   $('#nFlags').textContent = flags.length;
   $('#nMarks').textContent = S.marks.length;
   $('#nEdits').textContent = S.edits.length;
+  updateProgress();
 }
 function refreshAll() {
   refreshLists();
   updateSel();
   updateReview();
+  highlightPlay();
   draw();
 }
 
@@ -744,24 +1097,27 @@ function refreshAll() {
 $('#expFolder').value = localStorage.getItem('vf_folder') || '';
 $('#btnExport').onclick = async () => {
   if (!S.edits.length) return;
+  if (S.preview.length && !window.confirm('A preview is still waiting for Accept or Discard. Export only the accepted fixes?')) return;
   const folder = $('#expFolder').value.trim();
   localStorage.setItem('vf_folder', folder);
-  busy(true, S.edits.some(edit => edit.engine === 'soulx') ? 'Exporting repairs with SoulX-Singer…' : 'Exporting accepted repairs…');
+  busy(true, S.edits.some(edit => edit.engine === 'soulx') ? 'Exporting with SoulX-Singer…' : 'Exporting your fixed take…');
   try {
     const response = await api(`/api/session/${S.sess.sid}/export`, {
       edits: S.edits, folder: folder || null, name: $('#expName').value.trim() || null,
     });
-    const link = document.createElement('a');
+    const link = el('a', 'btn sm success');
     link.href = response.download;
-    link.textContent = 'Download WAV';
+    link.download = decodeURIComponent(response.download.split('/').pop());
+    link.append(icon('download'), desktop ? 'Save WAV…' : 'Download again');
     const result = $('#expResult');
-    result.replaceChildren(link);
-    if (response.saved_to) {
-      const saved = document.createElement('div');
-      saved.textContent = `Saved to ${response.saved_to}`;
-      result.append(saved);
-    }
-    toast('WAV exported.');
+    const name = decodeURIComponent(response.download.split('/').pop());
+    result.replaceChildren(el('strong', null, `Exported ${name}`));
+    if (response.saved_to) result.append(el('div', null, `Copy saved to ${response.saved_to}`));
+    result.append(link);
+    S.exported = true;
+    updateSteps(); updateGuide();
+    link.click();
+    toast(desktop ? 'WAV exported. Choose where to save it.' : 'WAV exported and downloading.', 3200, 'success');
   } catch (error) {
     toast('Could not export the WAV. ' + error.message, 6000);
     $('#exportOptions').open = true;
@@ -814,17 +1170,18 @@ function moveCursor(direction, extend) {
   draw();
 }
 
+function nextOpenFlag() {
+  const open = eligibleFlags().filter(f => !previewIds().has('f' + f.id));
+  return open.find(f => f.start >= S.playhead - 0.01) || open[0] || null;
+}
 function browseFlag(direction) {
   const flags = visibleFlags();
   if (!flags.length) return;
-  const index = flags.findIndex(flag => flag.id === S.selItem);
+  const index = flags.findIndex(flag => flag.id === S.selItem || 'f' + flag.id === S.editingId);
+  if (index === -1 && direction > 0 && nextOpenFlag()) { pickFlag(nextOpenFlag())?.querySelector('.item-main').focus({ preventScroll: true }); return; }
   const selection = index === -1 ? (direction > 0 ? 0 : flags.length - 1) : clamp(index + direction, 0, flags.length - 1);
-  const flag = flags[selection];
-  activateTab('flags');
-  selectRange(flag.start, flag.end, flag.id, flag.src === 'cover' ? 'original' : 'auto');
-  const button = $('#listFlags').children[selection].querySelector('.item-main');
-  button.focus({ preventScroll: true });
-  button.scrollIntoView({ block: 'nearest' });
+  const card = pickFlag(flags[selection]);
+  card?.querySelector('.item-main').focus({ preventScroll: true });
 }
 
 function focusList(name) {
@@ -843,74 +1200,68 @@ const shortcutDialog = $('#shortcutDialog');
 $('#btnShortcuts').onclick = () => shortcutDialog.showModal();
 const shortcutGroups = [
   ['Playback', [
-    ['Space', 'Play or stop', () => S.play ? stop() : playSrc(S.bufs[S.lastSource] ? S.lastSource : 'take')],
-    ['1', 'Play mine', '#playMine'], ['2', 'Play reference', '#playOrig'], ['3', 'Play preview or fixed', '#playFixed'],
-    ['l', 'Toggle loop', '#loop'], ['Escape', 'Stop or clear selection', escapeEditor],
+    ['Space', 'Play or stop', togglePlay],
+    ['1', 'Listen to mine', '#playMine'], ['2', 'Listen to the reference', '#playOrig'], ['3', 'Listen to the preview or fixed take', '#playFixed'],
+    ['l', 'Toggle loop', '#loop'], ['Escape', 'Stop, or clear the selection', escapeEditor],
   ]],
   ['Files and export', [
-    ['o', 'Open a take', '#fileTake'], ['Shift+o', 'Open a reference', '#fileOrig'], ['a', 'Analyse', '#btnAnalyze'],
-    ['e', 'Go to export', () => $('#btnExport').focus()],
+    ['o', 'Open a take', '#fileTake'], ['Shift+o', 'Open a reference', '#fileOrig'], ['a', 'Analyse', analyse],
+    ['e', 'Go to Export WAV', () => { $('#pExport').scrollIntoView({ block: 'nearest' }); $('#btnExport').focus(); }],
   ]],
-  ['Timeline and flags', [
+  ['Timeline and issues', [
     ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'],
-    ['ArrowLeft', 'Seek or focus previous note', () => moveCursor(-1, false), true],
-    ['ArrowRight', 'Seek or focus next note', () => moveCursor(1, false), true],
-    ['Shift+ArrowLeft', 'Extend range left', () => moveCursor(-1, true), true],
-    ['Shift+ArrowRight', 'Extend range right', () => moveCursor(1, true), true],
-    ['ArrowUp', 'Raise focused note', () => nudgeNote(100), true],
-    ['ArrowDown', 'Lower focused note', () => nudgeNote(-100), true],
+    ['ArrowLeft', 'Move cursor or focus previous note', () => moveCursor(-1, false), true],
+    ['ArrowRight', 'Move cursor or focus next note', () => moveCursor(1, false), true],
+    ['Shift+ArrowLeft', 'Extend selection left', () => moveCursor(-1, true), true],
+    ['Shift+ArrowRight', 'Extend selection right', () => moveCursor(1, true), true],
+    ['ArrowUp', 'Raise focused note a semitone', () => nudgeNote(100), true],
+    ['ArrowDown', 'Lower focused note a semitone', () => nudgeNote(-100), true],
     ['Shift+ArrowUp', 'Raise note by one cent', () => nudgeNote(1), true],
     ['Shift+ArrowDown', 'Lower note by one cent', () => nudgeNote(-1), true],
-    ['[', 'Previous flag', () => browseFlag(-1), true], [']', 'Next flag', () => browseFlag(1), true],
-    ['-', 'Zoom out', '#zoomOut', true], ['+', 'Zoom in', '#zoomIn', true], ['f', 'Fit timeline', '#zoomFit'],
+    ['[', 'Previous issue', () => browseFlag(-1), true], [']', 'Next issue', () => browseFlag(1), true],
+    ['-', 'Zoom out', '#zoomOut', true], ['+', 'Zoom in', '#zoomIn', true], ['f', 'Fit the whole take', '#zoomFit'],
   ]],
   ['Review', [
-    ['p', 'Preview selection', '#btnPreview'], ['Shift+p', 'Preview eligible flags', '#btnFixAll'],
-    ['c', 'Compare preview with mine', '#review:not([hidden]) #btnCompare'],
-    ['r', 'Cycle through preview renderers', () => {
+    ['p', 'Preview a fix for the selection', '#btnPreview'], ['Shift+p', 'Preview fixes for all issues', '#btnFixAll'],
+    ['c', 'Switch between before and after', () => compare()],
+    ['r', 'Try the next renderer', () => {
       if (!S.preview.length) return;
       const engines = sessionRenderers();
       const current = engines.indexOf(engineOf(S.preview[0]));
       auditionRenderer(engines[(current + 1) % engines.length]);
     }],
-    ['Enter', 'Accept preview from editor', '#btnAccept'], ['d', 'Discard preview', '#btnDiscard'],
-    ['m', 'Mark a problem', () => { if (!$('#btnMark').disabled) { $('#markOptions').open = true; $('#markTag').focus(); } }],
-    ['Shift+1', 'Show flags', () => focusList('flags')], ['Shift+2', 'Show marks', () => focusList('marks')],
+    ['Enter', 'Accept the preview', '#btnAccept'], ['d', 'Discard the preview', '#btnDiscard'],
+    ['m', 'Report a problem', () => { if (!$('#btnMark').disabled) { $('#markOptions').open = true; $('#markTag').focus(); } }],
+    ['Shift+1', 'Show issues', () => focusList('flags')], ['Shift+2', 'Show my marks', () => focusList('marks')],
     ['Shift+3', 'Show fixes', () => focusList('edits')], ['?', 'Show shortcuts', '#btnShortcuts'],
   ]],
 ];
 const shortcuts = new Map(shortcutGroups.flatMap(([, commands]) => commands.map(command => [command[0], command])));
-const displayKey = key => key.replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('ArrowUp', '↑').replace('ArrowDown', '↓')
+const displayKey = key => key.replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('ArrowUp', '↑').replace('ArrowDown', '↓').replace('Escape', 'Esc')
   .replace(/(^|\+)([a-z])$/i, (_, prefix, letter) => prefix + letter.toUpperCase());
 for (const [name, commands] of shortcutGroups) {
-  const section = document.createElement('section');
-  const heading = document.createElement('h3');
-  heading.textContent = name;
-  const list = document.createElement('dl');
+  const section = el('section');
+  const list = el('dl');
   for (const [key, description, action] of commands) {
-    const row = document.createElement('div');
-    row.className = 'shortcut-row';
-    const label = document.createElement('dt');
-    label.textContent = description;
-    const keys = document.createElement('dd');
-    const keycap = document.createElement('kbd');
-    keycap.textContent = displayKey(key);
+    const row = el('div', 'shortcut-row');
+    const keys = el('dd');
+    for (const [i, part] of displayKey(key).split('+').entries()) { if (i) keys.append(' '); keys.append(el('kbd', null, part)); }
     if (typeof action === 'string') {
-      const control = $(action.replace('#review:not([hidden]) ', ''));
+      const control = $(action);
       if (control) control.setAttribute('aria-keyshortcuts', displayKey(key));
     }
-    keys.append(keycap);
-    row.append(label, keys);
+    row.append(el('dt', null, description), keys);
     list.append(row);
   }
-  section.append(heading, list);
+  section.append(el('h3', null, name), list);
   $('#shortcutList').append(section);
 }
 
 window.addEventListener('keydown', event => {
   const target = event.target;
   if (S.busy || shortcutDialog.open || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
-      !(target instanceof Element) || target.closest('input, select, textarea, [contenteditable]')) return;
+      !(target instanceof Element) || target.closest('input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea, [contenteditable]')) return;
+  if (target.closest('input[type=range], input[type=radio]') && event.key.startsWith('Arrow')) return;
   const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toLowerCase() : event.key;
   const digit = event.code.match(/^Digit([1-3])$/)?.[1];
   const shifted = event.shiftKey && (digit || /^[a-z]$|^Arrow/.test(key));
@@ -927,4 +1278,6 @@ window.addEventListener('keydown', event => {
   if (button) button.click(); else action();
 });
 if (desktop) window.vocalfixCloseState = () => ({ busy: S.busy, pending: S.preview.length > 0 });
+updateFiles();
 updateSel();
+updateSteps();
