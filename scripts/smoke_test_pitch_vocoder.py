@@ -17,12 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from swift_f0 import SwiftF0  # noqa: E402
 
+from vocalfix import core  # noqa: E402
 from vocalfix.models.nsf_hifigan import NsfHifiGAN  # noqa: E402
 from vocalfix.models.rmvpe import RMVPE  # noqa: E402
 
 OUT = ROOT / "outputs" / "smoke"
 OUT.mkdir(parents=True, exist_ok=True)
-VOC = ROOT / "models/pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/model.ckpt"
+VOC = core.MODELS / "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/model.ckpt"
 
 
 def cents(a, b):
@@ -57,7 +58,7 @@ def main():
     sw = SwiftF0().detect(y16, 16000)
     t_sw = time.time() - t
     sw_f0 = np.where(sw.confidence >= 0.5, sw.pitch_hz, 0.0)
-    rm = RMVPE(ROOT / "models/rmvpe/rmvpe.pt")
+    rm = RMVPE(core.MODELS / "rmvpe/rmvpe.pt")
     rm.track(y16[:16000])  # warm-up
     t = time.time()
     rm_f0, rm_conf, rm_t = rm.track(y16, threshold=0.6)

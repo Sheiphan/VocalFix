@@ -17,6 +17,7 @@ import soundfile as sf
 warnings.filterwarnings("ignore")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from vocalfix import core  # noqa: E402
 from vocalfix.models.rmvpe import RMVPE  # noqa: E402
 from vocalfix.models.soulx_svc import SR, SoulXSVC  # noqa: E402
 
@@ -60,9 +61,9 @@ def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "cpu"
     providers = ("CoreMLExecutionProvider", "CPUExecutionProvider") if mode == "coreml" else ("CPUExecutionProvider",)
     t = time.time()
-    svc = SoulXSVC(ROOT / "models", providers=providers)
+    svc = SoulXSVC(core.MODELS, providers=providers)
     print(f"[{mode}] models loaded in {time.time()-t:.1f}s")
-    rm = RMVPE(ROOT / "models/rmvpe/rmvpe.pt")
+    rm = RMVPE(core.MODELS / "rmvpe/rmvpe.pt")
 
     target = load24(ROOT / "test_audio/gtsinger/tenor1/0003.wav")
     prompt = load24(ROOT / "test_audio/gtsinger/tenor1/0004.wav")

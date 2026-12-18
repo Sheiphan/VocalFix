@@ -379,7 +379,7 @@ def main():
 
     # ---- Engine C: SoulX-Singer (CPU provider: faster than CoreML in phase 0)
     t = time.time()
-    svc = SoulXSVC(ROOT / "models", providers=("CPUExecutionProvider",))
+    svc = SoulXSVC(core.MODELS, providers=("CPUExecutionProvider",))
     soulx_load = time.time() - t
     ps = best_prompt_window(tr_my, dur, a.prompt_s)
     print(f"SoulX loaded in {soulx_load:.1f}s | voice prompt = take {ps:.2f}-{ps+a.prompt_s:.2f} s")

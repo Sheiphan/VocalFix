@@ -14,7 +14,7 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from vocalfix.models.game_notes import GameNotes  # noqa: E402
+from vocalfix import core  # noqa: E402
 
 
 def gt_notes(path):
@@ -46,9 +46,12 @@ def evaluate(pred, ref, tol=0.05):
 
 
 def main():
-    game = GameNotes(ROOT / "models/game/GAME-1.0.3-small-onnx")
+    clips = sorted((ROOT / "test_audio/gtsinger").glob("*/*.wav"))
+    if not clips:
+        raise SystemExit("Add local GTSinger WAVs and matching JSON annotations in test_audio/gtsinger/<singer>/")
+    game = core.game()
     f1s, perrs, total_t, total_d = [], [], 0.0, 0.0
-    for wav in sorted((ROOT / "test_audio/gtsinger").glob("*/*.wav")):
+    for wav in clips:
         y, sr = sf.read(wav)
         y = librosa.resample(y, orig_sr=sr, target_sr=game.sr)
         t = time.time()
