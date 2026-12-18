@@ -18,6 +18,9 @@ const FLAG_LABEL = {
 const kindLabel = kind => FLAG_LABEL[kind] || kind.replaceAll('_', ' ');
 const MARK_LABEL = { off_pitch: 'Off pitch', shaky: 'Shaky', robotic: 'Sounds robotic', timing: 'Timing', missing: 'Something missing', other: 'Other' };
 const SEV_RGB = { likely: '255,125,110', check: '242,181,79' };
+const CHECK_LABEL = { abrupt: 'Abrupt pitch change', stray: 'Rendered pitch strays', clip: 'Clipping', peak: 'Louder peak' };
+const SPOT_CONTEXT = 0.35, PHRASE_CONTEXT = 0.4;      // seconds of surrounding audio when looping a spot or a batch phrase
+const pct = v => Math.round(v * 100) + '%';
 
 const LAYERS_KEY = 'vf_layers';
 const S = {
@@ -26,7 +29,11 @@ const S = {
   plan: null, planRegions: [], manual: {}, marks: [], exported: false, adjusting: false,
   hiddenFlags: new Set(), selItem: null, play: null, playhead: 0, bufs: {}, ac: null, rating: 0,
   lastSource: 'take', busy: false, peakScale: 1,
-  layers: { notes: true, reference: true, flags: true, marks: true, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
+  // live review: what the current render was made from, advisory checks, the focused batch phrase and looped spot
+  cache: new Map(), heard: [], heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
+  batchFocus: null, spot: null, protected: [],
+  backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
+  layers: { notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
 
 // ------------------------------------------------------------------ layout
@@ -134,7 +141,52 @@ function updateFiles() {
 }
 $('#fileTake').onchange = e => { if (e.target.files[0]) setFile('take', e.target.files[0]); e.target.value = ''; };
 $('#fileOrig').onchange = e => { if (e.target.files[0]) setFile('orig', e.target.files[0]); e.target.value = ''; };
-$$('[data-pick]').forEach(b => b.onclick = () => $(b.dataset.pick === 'take' ? '#fileTake' : '#fileOrig').click());
+$('#fileBacking').onchange = e => { if (e.target.files[0]) setBacking(e.target.files[0]); e.target.value = ''; };
+const PICKERS = { take: '#fileTake', orig: '#fileOrig', backing: '#fileBacking' };
+$$('[data-pick]').forEach(b => b.onclick = () => $(PICKERS[b.dataset.pick]).click());
+
+// A backing track stays in the browser: it is only mixed under Mine and Fixed so a fix can be judged in context.
+async function setBacking(file) {
+  if (!isAudio(file)) return toast(`${file?.name || 'That file'} is not an audio file VocalFix can open.`, 6000);
+  ensureAudio();
+  try {
+    S.backing.buf = await S.ac.decodeAudioData(await file.arrayBuffer());
+  } catch (error) {
+    return toast('Could not read that backing track. ' + error.message, 6000);
+  }
+  Object.assign(S.backing, { name: file.name, on: true });
+  updateBacking();
+  restartPlayback();
+  toast('Backing track added. Press B to hear the vocal with or without it.', 3600, 'success');
+}
+function updateBacking() {
+  const has = !!S.backing.buf;
+  $('#nameBacking').textContent = S.backing.name || 'Add backing';
+  $('[data-pick=backing]').classList.toggle('empty', !has);
+  $('#clearBacking').hidden = $('#mixWrap').hidden = !has;
+  $('#mix').checked = has && S.backing.on;
+  $('#mixGain').value = S.backing.gain;
+  setFill($('#mixGain'));
+}
+$('#clearBacking').onclick = event => {
+  event.stopPropagation();
+  Object.assign(S.backing, { buf: null, name: null, on: false });
+  updateBacking();
+  restartPlayback();
+};
+$('#mix').onchange = () => { S.backing.on = $('#mix').checked; restartPlayback(); };
+$('#mixGain').oninput = () => {
+  S.backing.gain = +$('#mixGain').value;
+  localStorage.setItem('vf_backing_gain', S.backing.gain);
+  setFill($('#mixGain'));
+  S.play?.backing?.gain.gain.setTargetAtTime(S.backing.gain, S.ac.currentTime, 0.02);
+};
+function toggleBacking() {
+  if (!S.backing.buf) return toast('Add a backing track from the Backing button at the top first.');
+  $('#mix').checked = !$('#mix').checked;
+  $('#mix').onchange();
+  toast(S.backing.on ? 'Backing track on' : 'Backing track off', 1400);
+}
 $$('.clear-orig').forEach(b => b.onclick = event => { event.stopPropagation(); S.files.orig = null; updateFiles(); });
 $('#clearTake').onclick = () => { S.files.take = null; updateFiles(); };
 $('#btnAnalyze').onclick = analyse;
@@ -160,6 +212,7 @@ window.addEventListener('drop', e => {
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   const zone = zoneOf(e)?.dataset.pick;
+  if (zone === 'backing') return setBacking(files[0]);
   if (zone) { setFile(zone, files[0]); if (zone === 'take' && files[1]) setFile('orig', files[1]); return; }
   setFile('take', files[0]);
   if (files[1]) setFile('orig', files[1]);
@@ -219,6 +272,8 @@ async function loadSession(d, files = { take: null, orig: null }) {
   if (rendered) bufs.render = await loadBuf(rendered.url);
   Object.assign(S, {
     sess: d, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
+    cache: new Map(), heard: edits, heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
+    batchFocus: null, spot: null, protected: d.protected || [],
     planRegions: rendered?.regions ?? [], manual: {}, marks: [], hiddenFlags: new Set(),
     sel: null, selItem: null, selectionAnchor: null, noteFocus: null, playhead: 0, lastSource: 'take', bufs,
     files: { ...files }, loaded: { ...files }, exported: false, adjusting: false,
@@ -245,6 +300,7 @@ async function loadSession(d, files = { take: null, orig: null }) {
   $$('#playMine, #playToggle, #loop, #zoomOut, #zoomFit, #zoomIn, #scroll, .tool').forEach(e => e.disabled = false);
   $('#pitchOptions').open = $('#markOptions').open = false;
   $('#clockDur').textContent = '/ ' + fmtClock(d.duration);
+  updateBacking();
   renderMeta(d);
   updateFiles();
   refreshAll();
@@ -309,8 +365,10 @@ function line(arr, color, width, alpha, onlyIn) {
 }
 function span(a, b, fill, top = rollTop(), bot = rollBot()) { const x0 = Math.max(GUT, tx(a)), x1 = Math.min(W, tx(b)); if (x1 > x0) { g.fillStyle = fill; g.fillRect(x0, top, x1 - x0, bot - top); } }
 function vline(t, color, top, bot, w = 1) { const x = tx(t); if (x < GUT || x > W) return; g.fillStyle = color; g.fillRect(x - w / 2, top, w, bot - top); }
-const fixedIds = () => new Set(S.edits.map(e => e.id));
-const previewIds = () => new Set(S.preview.map(e => e.id));
+// A batch fix can cover several issues on the same phrase (say shaky and slow to land on one note).
+const coveredIds = edit => [edit.id, ...(edit.covers || [])];
+const fixedIds = () => new Set(S.edits.flatMap(coveredIds));
+const previewIds = () => new Set(S.preview.flatMap(coveredIds));
 // Cache the displayed waveform so playback only repaints columns. At close zoom
 // the 10 ms analysis peaks would otherwise turn the waveform into large steps.
 let waveform;
@@ -369,6 +427,7 @@ function draw() {
     span(f.start, f.end, `rgba(${rgb},${on ? 0.16 : 0.045})`);
   }
   if (S.layers.marks) for (const m of S.marks) span(m.start, m.end, 'rgba(184,146,240,.13)');
+  if (S.layers.marks) for (const p of S.protected) span(p.start, p.end, hatch());
   for (const e of S.edits) span(e.start, e.end, 'rgba(85,243,188,.07)');
   for (const e of S.preview) span(e.start, e.end, 'rgba(171,122,255,.12)');
   if (S.sel) span(S.sel.a, S.sel.b, 'rgba(171,122,255,.13)', 0, bot);
@@ -408,6 +467,12 @@ function draw() {
     if (on) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke(); }
   }
   if (S.layers.marks) for (const m of S.marks) span(m.start, m.end, 'rgba(184,146,240,.9)', top - 3, top - 1);
+  if (S.layers.marks) for (const p of S.protected) span(p.start, p.end, 'rgba(123,223,255,.75)', top - 3, top - 1);
+  for (const c of visibleChecks()) {
+    const on = S.spot && c.start >= S.spot[0] && c.end <= S.spot[1];
+    span(c.start, c.end, `rgba(${SEV_RGB[c.severity] || SEV_RGB.check},${on ? 0.2 : 0.09})`);
+    span(c.start, c.end, `rgba(${SEV_RGB[c.severity] || SEV_RGB.check},.95)`, top, top + 3);
+  }
   // reference (cover)
   if (d.cover && S.layers.reference) {
     for (const n of d.cover.notes) { const x0 = tx(n.start), x1 = tx(n.end); if (x1 < GUT || x0 > W) continue; g.strokeStyle = 'rgba(255,129,189,.5)'; g.lineWidth = 1; noteBlock(x0, cy(n.centre) - rh * 0.42, x1 - x0, rh * 0.84); g.stroke(); }
@@ -436,7 +501,9 @@ function draw() {
     }
   }
   line(d.pitch, '#7bdfff', 1.7, 0.95);
-  if (S.plan) line(S.plan, '#55f3bc', 2, 0.95, S.planRegions);
+  if (S.layers.measured && S.measured) { g.setLineDash([2, 3]); line(S.measured, '#f4fff9', 1.4, 0.85); g.setLineDash([]); }
+  if (S.plan) line(S.plan, '#55f3bc', 2, S.pending ? 0.35 : 0.95, S.planRegions);
+  drawDraft();
   // selection edges + length label
   if (S.sel) {
     vline(S.sel.a, '#bb92ff', 0, bot); vline(S.sel.b, '#bb92ff', 0, bot);
@@ -459,6 +526,43 @@ function draw() {
     g.beginPath(); g.moveTo(px - 5, 0); g.lineTo(px + 5, 0); g.lineTo(px, 6); g.closePath(); g.fill();
   }
 }
+// While Strength moves, scale the rendered target toward or away from the sung pitch for each changed phrase.
+// The target is a straight blend between the take (0%) and the full correction (100%), so this is the curve the
+// next render will use (exact at 100% Humanize, close otherwise) and it shows before the audio catches up.
+function drawDraft() {
+  if (!S.plan || !S.preview.length) return;
+  const heard = new Map(S.heard.map(edit => [edit.id, edit]));
+  const pitch = S.sess.pitch;
+  g.save();
+  g.strokeStyle = '#55f3bc'; g.lineWidth = 2; g.setLineDash([5, 4]); g.lineJoin = 'round';
+  for (const edit of kept(S.preview)) {
+    const was = heard.get(edit.id);
+    if (!was || !(was.strength > 0) || Math.abs(was.strength - edit.strength) < 1e-6) continue;
+    const ratio = edit.strength / was.strength;
+    const i0 = Math.max(Math.floor(edit.start * 100), Math.floor(S.view.t0 * 100));
+    const i1 = Math.min(Math.ceil(edit.end * 100), Math.ceil(xt(W) * 100), S.plan.length - 1);
+    g.beginPath();
+    let pen = false;
+    for (let i = i0; i <= i1; i++) {
+      const target = S.plan[i], sung = pitch[i];
+      if (target == null || sung == null) { pen = false; continue; }
+      const x = tx(i / 100), y = cy(sung + ratio * (target - sung));
+      pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true;
+    }
+    g.stroke();
+  }
+  g.restore();
+}
+let hatchPattern;
+function hatch() {
+  if (hatchPattern) return hatchPattern;
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 8;
+  const t = tile.getContext('2d');
+  t.strokeStyle = 'rgba(123,223,255,.16)'; t.lineWidth = 2;
+  t.beginPath(); t.moveTo(-2, 10); t.lineTo(10, -2); t.stroke();
+  return (hatchPattern = g.createPattern(tile, 'repeat'));
+}
 function fmtC(c) { const d = Math.round(c - Math.round(c / 100) * 100); return d ? (d > 0 ? ' +' : ' ') + d + 'c' : ''; }
 function noteBlock(x, y, width, height) {
   const cut = Math.min(3, width / 3, height / 3);
@@ -478,7 +582,7 @@ function updateClock() {
   const count = $('#loopCount');
   const looping = !!p?.loop;
   if (looping) {
-    const pass = 1 + Math.floor((p.os - p.oa + S.ac.currentTime - p.t) / (p.ob - p.oa));
+    const pass = 1 + Math.floor((p.os - p.oa + Math.max(0, S.ac.currentTime - p.t)) / (p.ob - p.oa));
     if (count.textContent !== String(pass)) count.textContent = pass;
   }
 }
@@ -554,6 +658,8 @@ cv.addEventListener('pointermove', e => {
     const f = S.layers.flags && allFlags().find(f => !S.hiddenFlags.has(f.id) && t >= f.start && t <= f.end);
     if (f) lines.push(`${kindLabel(f.kind)}: ${f.reason}` + (inLane(y) ? ' — click to select' : ''));
     const m = S.layers.marks && S.marks.find(m => t >= m.start && t <= m.end); if (m) lines.push('Your mark: ' + (MARK_LABEL[m.tag] || m.tag) + (m.comment ? ` (${m.comment})` : ''));
+    if (S.protected.some(p => t >= p.start && t <= p.end)) lines.push('Protected: batch passes leave this phrase alone');
+    const c = visibleChecks().find(c => t >= c.start && t <= c.end); if (c) lines.push(`Worth a listen · ${CHECK_LABEL[c.kind] || c.kind}: ${c.reason}`);
     hover(e.clientX, e.clientY, lines.join('\n'));
     cv.style.cursor = inLane(y) ? (flagAt(x) ? 'pointer' : 'default') : S.tool === 'notes' && y > rollTop() && noteAt(x, y) ? 'ns-resize' : 'crosshair';
   } else if (!drag) $('#hover').style.display = 'none';
@@ -687,7 +793,7 @@ function drawPlayback(px, bottom, time) {
     if (p.loop) {
       // Time the flash from the audio clock, even after a backgrounded window resumes.
       const duration = p.ob - p.oa;
-      const elapsed = p.os - p.oa + S.ac.currentTime - p.t;
+      const elapsed = p.os - p.oa + Math.max(0, S.ac.currentTime - p.t);
       const flash = 1 - (elapsed % duration) / Math.min(.26, duration * .45);
       if (duration > .35 && elapsed >= duration && flash > 0) {
         g.fillStyle = color;
@@ -712,7 +818,7 @@ function drawPlayback(px, bottom, time) {
     const frame = Math.round(time * 100);
     let cents = S.sess.pitch[frame];
     if (p.src === 'orig') cents = S.sess.cover.pitch_warped[frame];
-    if (p.src === 'render') cents = S.plan?.[frame] ?? cents;
+    if (p.src === 'render') cents = (S.layers.measured && S.measured?.[frame]) ?? S.plan?.[frame] ?? cents;
     if (cents != null) {
       const y = cy(cents);
       g.beginPath();
@@ -748,16 +854,35 @@ function play(src, ta, tb, from = ta) {
   const node = S.ac.createBufferSource(); node.buffer = buf; node.connect(S.ac.destination);
   connectSpectrum(node);
   const loop = $('#loop').checked;
-  if (loop) { node.loop = true; node.loopStart = oa; node.loopEnd = ob; node.start(0, os); } else node.start(0, os, ob - os);
-  S.play = { node, src, ta, tb, oa, ob, os, t: S.ac.currentTime, loop };
-  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
+  const when = S.ac.currentTime + 0.02;          // a shared start time keeps the vocal and the backing track together
+  if (loop) { node.loop = true; node.loopStart = oa; node.loopEnd = ob; node.start(when, os); } else node.start(when, os, ob - os);
+  S.play = { node, src, ta, tb, oa, ob, os, t: when, loop };
+  S.play.backing = startBacking(S.play, when);
+  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
   S.lastSource = src; highlightPlay(); tick(node);
 }
-function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
+function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
+// The backing track shares the take's timeline, so it follows Mine and Fixed. The reference runs on its own
+// time-warped clock and would drift against it, so it plays alone.
+function startBacking(p, when) {
+  const backing = S.backing;
+  if (!backing.on || !backing.buf || p.src === 'orig') return null;
+  const end = Math.min(p.tb, backing.buf.duration), start = Math.min(p.ta, end);
+  if (end - start < 0.01) return null;
+  const node = S.ac.createBufferSource(), gain = S.ac.createGain();
+  node.buffer = backing.buf;
+  gain.gain.value = backing.gain;
+  node.connect(gain).connect(S.ac.destination);
+  const from = clamp(p.os, start, end);
+  if (p.loop) { node.loop = true; node.loopStart = start; node.loopEnd = end; node.start(when, from); }
+  else node.start(when, from, end - from);
+  return { node, gain };
+}
+function restartPlayback() { if (S.play) play(S.play.src, S.play.ta, S.play.tb, playheadT()); }
 function playheadT(p = S.play) {
   if (!p) return S.playhead;
   const dur = p.ob - p.oa;
-  let pos = p.os + (S.ac.currentTime - p.t);
+  let pos = p.os + Math.max(0, S.ac.currentTime - p.t);
   if (p.loop) pos = p.oa + ((pos - p.oa) % dur);
   return p.ta + clamp((pos - p.oa) / dur, 0, 1) * (p.tb - p.ta);
 }
@@ -786,7 +911,7 @@ function highlightPlay() {
 }
 $('#playMine').onclick = () => playSrc('take'); $('#playOrig').onclick = () => playSrc('orig'); $('#playFixed').onclick = () => playSrc('render');
 $('#playToggle').onclick = togglePlay;
-$('#loop').onchange = () => { if (S.play) play(S.play.src, S.play.ta, S.play.tb, playheadT()); };
+$('#loop').onchange = restartPlayback;
 
 // ------------------------------------------------------------------ repair controls
 const knobs = { strength: '#kStrength', humanize: '#kHumanize', transition_ms: '#kTransition' };
@@ -796,10 +921,22 @@ const rendererLabel = { hifigan: 'HiFiGAN', 'td-psola': 'TD-PSOLA', soulx: 'Soul
 const sessionRenderers = () => S.sess?.renderers || ['hifigan'];
 const engineOf = edit => edit?.engine || 'hifigan';
 const visibleFlags = () => allFlags().filter(f => !S.hiddenFlags.has(f.id));
+const isProtected = range => S.protected.some(p => range.start < p.end && range.end > p.start);
 const eligibleFlags = () => {
-  const used = new Set(S.edits.map(e => e.id));
-  return visibleFlags().filter(f => f.kind !== 'uncertain' && !used.has('f' + f.id));
+  const used = fixedIds();
+  return visibleFlags().filter(f => f.kind !== 'uncertain' && !used.has('f' + f.id) && !isProtected(f));
 };
+// Preview edits carry a few client-only fields (skip, label, rating). The server only gets the edit itself.
+const wire = ({ rating, skip, label, ...edit }) => edit;
+const kept = preview => preview.filter(edit => !edit.skip);
+const renderSet = () => applyPreview(S.edits, kept(S.preview)).map(wire);
+const renderKey = (edits, review) => `${S.sess.sid}|${review ? 'r' : ''}|${JSON.stringify(edits)}`;
+const checkKey = c => `${c.kind}@${c.start.toFixed(1)}:${c.edit_id}`;
+function visibleChecks() {
+  if (!S.preview.length) return [];
+  const ids = new Set(kept(S.preview).map(edit => edit.id));
+  return S.checks.filter(c => ids.has(c.edit_id) && !S.dismissedChecks.has(checkKey(c)));
+}
 function setKnobs(v) {
   for (const [key, selector] of Object.entries(knobs)) {
     $(selector).value = v[key];
@@ -894,6 +1031,7 @@ function updateSel() {
   $('#btnPreview').disabled = !selected;
   $('#btnPreview .lbl').textContent = S.editingId ? 'Preview changes' : S.preview.length ? 'Preview again' : 'Preview fix';
   $('#btnMark').disabled = !selected;
+  $('#btnProtect').hidden = !selected || S.preview.length > 0;
   if (S.sess) methodHelp();
   for (const item of $$('.item[data-region]')) {
     const id = item.dataset.region;
@@ -904,10 +1042,14 @@ function updateSel() {
   updateGuide();
 }
 function updateReview() {
-  const count = S.preview.length;
+  const count = S.preview.length, keep = kept(S.preview).length;
   const activeEngine = engineOf(S.preview[0]);
   $('#review').hidden = !count;
-  $('#btnAccept').disabled = $('#btnDiscard').disabled = !count;
+  $('#btnDiscard').disabled = !count;
+  $('#btnAccept').disabled = !keep || S.pending;
+  updateLive();
+  renderBatch();
+  renderChecks();
   $('#reviewRenderers').hidden = !count || sessionRenderers().length < 2;
   for (const button of $$('[data-preview-renderer]')) {
     const active = button.dataset.previewRenderer === activeEngine;
@@ -920,8 +1062,10 @@ function updateReview() {
     $('#reviewTitle').textContent = count === 1 ? 'Preview ready' : `${count} fixes ready`;
     $('#reviewDetail').textContent = count === 1
       ? `${rangeLabel(first.start, first.end)} · ${methodLabel[first.method]} · ${rendererLabel[activeEngine]}`
-      : `${rendererLabel[activeEngine]} · plays the whole take so you can hear every fix in context.`;
-    $('#btnAccept .lbl').textContent = count === 1 ? 'Accept fix' : `Accept all ${count}`;
+      : `${rendererLabel[activeEngine]} · click a phrase to loop it, or play the whole take to hear every fix in context.`;
+    $('#btnAccept .lbl').textContent = S.pending ? 'Updating…' : count === 1 ? 'Accept fix'
+      : keep === count ? `Accept all ${count}` : keep ? `Accept ${keep} kept` : 'Nothing kept';
+    $('#btnDiscard').firstChild.textContent = count === 1 ? 'Discard' : 'Discard all';
   }
   $('#fixedLabel').textContent = count ? 'Preview' : 'Fixed';
   $('#playFixed').disabled = !S.bufs.render;
@@ -944,8 +1088,10 @@ function updateGuide() {
   if (!S.sess) return;
   const kbd = k => el('kbd', null, k), b = t => el('b', null, t);
   guide.classList.toggle('is-review', S.preview.length > 0);
-  if (S.preview.length) {
-    text.replaceChildren('Listen with ', b('Before'), ' / ', b('After'), ' (', kbd('C'), ' switches without losing your place), then ', b('Accept'), ' or ', b('Discard'), '.');
+  if (S.preview.length > 1) {
+    text.replaceChildren('Click a phrase to loop it (', kbd('['), ' ', kbd(']'), '). ', b('Keep'), ', ', b('Skip'), ' (', kbd('X'), ') or ', b('Adjust'), ' the exceptions, then accept the kept fixes.');
+  } else if (S.preview.length) {
+    text.replaceChildren('Compare with ', kbd('C'), '. Ease ', b('Strength'), ' (', kbd(','), ' ', kbd('.'), ') until it sounds like you: the audio updates in place. Then ', b('Accept'), ' or ', b('Discard'), '.');
   } else if (S.tool === 'notes') {
     text.replaceChildren('Drag a note up or down (', kbd('Shift'), ' for fine steps). Double-click resets it. Then press ', b('Preview fix'), '.');
   } else if (hasSelection()) {
@@ -971,6 +1117,8 @@ function buildCandidate() {
     start: +S.sel.a.toFixed(3), end: +S.sel.b.toFixed(3),
     method, ...getKnobs(), targets: {},
   };
+  const existing = S.edits.find(e => e.id === edit.id);
+  if (existing?.covers?.length) edit.covers = existing.covers;
   if (method === 'manual') {
     const notes = S.sess.notes.filter(n => n.centre != null && n.end > edit.start && n.start < edit.end);
     if (!notes.some(n => S.manual[n.i] != null)) {
@@ -987,29 +1135,58 @@ function applyPreview(accepted, preview) {
 }
 function saveAccepted(edits) {
   if (!desktop) return Promise.resolve();
-  return api(`/api/desktop/session/${S.sess.sid}/save`, { edits });
+  return api(`/api/desktop/session/${S.sess.sid}/save`, { edits: edits.map(wire), protected: S.protected });
+}
+// Every render goes through here. Results are cached by their edits, so going back to a strength you already
+// heard (say 80% after trying 100%) swaps instantly. A newer request makes older ones moot, here and on the server.
+let renderSeq = 0;
+const CACHE_SIZE = 4;
+async function fetchRender(edits, review) {
+  const key = renderKey(edits, review);
+  const hit = S.cache.get(key);
+  if (hit) { S.cache.delete(key); S.cache.set(key, hit); return hit; }
+  if (!edits.length) return { key, edits, buffer: null, plan: null, regions: [], checks: [], measured: null };
+  const seq = ++renderSeq;
+  const rendered = await api(`/api/session/${S.sess.sid}/render`, { edits, review, seq });
+  if (rendered.superseded) return null;
+  const result = { ...rendered, key, edits, buffer: await loadBuf(rendered.url) };
+  S.cache.set(key, result);
+  while (S.cache.size > CACHE_SIZE) S.cache.delete(S.cache.keys().next().value);
+  return seq === renderSeq ? result : null;
+}
+// Swap in a render without losing your place: if the fix is playing, it carries on from the same spot and loop.
+function applyRender(result) {
+  const was = S.play && { src: S.play.src, ta: S.play.ta, tb: S.play.tb, at: playheadT() };
+  if (result.buffer) {
+    S.bufs.render = result.buffer;
+    S.plan = result.plan;
+    S.planRegions = result.regions;
+  } else {
+    delete S.bufs.render;
+    S.plan = null;
+    S.planRegions = [];
+    if (S.lastSource === 'render') S.lastSource = 'take';
+  }
+  S.heard = result.edits;
+  S.heardKey = result.key;
+  S.checks = result.checks || [];
+  S.measured = result.measured || null;
+  if (was?.src === 'render') S.bufs.render ? play('render', was.ta, was.tb, was.at) : stop();
 }
 async function renderEdits(accepted, preview, message = 'Rendering the fix…', persist = false) {
-  const edits = applyPreview(accepted, preview);
+  const edits = applyPreview(accepted, kept(preview)).map(wire);
   stop();
+  clearTimeout(liveTimer);
   busy(true, edits.some(edit => edit.engine === 'soulx') ? 'Rendering with SoulX-Singer. This can take a while…' : message);
   try {
-    const rendered = edits.length ? await api(`/api/session/${S.sess.sid}/render`, { edits }) : null;
-    const buffer = rendered ? await loadBuf(rendered.url) : null;
+    const result = await fetchRender(edits, preview.length > 0);
+    if (!result) return false;
     if (persist) await saveAccepted(accepted);
-    if (buffer) {
-      S.bufs.render = buffer;
-      S.plan = rendered.plan;
-      S.planRegions = rendered.regions;
-    } else {
-      delete S.bufs.render;
-      S.plan = null;
-      S.planRegions = [];
-      S.lastSource = 'take';
-    }
+    applyRender(result);
     S.edits = accepted;
     S.preview = preview;
-    if (!preview.length) S.adjusting = false;
+    S.pending = false;
+    if (!preview.length) endReview();
     return true;
   } catch (error) {
     toast('Could not render the fix. ' + error.message, 6000);
@@ -1018,6 +1195,220 @@ async function renderEdits(accepted, preview, message = 'Rendering the fix…', 
     busy(false);
   }
 }
+function endReview() {
+  Object.assign(S, { adjusting: false, batchFocus: null, spot: null, checks: [], measured: null, pending: false });
+  S.dismissedChecks.clear();
+}
+
+// ------------------------------------------------------------------ live strength while reviewing
+let liveTimer;
+function scheduleLive(delay) {
+  clearTimeout(liveTimer);
+  S.pending = renderKey(renderSet(), true) !== S.heardKey;
+  if (S.pending) liveTimer = setTimeout(renderLive, delay);
+  updateReview();
+  draw();
+}
+async function renderLive() {
+  if (!S.preview.length) return;
+  const edits = renderSet();
+  try {
+    const result = await fetchRender(edits, true);
+    if (result && S.preview.length && result.key === renderKey(renderSet(), true)) applyRender(result);
+  } catch (error) {
+    toast('Could not update the preview. ' + error.message, 6000);
+  } finally {
+    S.pending = !!S.preview.length && renderKey(renderSet(), true) !== S.heardKey;
+    if (S.preview.length) { refreshLists(); updateReview(); highlightPlay(); draw(); }
+  }
+}
+const scopeEdits = () => S.batchFocus ? S.preview.filter(edit => edit.id === S.batchFocus) : kept(S.preview);
+function commonStrength(edits) {
+  if (!edits.length) return null;
+  return edits.every(edit => Math.abs(edit.strength - edits[0].strength) < 1e-6) ? edits[0].strength : null;
+}
+function setLiveStrength(value, delay = 0) {
+  value = clamp(Math.round(value * 20) / 20, 0, 1);
+  const ids = new Set(scopeEdits().map(edit => edit.id));
+  if (!ids.size) return;
+  S.preview = S.preview.map(edit => ids.has(edit.id) ? { ...edit, strength: value } : edit);
+  if (ratedEdit && S.preview.length === 1) ratedEdit = S.preview[0];
+  $('#kStrength').value = value;
+  showKnob('#kStrength');
+  scheduleLive(delay);
+}
+function updateEdit(id, change) {
+  S.preview = S.preview.map(edit => edit.id === id ? { ...edit, ...change } : edit);
+  if (ratedEdit && S.preview.length === 1) ratedEdit = S.preview[0];
+  if (S.preview.length === 1 || id === S.batchFocus) setKnobs(S.preview.find(edit => edit.id === id));   // Adjust settings shows what you hear
+  scheduleLive(0);
+}
+function updateLive() {
+  if (!S.preview.length) return;
+  const scope = scopeEdits(), value = commonStrength(scope), slider = $('#kLive');
+  if (document.activeElement !== slider || value != null) slider.value = value ?? scope[0]?.strength ?? 0.8;
+  slider.disabled = !scope.length;
+  setFill(slider);
+  $('#kLiveOut').textContent = value == null ? 'Mixed' : pct(value);
+  const focus = S.preview.find(edit => edit.id === S.batchFocus);
+  $('#liveScope').textContent = S.preview.length === 1 ? '' : focus ? `${focus.label || methodLabel[focus.method]} at ${fmt(focus.start)}` : `All ${plural(scope.length, 'kept phrase')}`;
+  for (const chip of $$('[data-strength]')) chip.setAttribute('aria-pressed', value != null && Math.abs(+chip.dataset.strength - value) < 1e-6);
+  const heard = new Map(S.heard.map(edit => [edit.id, edit.strength]));
+  const heardValue = commonStrength(scope.map(edit => ({ strength: heard.get(edit.id) ?? NaN })));
+  const heardText = heardValue == null || Number.isNaN(heardValue) ? 'mixed strengths' : pct(heardValue);
+  const status = $('#heardStatus');
+  status.classList.toggle('pending', S.pending);
+  status.replaceChildren(S.pending ? el('span', 'spin') : el('i', 'dot fixed'),
+    S.pending ? `Updating to ${value == null ? 'new settings' : pct(value)} · hearing ${heardText}` : `Hearing ${heardText}`);
+}
+$('#kLive').oninput = () => { $('#kLiveOut').textContent = pct(+$('#kLive').value); setLiveStrength(+$('#kLive').value, 650); };
+$('#kLive').onchange = () => setLiveStrength(+$('#kLive').value, 200);
+$$('[data-strength]').forEach(chip => chip.onclick = () => setLiveStrength(+chip.dataset.strength));
+function nudgeStrength(step) {
+  if (!S.preview.length) return;
+  setLiveStrength((+$('#kLive').value || 0) + step, 350);
+  toast(`Strength ${pct(+$('#kLive').value)}`, 1000);
+}
+
+// ------------------------------------------------------------------ batch: keep most fixes, adjust the exceptions
+function renderBatch() {
+  const batch = S.preview.length > 1;
+  $('#batch').hidden = !batch;
+  $('#review').classList.toggle('is-batch', batch);
+  $('#pSel').classList.toggle('has-batch', batch);
+  if (!batch) return;
+  const keep = kept(S.preview).length, skipped = S.preview.length - keep;
+  $('#batchSummary').replaceChildren(el('b', null, `${keep} of ${S.preview.length}`), ' kept', skipped ? ` · ${skipped} skipped` : '');
+  $('#batchAll').hidden = !S.batchFocus;
+  const counts = {};
+  for (const c of visibleChecks()) counts[c.edit_id] = (counts[c.edit_id] || 0) + 1;
+  const flags = new Map(allFlags().map(f => ['f' + f.id, f]));
+  $('#batchList').replaceChildren(...S.preview.map(edit => {
+    const focus = edit.id === S.batchFocus;
+    const row = el('div', 'batch-row' + (edit.skip ? ' skipped' : '') + (focus ? ' focus' : ''));
+    row.setAttribute('role', 'listitem');
+    row.dataset.edit = edit.id;
+    const main = el('button', 'batch-main');
+    main.type = 'button';
+    main.title = 'Loop this phrase with a little context';
+    main.setAttribute('aria-pressed', focus);
+    main.onclick = () => { if (!S.play) $('#loop').checked = true; focusBatch(edit.id, { listen: !S.play }); };
+    main.append(el('i', 'sev ' + (flags.get(edit.id)?.severity || 'check')), el('span', 'batch-name', edit.label || methodLabel[edit.method]), el('span', 't', fmt(edit.start)));
+    if (counts[edit.id]) main.append(el('span', 'badge check', plural(counts[edit.id], 'check')));
+    const strength = el('span', 'batch-strength', pct(edit.strength));
+    strength.title = 'Strength for this phrase';
+    const keepSkip = el('div', 'seg keep-skip');
+    keepSkip.setAttribute('role', 'group');
+    keepSkip.setAttribute('aria-label', 'Keep or skip this fix');
+    for (const [label, skip] of [['Keep', false], ['Skip', true]]) {
+      const button = el('button', 'seg-btn', label);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', !!edit.skip === skip);
+      button.onclick = () => setSkip(edit.id, skip);
+      keepSkip.append(button);
+    }
+    const adjust = el('button', 'text-btn', 'Adjust');
+    adjust.type = 'button';
+    adjust.title = 'Change this phrase only: strength here, everything else under Adjust settings';
+    adjust.onclick = () => { focusBatch(edit.id); S.adjusting = true; updateSel(); };
+    row.append(main, strength, keepSkip, adjust);
+    return row;
+  }));
+}
+function focusBatch(id, { listen = false } = {}) {
+  const edit = S.preview.find(e => e.id === id);
+  if (!edit) return;
+  S.batchFocus = id;
+  S.spot = null;
+  setKnobs(edit);
+  S.sel = { a: edit.start, b: edit.end };
+  S.selItem = id.startsWith('f') ? id.slice(1) : null;
+  S.editingId = S.selectionAnchor = null;
+  setMethod(edit.method);
+  revealRange(edit.start, edit.end);
+  if (listen || S.play) playPreview(S.play?.src || 'render');
+  refreshAll();
+  $(`#batchList [data-edit="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+function unfocusBatch() {
+  S.batchFocus = S.spot = null;
+  S.sel = S.selItem = null;
+  S.adjusting = false;
+  if (S.play) playPreview(S.play.src);
+  refreshAll();
+}
+$('#batchAll').onclick = unfocusBatch;
+function setSkip(id, skip) {
+  S.preview = S.preview.map(edit => edit.id === id ? { ...edit, skip } : edit);
+  scheduleLive(150);
+  refreshLists();
+}
+function browseBatch(direction) {
+  const index = S.preview.findIndex(edit => edit.id === S.batchFocus);
+  const next = S.preview[index === -1 ? (direction > 0 ? 0 : S.preview.length - 1) : clamp(index + direction, 0, S.preview.length - 1)];
+  focusBatch(next.id);
+  $(`#batchList [data-edit="${next.id}"] .batch-main`)?.focus({ preventScroll: true });
+}
+
+// ------------------------------------------------------------------ checks after a render (advisory)
+function renderChecks() {
+  const checks = visibleChecks();
+  $('#reviewChecks').hidden = !checks.length;
+  $('#reviewChecks').classList.toggle('stale', S.pending);
+  if (!checks.length) return;
+  $('#checksTitle').textContent = `Worth a listen · ${checks.length}`;
+  const batch = S.preview.length > 1;
+  $('#checkList').replaceChildren(...checks.map(c => {
+    const row = el('div', 'check-row');
+    row.setAttribute('role', 'listitem');
+    const on = S.spot && Math.abs(S.spot[0] - Math.max(0, c.start - SPOT_CONTEXT)) < 1e-6;
+    row.classList.toggle('active', !!on);
+    const main = el('button', 'check-main');
+    main.type = 'button';
+    main.title = 'Loop this spot with a little context';
+    main.append(el('i', 'sev ' + c.severity), el('b', null, CHECK_LABEL[c.kind] || c.kind), el('span', 't', fmt(c.start)), el('span', 'reason', c.reason));
+    main.onclick = () => loopSpot(c);
+    const acts = el('div', 'check-acts');
+    const action = (label, title, run) => {
+      const button = el('button', 'chip', label);
+      button.type = 'button'; button.title = title; button.onclick = run;
+      acts.append(button);
+    };
+    const edit = S.preview.find(e => e.id === c.edit_id);
+    if (edit && c.kind === 'abrupt') action('Smooth this join', 'Glide more slowly between notes and keep your own scoop into the note', () => smoothJoin(c, edit));
+    if (edit && edit.strength > 0.2) action('Lower strength here', `Ease this phrase from ${pct(edit.strength)} to ${pct(Math.max(0.2, edit.strength - 0.2))}`, () => lowerHere(c, edit));
+    if (edit && batch) action('Keep original here', 'Skip the fix for this phrase so it plays as you sang it', () => { loopSpot(c); setSkip(edit.id, true); });
+    const dismiss = el('button', 'icon-btn');
+    dismiss.type = 'button'; dismiss.title = dismiss.ariaLabel = 'It sounds right: hide this';
+    dismiss.append(icon('x', ''));
+    dismiss.onclick = () => { S.dismissedChecks.add(checkKey(c)); refreshAll(); };
+    acts.append(dismiss);
+    row.append(main, acts);
+    return row;
+  }));
+}
+function loopSpot(c) {
+  S.spot = [Math.max(0, c.start - SPOT_CONTEXT), Math.min(S.sess.duration, c.end + SPOT_CONTEXT)];
+  S.sel = { a: S.spot[0], b: S.spot[1] };
+  S.selItem = S.editingId = null;
+  $('#loop').checked = true;
+  revealRange(...S.spot);
+  playPreview(S.play?.src || 'render');
+  refreshAll();
+}
+function smoothJoin(c, edit) {
+  const glide = Math.min(250, Math.max(120, edit.transition_ms * 2));
+  if (!S.spot) loopSpot(c);
+  updateEdit(edit.id, { transition_ms: glide, fix_landing: false });
+  toast(`Smoothing the join: ${glide} ms glide, natural scoop kept.`, 2600);
+}
+function lowerHere(c, edit) {
+  const strength = Math.max(0.2, Math.round((edit.strength - 0.2) * 20) / 20);
+  if (!S.spot) loopSpot(c);
+  updateEdit(edit.id, { strength });
+  toast(`Strength ${pct(strength)} for this phrase.`, 2000);
+}
+
 function clearManualTargets(removed) {
   const retained = Object.assign({}, ...S.edits.filter(edit => edit.method === 'manual').map(edit => edit.targets));
   for (const edit of removed.filter(edit => edit.method === 'manual')) {
@@ -1030,8 +1421,11 @@ function clearManualTargets(removed) {
   }
 }
 function previewSpan() {
-  const first = S.preview[0], single = S.preview.length === 1;
-  return single ? [first.start, first.end] : [0, S.sess.duration];
+  if (S.spot) return S.spot;
+  const focus = S.preview.find(edit => edit.id === S.batchFocus);
+  if (focus) return [Math.max(0, focus.start - PHRASE_CONTEXT), Math.min(S.sess.duration, focus.end + PHRASE_CONTEXT)];
+  const first = S.preview[0];
+  return S.preview.length === 1 ? [first.start, first.end] : [0, S.sess.duration];
 }
 function playPreview(src) {
   if (!S.preview.length) return;
@@ -1054,26 +1448,34 @@ $('#btnAdjust').onclick = () => {
 async function auditionRenderer(engine) {
   if (!S.preview.length || engine === engineOf(S.preview[0]) || !sessionRenderers().includes(engine)) return;
   const preview = S.preview.map(({ rating, ...edit }) => ({ ...edit, engine }));
+  const resume = S.play && { src: S.play.src, ta: S.play.ta, tb: S.play.tb, at: playheadT() };
   if (!await renderEdits(S.edits, preview, `Rendering with ${rendererLabel[engine]}…`)) return;
   $('#kRenderer').value = engine;
   showRate(preview.length === 1 ? preview[0] : null);
   refreshAll();
-  playPreview('render');
+  if (resume) play('render', resume.ta, resume.tb, resume.at); else playPreview('render');
 }
 $$('[data-preview-renderer]').forEach(button => button.onclick = () => auditionRenderer(button.dataset.previewRenderer));
 $('#btnPreview').onclick = async () => {
   const edit = buildCandidate();
-  if (!edit || !await renderEdits(S.edits, [edit])) return;
+  if (!edit) return;
+  // Adjusting one phrase of a batch re-renders that phrase and keeps the rest of the batch as it was.
+  const inBatch = S.preview.length > 1 && S.preview.find(e => e.id === edit.id);
+  const preview = inBatch ? S.preview.map(e => e.id === edit.id ? { ...edit, label: e.label, covers: e.covers } : e) : [edit];
+  if (!await renderEdits(S.edits, preview)) return;
   S.adjusting = false;
   $('#pSel').scrollTop = 0;
-  showRate(edit);
+  showRate(inBatch ? null : edit);
+  if (inBatch) S.batchFocus = edit.id;
   refreshAll();
   playPreview('render');
 };
 $('#btnAccept').onclick = async () => {
-  if (!S.preview.length) return;
-  const count = S.preview.length;
-  const accepted = applyPreview(S.edits, S.preview);
+  if (!S.preview.length || S.pending) return;
+  const keep = kept(S.preview).map(({ skip, ...edit }) => edit), skipped = S.preview.length - keep.length;
+  if (!keep.length) return toast('Every fix in this batch is skipped. Keep one, or Discard all.');
+  const count = keep.length;
+  const accepted = applyPreview(S.edits, keep);
   if (desktop) {
     busy(true, 'Saving accepted fixes…');
     try {
@@ -1087,14 +1489,14 @@ $('#btnAccept').onclick = async () => {
   }
   S.edits = accepted;
   S.preview = [];
-  S.adjusting = false;
+  endReview();
   S.exported = false;
   if (S.sel) S.playhead = S.sel.a;              // close the selection so the next issue is one click away
   S.sel = S.selItem = S.editingId = S.selectionAnchor = null;
   $('#expResult').replaceChildren();
   refreshAll();
   const left = eligibleFlags().length;
-  toast((count === 1 ? 'Fix accepted.' : `${count} fixes accepted.`) + (left ? ` ${plural(left, 'issue')} left — press ] for the next.` : ' Ready to export.'), 3600, 'success');
+  toast((count === 1 ? 'Fix accepted.' : `${count} fixes accepted.`) + (skipped ? ` ${skipped} skipped.` : '') + (left ? ` ${plural(left, 'issue')} left — press ] for the next.` : ' Ready to export.'), 3600, 'success');
 };
 $('#btnDiscard').onclick = async () => {
   const discarded = S.preview;
@@ -1106,13 +1508,27 @@ $('#btnDiscard').onclick = async () => {
 };
 $('#btnFixAll').onclick = async () => {
   const settings = getKnobs();
-  const batch = eligibleFlags().map(f => ({
-    id: 'f' + f.id, start: Math.max(0, f.start - 0.05), end: Math.min(S.sess.duration, f.end + 0.05),
-    method: f.src === 'cover' ? 'original' : 'auto', ...settings, targets: {},
-  }));
+  // Issues that overlap become one phrase: separate fixes stacked on the same note would sound identical,
+  // so keeping or skipping one of them would change nothing you can hear.
+  const batch = [];
+  for (const f of [...eligibleFlags()].sort((a, b) => a.start - b.start)) {
+    const start = Math.max(0, f.start - 0.05), end = Math.min(S.sess.duration, f.end + 0.05);
+    const method = f.src === 'cover' ? 'original' : 'auto', last = batch.at(-1);
+    if (last && last.method === method && start < last.end - 0.02) {
+      last.end = Math.max(last.end, end);
+      last.covers.push('f' + f.id);
+      if (!last.label.includes(kindLabel(f.kind))) last.label += ' · ' + kindLabel(f.kind);
+      continue;
+    }
+    batch.push({ id: 'f' + f.id, start, end, method, ...settings, targets: {}, label: kindLabel(f.kind), covers: [] });
+  }
   if (!batch.length || !await renderEdits(S.edits, batch, `Rendering fixes for ${plural(batch.length, 'issue')}…`)) return;
+  S.batchFocus = S.spot = null;
+  S.sel = S.selItem = S.editingId = null;
   showRate(null);
   refreshAll();
+  const protectedCount = visibleFlags().filter(f => isProtected(f) && !fixedIds().has('f' + f.id)).length;
+  if (protectedCount) toast(`${plural(protectedCount, 'protected phrase')} left as sung.`, 2600);
   $('#review').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 };
 
@@ -1159,6 +1575,16 @@ $('#btnMark').onclick = async () => {
   refreshAll();
   toast('Problem marked. Find it under My marks.', 2600, 'success');
 };
+$('#btnProtect').onclick = async () => {
+  if (!hasSelection()) return;
+  S.protected.push({ start: +S.sel.a.toFixed(3), end: +S.sel.b.toFixed(3) });
+  await persistProtected();
+  refreshAll();
+  toast('Phrase protected. Preview All and batch passes will leave it as you sang it.', 3200, 'success');
+};
+async function persistProtected() {
+  try { await saveAccepted(S.edits); } catch (error) { toast('Could not save the protected phrases. ' + error.message, 6000); }
+}
 async function flagWrong(flag) {
   if (!await saveFeedback({ kind: 'flag_wrong', start: flag.start, end: flag.end, flag })) return;
   S.hiddenFlags.add(flag.id);
@@ -1217,7 +1643,7 @@ function editSelect(edit) {
   draw();
 }
 function pickFlag(f) {
-  const edit = S.edits.find(e => e.id === 'f' + f.id);
+  const edit = S.edits.find(e => coveredIds(e).includes('f' + f.id));
   if (edit) editSelect(edit); else selectRange(f.start, f.end, f.id, f.src === 'cover' ? 'original' : 'auto');
   activateTab('flags');
   const card = $(`#listFlags .item[data-region="${f.id}"]`);
@@ -1294,16 +1720,21 @@ function refreshLists() {
     const isFixed = fixed.has('f' + f.id), isPending = pending.has('f' + f.id);
     const select = () => pickFlag(f);
     const badges = isPending ? [['pending', 'Preview']] : isFixed ? [['fixed', 'Fixed']] : [[f.severity, f.severity === 'likely' ? 'Likely' : 'Check']];
+    if (!isFixed && !isPending && isProtected(f)) badges.push(['protect', 'Protected']);
     return item({ ...f, title: kindLabel(f.kind), detail: f.reason, select, sev: isFixed ? 'fix' : f.severity, badges, cls: isFixed ? 'is-fixed' : '', actions: [
       ['Play this region', 'i:play', () => { select(); playSrc(isFixed && S.bufs.render ? 'render' : 'take'); }],
       ...(isFixed ? [] : [['Not a problem: hide this issue and send feedback', 'Dismiss', () => flagWrong(f)]]),
     ] });
   }), 'check', 'No issues to review. Drag across the editor to select any region you want to fix.');
-  fillList('#listMarks', S.marks.map(mark => item({
+  fillList('#listMarks', [...S.protected.map(range => item({
+    ...range, title: 'Protected phrase', detail: 'batch passes leave it as sung', sev: 'protect',
+    select: () => selectRange(range.start, range.end, null, null, 0),
+    actions: [['Stop protecting this phrase', 'i:x', async () => { S.protected = S.protected.filter(p => p !== range); await persistProtected(); refreshAll(); }]],
+  })), ...S.marks.map(mark => item({
     ...mark, title: MARK_LABEL[mark.tag] || mark.tag.replaceAll('_', ' '), detail: mark.comment, sev: 'mark',
     select: () => selectRange(mark.start, mark.end, null),
     actions: [['Remove this mark', 'i:x', () => { S.marks = S.marks.filter(m => m !== mark); refreshAll(); }]],
-  })), 'flag', 'Select a region and choose “Mark a problem” to leave yourself a note.');
+  }))], 'flag', 'Select a region to mark a problem, or protect a slide or ad-lib so batch passes skip it.');
   fillList('#listEdits', S.edits.map(edit => item({
     ...edit, id: edit.id, sev: 'fix',
     title: methodLabel[edit.method],
@@ -1317,7 +1748,7 @@ function refreshLists() {
     ],
   })), 'wand', 'Fixes you accept appear here. Click one to adjust it later.');
   $('#nFlags').textContent = flags.length;
-  $('#nMarks').textContent = S.marks.length;
+  $('#nMarks').textContent = S.marks.length + S.protected.length;
   $('#nEdits').textContent = S.edits.length;
   updateProgress();
 }
@@ -1411,6 +1842,7 @@ function nextOpenFlag() {
   return open.find(f => f.start >= S.playhead - 0.01) || open[0] || null;
 }
 function browseFlag(direction) {
+  if (S.preview.length > 1) return browseBatch(direction);
   const flags = visibleFlags();
   if (!flags.length) return;
   const index = flags.findIndex(flag => flag.id === S.selItem || 'f' + flag.id === S.editingId);
@@ -1427,6 +1859,7 @@ function focusList(name) {
 
 function escapeEditor() {
   if (S.play) return stop();
+  if (S.spot || S.batchFocus) return unfocusBatch();
   S.sel = S.selectionAnchor = S.selItem = S.editingId = null;
   updateSel();
   draw();
@@ -1439,7 +1872,8 @@ const shortcutGroups = [
   ['Playback', [
     ['Space', 'Play or stop', togglePlay],
     ['1', 'Listen to mine', '#playMine'], ['2', 'Listen to the reference', '#playOrig'], ['3', 'Listen to the preview or fixed take', '#playFixed'],
-    ['l', 'Toggle loop', '#loop'], ['Escape', 'Stop, or clear the selection', escapeEditor],
+    ['l', 'Toggle loop', '#loop'], ['b', 'Play with or without the backing track', toggleBacking],
+    ['Escape', 'Stop, or clear the selection', escapeEditor],
   ]],
   ['Files and export', [
     ['o', 'Open a take', '#fileTake'], ['Shift+o', 'Open a reference', '#fileOrig'], ['a', 'Analyse', analyse],
@@ -1455,12 +1889,18 @@ const shortcutGroups = [
     ['ArrowDown', 'Lower focused note a semitone', () => nudgeNote(-100), true],
     ['Shift+ArrowUp', 'Raise note by one cent', () => nudgeNote(1), true],
     ['Shift+ArrowDown', 'Lower note by one cent', () => nudgeNote(-1), true],
-    ['[', 'Previous issue', () => browseFlag(-1), true], [']', 'Next issue', () => browseFlag(1), true],
+    ['[', 'Previous issue, or previous phrase in a batch', () => browseFlag(-1), true], [']', 'Next issue, or next phrase in a batch', () => browseFlag(1), true],
     ['-', 'Zoom out', '#zoomOut', true], ['+', 'Zoom in', '#zoomIn', true], ['z', 'Zoom to selected phrase', '#zoomPhrase'], ['f', 'Fit the whole take', '#zoomFit'],
   ]],
   ['Review', [
     ['p', 'Preview a fix for the selection', '#btnPreview'], ['Shift+p', 'Preview fixes for all issues', '#btnFixAll'],
     ['c', 'Switch between before and after', () => compare()],
+    [',', 'Lower the preview strength by 5%', () => nudgeStrength(-0.05), true],
+    ['.', 'Raise the preview strength by 5%', () => nudgeStrength(0.05), true],
+    ['x', 'Keep or skip the focused phrase in a batch', () => {
+      const edit = S.preview.length > 1 && S.preview.find(e => e.id === S.batchFocus);
+      if (edit) setSkip(edit.id, !edit.skip); else if (S.preview.length > 1) toast('Pick a phrase in the batch first ([ or ]).');
+    }],
     ['r', 'Try the next renderer', () => {
       if (!S.preview.length) return;
       const engines = sessionRenderers();
