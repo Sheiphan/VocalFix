@@ -24,12 +24,31 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
             backing: .buffered, defer: false
         )
         window.title = "VocalFix"
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = NSColor(srgbRed: 0.035, green: 0.035, blue: 0.055, alpha: 1)
+        window.contentMinSize = NSSize(width: 820, height: 600)
         window.center()
         window.delegate = self
         window.isReleasedWhenClosed = false
-        let label = NSTextField(labelWithString: "Starting the VocalFix audio engine…")
-        label.alignment = .center
-        window.contentView = label
+        let title = NSTextField(labelWithString: "VocalFix")
+        title.font = .systemFont(ofSize: 30, weight: .bold)
+        let label = NSTextField(labelWithString: "Starting the audio engine…")
+        label.textColor = .secondaryLabelColor
+        let indicator = NSProgressIndicator()
+        indicator.style = .spinning
+        indicator.controlSize = .small
+        indicator.startAnimation(nil)
+        let stack = NSStackView(views: [title, label, indicator])
+        stack.orientation = .vertical
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        if let content = window.contentView {
+            content.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+                stack.centerYAnchor.constraint(equalTo: content.centerYAnchor)
+            ])
+        }
         self.window = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

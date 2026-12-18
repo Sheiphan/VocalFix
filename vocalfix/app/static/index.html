@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0f17">
+  <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=8">
+  <link rel="stylesheet" href="app.css?v=12">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -32,6 +32,10 @@
     <symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
     <symbol id="i-thumbup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v11M7 10l4-8a3 3 0 0 1 3 3v4h5.5a2 2 0 0 1 2 2.3l-1.3 8A2 2 0 0 1 18.2 21H7M7 10H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></symbol>
     <symbol id="i-thumbdown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 14V3M17 14l-4 8a3 3 0 0 1-3-3v-4H4.5a2 2 0 0 1-2-2.3l1.3-8A2 2 0 0 1 5.8 3H17M17 14h3a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 19h16l3-8H6z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M2 10v4m4-8v12m4-16v20m4-14v8m4-11v14m4-9v4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></symbol>
   </defs>
 </svg>
 
@@ -56,66 +60,54 @@
     <button class="btn primary" id="btnReanalyze" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Analyse new files</button>
   </div>
 
-  <nav class="steps" aria-label="Progress">
-    <button class="step" type="button" data-step="load"><span class="step-n">1</span><span class="step-t">Load</span></button>
-    <span class="step-sep" aria-hidden="true"></span>
-    <button class="step" type="button" data-step="fix"><span class="step-n">2</span><span class="step-t">Review &amp; fix</span></button>
-    <span class="step-sep" aria-hidden="true"></span>
-    <button class="step" type="button" data-step="export"><span class="step-n">3</span><span class="step-t">Export</span></button>
-  </nav>
-
-  <button class="btn ghost shortcut-button" type="button" id="btnShortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)">
-    <svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span class="hide-sm">Shortcuts</span><kbd>?</kbd>
-  </button>
+  <div class="header-actions">
+    <button class="btn ghost" id="newSession" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> New session</button>
+    <button class="btn ghost" id="backEditor" hidden>Back to editor <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    <button class="btn ghost" id="helpButton" aria-label="How it works" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>How it works</span></button>
+    <button class="btn shortcut-button" id="btnShortcuts" aria-label="Keyboard shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span>Shortcuts</span></button>
+  </div>
 </header>
 
 <!-- ============================================================ welcome -->
 <section id="welcome" aria-labelledby="welcomeTitle">
+  <div class="studio-art" aria-hidden="true"></div>
   <div class="welcome-card">
-    <span class="empty-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-    <h2 id="welcomeTitle">Fix the pitch of a vocal take</h2>
-    <p class="lede">VocalFix listens to an isolated vocal, points out notes worth checking, and lets you preview each fix before exporting a WAV for your DAW. Everything runs on this computer.</p>
-
+    <h2 id="welcomeTitle">New session<span>.</span></h2>
+    <p class="lede">Start with an isolated vocal. Fine-tune the pitch, compare changes by ear, then export your mix-ready WAV.</p>
+    <div class="take-wrap">
+      <button class="drop" type="button" id="dropTake" data-pick="take">
+        <span class="signal" aria-hidden="true"><span><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg></span></span>
+        <strong id="dropTakeName">Drop your vocal here</strong>
+        <span class="drop-hint">WAV, MP3, FLAC, AIFF or M4A</span>
+        <span class="btn primary browse"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> Browse files</span>
+      </button>
+      <button class="icon-btn" id="clearTake" aria-label="Remove take" title="Remove take" hidden><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="reference-wrap">
+      <button class="drop" type="button" id="dropOrig" data-pick="orig">
+        <span class="ref-icon"><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg></span>
+        <span class="ref-copy"><strong id="dropOrigName">Add reference vocal</strong><small>Match the pitch of another recording</small></span>
+        <span class="optional">Optional</span><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>
+      </button>
+      <button class="icon-btn clear-orig" type="button" aria-label="Remove reference vocal" title="Remove reference vocal" hidden><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <button class="btn primary lg" type="button" id="btnAnalyze" hidden disabled><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><span class="lbl">Analyse take</span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
     <div class="resume" id="resumeBar" hidden>
-      <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>
-      <span>Continue where you left off: <strong id="resumeTake"></strong></span>
-      <button class="btn" type="button" id="resumeSession">Reopen last session</button>
+      <button type="button" id="resumeSession"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg> Reopen last session <strong id="resumeTake"></strong></button>
     </div>
-
-    <div class="drops">
-      <div class="drop-wrap">
-        <button class="drop" type="button" id="dropTake" data-pick="take">
-          <span class="drop-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
-          <span class="drop-title">Your take <span class="req">Required</span></span>
-          <span class="drop-name" id="dropTakeName">Drop an isolated vocal here, or click to browse</span>
-          <span class="drop-hint">WAV, AIFF, FLAC, MP3 or M4A</span>
-        </button>
-      </div>
-      <div class="drop-wrap">
-        <button class="drop" type="button" id="dropOrig" data-pick="orig">
-          <span class="drop-icon"><svg aria-hidden="true"><use href="#i-ref"/></svg></span>
-          <span class="drop-title">Reference vocal <span class="opt">Optional</span></span>
-          <span class="drop-name" id="dropOrigName">For covers: the original singer's isolated vocal</span>
-          <span class="drop-hint">Lets you match its pitch and hear it lined up with yours</span>
-        </button>
-        <button class="icon-btn clear-orig" type="button" aria-label="Remove reference vocal" title="Remove reference vocal" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-      </div>
-    </div>
-
-    <button class="btn primary lg" type="button" id="btnAnalyze" disabled><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><span class="lbl">Analyse take</span><kbd>A</kbd></button>
-
-    <ol class="how" aria-label="How it works">
-      <li><span class="how-n">1</span><div><b>Analyse</b><span>Pitch, notes, key and likely problems are detected.</span></div></li>
-      <li><span class="how-n">2</span><div><b>Review &amp; fix</b><span>Pick an issue, preview the fix and compare before and after.</span></div></li>
-      <li><span class="how-n">3</span><div><b>Export</b><span>Save a full-length WAV that lines up with your original take.</span></div></li>
-    </ol>
+    <div class="private"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Your audio stays on this device</div>
   </div>
 </section>
 
 <!-- ============================================================ workspace -->
 <main id="workspace" hidden>
+  <div class="desk">
   <section id="editor" aria-label="Pitch editor">
-    <div class="session-meta" id="info" aria-live="polite"></div>
+    <div class="track-head">
+      <h2><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> Pitch editor</h2>
+      <div class="session-meta" id="info" aria-live="polite"></div>
+      <button id="motion" type="button" title="Toggle playback animations" aria-pressed="true" aria-label="Playback animations"><canvas width="228" height="56" id="spectrum" aria-hidden="true"></canvas></button>
+    </div>
 
     <div class="toolbar" aria-label="Editor controls">
       <div class="transport" role="group" aria-label="Playback">
@@ -127,7 +119,7 @@
           <button class="seg-btn" type="button" id="playOrig" title="Listen to the reference, lined up with your take (2)" disabled hidden><i class="dot reference"></i>Reference<kbd>2</kbd></button>
           <button class="seg-btn" type="button" id="playFixed" title="Listen to the fixed take (3)" disabled><i class="dot fixed"></i><span id="fixedLabel">Fixed</span><kbd>3</kbd></button>
         </div>
-        <label class="toggle" title="Loop the selection (L)"><input class="sr-only" type="checkbox" id="loop" disabled><svg class="ico" aria-hidden="true"><use href="#i-loop"/></svg><span class="hide-md">Loop</span></label>
+        <label class="toggle" title="Loop the selection (L)"><input class="sr-only" type="checkbox" id="loop" aria-label="Loop playback" disabled><svg class="ico" aria-hidden="true"><use href="#i-loop"/></svg><span class="hide-md">Loop</span><span id="loopCount" hidden></span></label>
         <div class="clock" aria-label="Playhead position"><span id="clockNow">0:00.00</span><span class="clock-dur" id="clockDur">/ 0:00.00</span></div>
       </div>
 
@@ -144,7 +136,6 @@
       </div>
     </div>
 
-    <div class="guide" id="guide" aria-live="polite"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span id="guideText"></span></div>
 
     <div id="canvasWrap">
       <canvas id="cv" tabindex="0" role="img" aria-label="Vocal waveform and piano roll"></canvas>
@@ -162,17 +153,22 @@
         <span class="legend-tip hide-md">Scroll to pan · ⌘/Ctrl + scroll to zoom</span>
       </div>
     </div>
+    <div class="guide" id="guide"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span id="guideText"></span></div>
     <div id="hover" aria-hidden="true"></div>
   </section>
 
-  <aside id="inspector" aria-label="Fixes and export">
+
     <!-- ---------------------------------------------------- fix selection -->
     <section class="panel" id="pSel" aria-labelledby="selTitle">
-      <div class="panel-heading"><h2 id="selTitle">Fix selection</h2><span id="selRange" class="sel-chip">No selection</span></div>
-      <p id="selectionHint" class="hint"></p>
+      <div class="panel-heading">
+        <h2 id="selTitle">Choose a phrase</h2>
+        <div id="selectionHint" class="hint"></div>
+        <span id="selRange" class="sel-chip"></span>
+        <button type="button" class="btn sm" id="zoomPhrase" title="Zoom to selection (Z). Press F to fit the whole take." hidden><svg class="ico" aria-hidden="true"><use href="#i-fit"/></svg>Zoom to phrase</button>
+      </div>
 
       <fieldset id="repairControls" disabled>
-        <legend class="field-label">Target pitch</legend>
+        <div class="target-group"><div class="field-label">Target pitch</div>
         <div class="methods">
           <label title="Pull each note to the nearest note of the song's key"><input type="radio" name="method" value="auto" checked><span><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg>Song key</span></label>
           <label id="mOrigLabel" title="Match the reference vocal's pitch"><input type="radio" name="method" value="original" id="mOrig" disabled><span><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg>Reference</span></label>
@@ -182,9 +178,8 @@
         <div class="field-row" id="coverModeWrap" hidden><label for="kCoverMode">Match</label>
           <select id="kCoverMode"><option value="notes">Reference notes</option><option value="curve">Full pitch curve</option></select>
         </div>
-        <label class="knob" for="kStrength"><span>Strength</span><input type="range" id="kStrength" min="0" max="1" step="0.05" value="1"><output for="kStrength">100%</output></label>
-        <details class="subpanel" id="pitchOptions">
-          <summary>More options</summary>
+        </div>
+        <div class="sound-group">
           <div class="field-row" id="rendererWrap" hidden><label for="kRenderer" title="The engine that re-sings the corrected pitch">Renderer</label>
             <select id="kRenderer">
               <option value="hifigan">HiFiGAN (recommended)</option>
@@ -192,23 +187,27 @@
               <option value="soulx" hidden>SoulX-Singer (experimental)</option>
             </select>
           </div>
+        <label class="knob" for="kStrength"><span>Strength</span><input type="range" id="kStrength" min="0" max="1" step="0.05" value="1"><output for="kStrength">100%</output></label>
+        <details class="subpanel" id="pitchOptions">
+          <summary>Expression &amp; glide</summary>
           <label class="knob" for="kHumanize" title="How much of your natural pitch movement (vibrato, wobble) to keep"><span>Humanize</span><input type="range" id="kHumanize" min="0" max="1.5" step="0.05" value="1"><output for="kHumanize">100%</output></label>
           <label class="knob" for="kTransition" title="How quickly the pitch glides between notes"><span>Glide</span><input type="range" id="kTransition" min="10" max="250" step="5" value="60"><output for="kTransition">60 ms</output></label>
           <label class="chk"><input type="checkbox" id="kLanding" checked> Shorten slow scoops into notes</label>
         </details>
+        </div>
         <button class="btn primary full" type="button" id="btnPreview" disabled><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><span class="lbl">Preview fix</span><kbd>P</kbd></button>
       </fieldset>
 
       <div class="review" id="review" role="region" aria-labelledby="reviewTitle" hidden>
-        <div class="review-head"><span class="pulse" aria-hidden="true"></span><strong id="reviewTitle" aria-live="polite"></strong></div>
-        <div id="reviewDetail" class="hint"></div>
+        <div class="review-copy"><div class="review-head"><span class="pulse" aria-hidden="true"></span><strong id="reviewTitle" aria-live="polite"></strong></div>
+        <div id="reviewDetail" class="hint"></div></div>
         <div class="ab" role="group" aria-label="Compare before and after">
           <button class="ab-btn" type="button" id="abBefore" title="Play your original singing for this range"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Before</button>
           <button class="ab-btn" type="button" id="abAfter" title="Play the fixed version for this range"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>After</button>
-          <span class="ab-hint">Press <kbd>C</kbd> to switch</span>
+
         </div>
         <div class="renderer-chips" id="reviewRenderers" role="group" aria-label="Try another renderer" hidden>
-          <span class="chips-label">Try</span>
+          <span class="chips-label">Renderer</span>
           <button class="chip" type="button" data-preview-renderer="hifigan" aria-pressed="false">HiFiGAN</button>
           <button class="chip" type="button" data-preview-renderer="td-psola" aria-pressed="false">TD-PSOLA</button>
           <button class="chip" type="button" data-preview-renderer="soulx" aria-pressed="false" hidden>SoulX</button>
@@ -217,10 +216,10 @@
           <button class="btn" type="button" id="btnDiscard" disabled>Discard<kbd>D</kbd></button>
           <button class="btn success" type="button" id="btnAccept" disabled><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="lbl">Accept</span><kbd>↵</kbd></button>
         </div>
-        <div class="review-foot"><button class="inline-link" type="button" id="btnAdjust" aria-expanded="false">Adjust settings and preview again</button></div>
+        <div class="review-foot"><button class="inline-link" type="button" id="btnAdjust" aria-expanded="false">Adjust settings</button></div>
       </div>
 
-      <div class="rate" id="rateBox" hidden>
+      <details id="rateBox" class="subpanel" hidden><summary>Rate this fix</summary><div class="rate">
         <div class="rate-row">
           <span>How does this fix sound?</span>
           <button class="icon-btn" type="button" data-rate="1" aria-label="Sounds good" title="Sounds good" aria-pressed="false"><svg aria-hidden="true"><use href="#i-thumbup"/></svg></button>
@@ -228,12 +227,13 @@
         </div>
         <div class="rate-row">
           <input id="rateComment" aria-label="Fix feedback" placeholder="What could be better? (optional)">
-          <button class="btn sm" type="button" id="rateSend">Send</button>
+          <button class="btn sm" type="button" id="rateSend">Save</button>
         </div>
       </div>
 
+      </details>
       <details class="subpanel mark-panel" id="markOptions">
-        <summary>Report a problem in this region</summary>
+        <summary>Mark a problem in this selection</summary>
         <div class="mark-row">
           <select id="markTag" aria-label="Problem type">
             <option value="off_pitch">Off pitch</option><option value="shaky">Shaky</option><option value="robotic">Sounds robotic</option><option value="timing">Timing</option><option value="missing">Something missing</option><option value="other">Other</option>
@@ -244,8 +244,10 @@
       </details>
     </section>
 
-    <!-- ---------------------------------------------------- lists -->
+  </div>
+  <aside id="inspector" aria-label="Review and export">
     <section class="panel grow" id="pList" aria-label="Issues, marks and fixes">
+      <div class="queue-head"><h2>Review</h2><button class="icon-btn" id="prevIssue" title="Previous issue ([)" aria-label="Previous issue"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button><button class="icon-btn" id="nextIssue" title="Next issue (])" aria-label="Next issue"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
       <div class="tabs" role="tablist" aria-label="Lists">
         <button class="tab active" type="button" role="tab" id="tabFlags" data-tab="flags" aria-selected="true" aria-controls="listFlags">Issues <b id="nFlags">0</b></button>
         <button class="tab" type="button" role="tab" id="tabMarks" data-tab="marks" aria-selected="false" aria-controls="listMarks">My marks <b id="nMarks">0</b></button>
@@ -264,8 +266,9 @@
         <div class="export-text"><h2 id="exportTitle">Export</h2><span class="hint" id="exportStatus">Accept a fix to export.</span></div>
         <button class="btn primary" type="button" id="btnExport" disabled><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Export WAV<kbd>E</kbd></button>
       </div>
+      <div class="format">Full take · WAV · 44.1 kHz · 24-bit</div>
       <details class="subpanel" id="exportOptions">
-        <summary>File name and folder <span class="muted">· WAV, 44.1 kHz, 24-bit, full length</span></summary>
+        <summary>File name and folder</summary>
         <label>File name<input id="expName" placeholder="Uses the take name"></label>
         <label>Also save a copy to this folder<input id="expFolder" placeholder="e.g. ~/Music/My Project/Audio"></label>
       </details>
@@ -276,6 +279,16 @@
 
 <div id="dropOverlay" hidden><div class="drop-overlay-card"><svg aria-hidden="true"><use href="#i-upload"/></svg><strong id="dropOverlayText">Drop to open as your take</strong><span class="muted">Drop two files to add a reference too</span></div></div>
 
+<dialog id="helpDialog" aria-labelledby="helpTitle">
+  <div class="shortcut-heading"><h2 id="helpTitle">How VocalFix works</h2>
+    <form method="dialog"><button class="icon-btn" aria-label="Close" autofocus><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></form>
+  </div>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><div><h3>Start with an isolated vocal</h3><p>Choose a solo recording without backing music. For a cover, add the original vocal as a reference and VocalFix will line it up with your take.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-select"/></svg><div><h3>Listen to a phrase</h3><p>Choose an issue or drag across the timeline. Press Space to play, L to loop and Z to zoom in. The spectrum follows the sound. Click it to reduce motion.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><div><h3>Shape the pitch</h3><p>Follow the song key, match the reference, or drag notes yourself. Strength sets how far notes move. Humanize keeps more of your natural vibrato.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><div><h3>Compare the sound</h3><p>Preview a fix and press C to compare before and after. HiFiGAN rebuilds the sound, TD-PSOLA shifts your recording directly, and optional SoulX re-sings the phrase using your voice.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><div><h3>Export your take</h3><p>Accept the fixes you like. Export saves the complete take as a 24-bit WAV, ready to line up with your project.</p></div></section>
+</dialog>
 <dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
   <div class="shortcut-heading">
     <h2 id="shortcutTitle">Keyboard shortcuts</h2>
@@ -286,6 +299,6 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>
