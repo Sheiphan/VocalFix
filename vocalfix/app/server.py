@@ -7,6 +7,7 @@ never changed. An edit list (regions + how to fix each) is rendered on request; 
 """
 import io
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -50,6 +51,7 @@ NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 RENDERERS = {"hifigan": hifigan_engine.render_window, "td-psola": td_psola.render_window}
 RENDER_LOCK = threading.Lock()              # one render at a time: the models are shared and not thread-safe
 RENDER_NAME = re.compile(r"render-[0-9a-f]{8}\.wav")
+BACKING_NAME = re.compile(r"backing\.(wav|mp3|flac|aiff?|m4a|ogg|aac)")
 KEEP_RENDERS = 4                            # recent preview files kept so a slow client can still fetch them
 
 def _warm_up():
@@ -215,15 +217,45 @@ async def new_session(take: UploadFile = File(...), original: UploadFile | None 
 @app.get("/api/session/{sid}/audio/{name}")
 def audio(sid: str, name: str):
     s = SESSIONS.get(sid)
-    if not s or not (name in ("take.wav", "original.wav", "render.wav") or RENDER_NAME.fullmatch(name)):
+    if not s or not (name in ("take.wav", "original.wav", "render.wav") or RENDER_NAME.fullmatch(name)
+                     or BACKING_NAME.fullmatch(name)):
         raise HTTPException(404)
     f = s.dir / name
     if not f.exists():
         raise HTTPException(404)
-    return FileResponse(f, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+    media = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    return FileResponse(f, media_type=media, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/session/{sid}/backing")
+async def set_backing(sid: str, backing: UploadFile | None = File(None)):
+    """Keep a copy of the backing track with the session so Reopen last session can restore it.
+    Without a file, forget it. The backing is only ever played, never analysed or exported."""
+    s = SESSIONS.get(sid) or _404()
+    for old in s.dir.glob("backing.*"):
+        old.unlink(missing_ok=True)
+    name = path = None
+    if backing is not None and backing.filename:
+        path = "backing" + Path(backing.filename).suffix.lower()
+        if not BACKING_NAME.fullmatch(path):
+            raise HTTPException(400, "Use a WAV, MP3, FLAC, AIFF, M4A, OGG or AAC backing track.")
+        (s.dir / path).write_bytes(await backing.read())
+        name = backing.filename
+    info_path = s.dir / "session.json"
+    if info_path.exists():
+        info = json.loads(info_path.read_text())
+        info.update(backing_name=name, backing_path=path)
+        _save_json(info_path, info)
+    return {"saved": name is not None}
 
 
 # ---------------------------------------------------------------- rendering
+class Spot(BaseModel):
+    start: float
+    end: float
+    strength: float                 # this stretch of the fix uses its own strength (eased in and out)
+
+
 class Edit(BaseModel):
     id: str
     start: float
@@ -242,6 +274,7 @@ class Edit(BaseModel):
     curves: list[list[tuple[float, float]]] = []   # curve: drawn lines, each a list of (seconds, cents) points
     engine: Literal["hifigan", "td-psola", "soulx"] = "hifigan"
     covers: list[str] = []          # other issue ids this fix also handles (a batch merges overlapping issues)
+    spots: list[Spot] = []          # short stretches with their own strength ("Lower strength here")
 
 
 class RenderReq(BaseModel):
@@ -283,7 +316,11 @@ def resume_desktop_session():
     edits = json.loads(edits_path.read_text()) if edits_path.exists() else []
     protected_path = folder / "protected.json"
     protected = json.loads(protected_path.read_text()) if protected_path.exists() else []
-    return {**_session_json(s), "edits": edits, "protected": protected}
+    info = json.loads((folder / "session.json").read_text())
+    backing = None
+    if info.get("backing_path") and (folder / info["backing_path"]).exists():
+        backing = {"name": info["backing_name"], "url": f"/api/session/{sid}/audio/{info['backing_path']}"}
+    return {**_session_json(s), "edits": edits, "protected": protected, "backing": backing}
 
 
 @app.post("/api/desktop/session/{sid}/save")
@@ -296,7 +333,29 @@ def save_desktop_session(sid: str, req: SaveReq):
     return {"saved": True}
 
 
-def _edit_f0(s, e):
+def _edit_f0(s, e, ramp_frames=5):
+    """Target pitch for one edit, with any eased spots blended in at their own strength."""
+    f0 = _edit_f0_at(s, e)
+    if not e.spots:
+        return f0
+    cents = core.hz_to_cents(f0)
+    n = len(cents)
+    for spot in e.spots:
+        i0, i1 = max(0, int(spot.start * 100)), min(n, int(np.ceil(spot.end * 100)))
+        if i1 - i0 < 2:
+            continue
+        alt = core.hz_to_cents(_edit_f0_at(s, e.model_copy(update={"strength": spot.strength, "spots": []})))
+        w = np.ones(i1 - i0)
+        r = min(ramp_frames, (i1 - i0) // 2)
+        if r > 0:
+            edge = 0.5 - 0.5 * np.cos(np.pi * np.arange(1, r + 1) / (r + 1))
+            w[:r], w[-r:] = edge, edge[::-1]
+        seg, other = cents[i0:i1], alt[i0:i1]
+        cents[i0:i1] = np.where(np.isfinite(seg) & np.isfinite(other), seg + w * (other - seg), seg)
+    return core.cents_to_hz(cents)
+
+
+def _edit_f0_at(s, e):
     cfg = core.load_config()
     cfg["repair"].update(strength=e.strength, humanize=e.humanize, transition_ms=e.transition_ms, vibrato=e.vibrato)
     if e.method == "original":
@@ -558,7 +617,7 @@ def download(sid: str, name: str):
 
 # ---------------------------------------------------------------- feedback
 class Feedback(BaseModel):
-    kind: str                     # fix_rating | flag_wrong | problem_mark | general
+    kind: str                     # fix_rating | flag_wrong | problem_mark | check_dismissed | general
     rating: int | None = None     # +1 / -1
     comment: str = ""
     start: float | None = None
@@ -566,6 +625,7 @@ class Feedback(BaseModel):
     tag: str | None = None        # off_pitch | shaky | robotic | timing | missing | other
     edit: dict | None = None
     flag: dict | None = None
+    check: dict | None = None       # check_dismissed: the review check the singer said sounds right
 
 
 @app.post("/api/session/{sid}/feedback")

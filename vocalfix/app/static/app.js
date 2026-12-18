@@ -155,9 +155,10 @@ async function setBacking(file) {
   } catch (error) {
     return toast('Could not read that backing track. ' + error.message, 6000);
   }
-  Object.assign(S.backing, { name: file.name, on: true });
+  Object.assign(S.backing, { name: file.name, on: true, file });
   updateBacking();
   restartPlayback();
+  keepBacking();
   toast('Backing track added. Press B to hear the vocal with or without it.', 3600, 'success');
 }
 function updateBacking() {
@@ -171,10 +172,18 @@ function updateBacking() {
 }
 $('#clearBacking').onclick = event => {
   event.stopPropagation();
-  Object.assign(S.backing, { buf: null, name: null, on: false });
+  Object.assign(S.backing, { buf: null, name: null, on: false, file: null });
   updateBacking();
   restartPlayback();
+  keepBacking();
 };
+// In the Mac app the backing is saved with the session so Reopen last session brings it back.
+function keepBacking() {
+  if (!desktop || !S.sess) return;
+  const form = new FormData();
+  if (S.backing.file) form.append('backing', S.backing.file);
+  api(`/api/session/${S.sess.sid}/backing`, form, true).catch(error => toast('Could not save the backing track with this session. ' + error.message, 6000));
+}
 $('#mix').onchange = () => { S.backing.on = $('#mix').checked; restartPlayback(); };
 $('#mixGain').oninput = () => {
   S.backing.gain = +$('#mixGain').value;
@@ -269,6 +278,16 @@ async function loadSession(d, files = { take: null, orig: null }) {
   const bufs = { take: await loadBuf(root + '/audio/take.wav') };
   if (d.cover) bufs.orig = await loadBuf(root + '/audio/original.wav');
   const edits = d.edits || [];
+  if (d.backing) {
+    try {
+      const response = await fetch(d.backing.url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(response.statusText);
+      const file = new File([await response.blob()], d.backing.name);
+      Object.assign(S.backing, { buf: await S.ac.decodeAudioData(await file.arrayBuffer()), name: d.backing.name, on: true, file });
+    } catch (error) {
+      toast('Could not reopen the backing track. Add it again from Backing.', 6000);
+    }
+  }
   const rendered = edits.length ? await api(root + '/render', { edits }) : null;
   if (rendered) bufs.render = await loadBuf(rendered.url);
   Object.assign(S, {
@@ -302,6 +321,7 @@ async function loadSession(d, files = { take: null, orig: null }) {
   $('#pitchOptions').open = $('#markOptions').open = false;
   $('#clockDur').textContent = '/ ' + fmtClock(d.duration);
   updateBacking();
+  if (!d.backing && S.backing.file) keepBacking();         // a backing added earlier follows you into the new session
   renderMeta(d);
   updateFiles();
   refreshAll();
@@ -1566,8 +1586,8 @@ function renderBatch() {
     main.onclick = () => { if (!S.play) $('#loop').checked = true; focusBatch(edit.id, { listen: !S.play }); };
     main.append(el('i', 'sev ' + (flags.get(edit.id)?.severity || 'check')), el('span', 'batch-name', edit.label || methodLabel[edit.method]), el('span', 't', fmt(edit.start)));
     if (counts[edit.id]) main.append(el('span', 'badge check', plural(counts[edit.id], 'check')));
-    const strength = el('span', 'batch-strength', pct(edit.strength));
-    strength.title = 'Strength for this phrase';
+    const strength = el('span', 'batch-strength', pct(edit.strength) + (edit.spots?.length ? '*' : ''));
+    strength.title = 'Strength for this phrase' + (edit.spots?.length ? ` (${plural(edit.spots.length, 'spot')} eased separately)` : '');
     const keepSkip = el('div', 'seg keep-skip');
     keepSkip.setAttribute('role', 'group');
     keepSkip.setAttribute('aria-label', 'Keep or skip this fix');
@@ -1647,12 +1667,17 @@ function renderChecks() {
     };
     const edit = S.preview.find(e => e.id === c.edit_id);
     if (edit && c.kind === 'abrupt') action('Smooth this join', 'Glide more slowly between notes and keep your own scoop into the note', () => smoothJoin(c, edit));
-    if (edit && edit.strength > 0.2) action('Lower strength here', `Ease this phrase from ${pct(edit.strength)} to ${pct(Math.max(0.2, edit.strength - 0.2))}`, () => lowerHere(c, edit));
+    const here = edit && spotStrength(edit, c);
+    if (edit && here > 0) action('Lower strength here', `Ease just this spot from ${pct(here)} to ${pct(Math.max(0, here - 0.2))}; the rest of the phrase stays at ${pct(edit.strength)}`, () => lowerHere(c, edit));
     if (edit && batch) action('Keep original here', 'Skip the fix for this phrase so it plays as you sang it', () => { loopSpot(c); setSkip(edit.id, true); });
     const dismiss = el('button', 'icon-btn');
     dismiss.type = 'button'; dismiss.title = dismiss.ariaLabel = 'It sounds right: hide this';
     dismiss.append(icon('x', ''));
-    dismiss.onclick = () => { S.dismissedChecks.add(checkKey(c)); refreshAll(); };
+    dismiss.onclick = () => {
+      S.dismissedChecks.add(checkKey(c));
+      refreshAll();
+      saveFeedback({ kind: 'check_dismissed', start: c.start, end: c.end, check: c, edit: edit ? wire(edit) : null });   // tunes the thresholds
+    };
     acts.append(dismiss);
     row.append(main, acts);
     return row;
@@ -1673,11 +1698,20 @@ function smoothJoin(c, edit) {
   updateEdit(edit.id, { transition_ms: glide, fix_landing: false });
   toast(`Smoothing the join: ${glide} ms glide, natural scoop kept.`, 2600);
 }
+// A spot keeps its own strength inside the fix (the server eases it in and out), so easing one sharp join
+// leaves the rest of the phrase as it was.
+const spotRange = (edit, c) => [Math.max(edit.start, c.start - 0.08), Math.min(edit.end, c.end + 0.08)];
+function spotStrength(edit, c) {
+  const [a, b] = spotRange(edit, c);
+  return (edit.spots || []).find(s => s.start < b && s.end > a)?.strength ?? edit.strength;
+}
 function lowerHere(c, edit) {
-  const strength = Math.max(0.2, Math.round((edit.strength - 0.2) * 20) / 20);
+  const [a, b] = spotRange(edit, c);
+  const strength = Math.max(0, Math.round((spotStrength(edit, c) - 0.2) * 20) / 20);
+  const others = (edit.spots || []).filter(s => s.end <= a || s.start >= b);
   if (!S.spot) loopSpot(c);
-  updateEdit(edit.id, { strength });
-  toast(`Strength ${pct(strength)} for this phrase.`, 2000);
+  updateEdit(edit.id, { spots: [...others, { start: +a.toFixed(3), end: +b.toFixed(3), strength }].sort((x, y) => x.start - y.start) });
+  toast(`Strength ${pct(strength)} at this spot only.`, 2000);
 }
 
 function clearManualTargets(removed) {
@@ -2019,7 +2053,8 @@ function refreshLists() {
     badges: edit.rating ? [[edit.rating > 0 ? 'fixed' : 'likely', edit.rating > 0 ? 'Good' : 'Needs work']] : [],
     detail: `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength` +
       (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · notes' : ' · full curve') : '') +
-      EXPRESSION.filter(key => (edit[key] ?? 1) !== 1).map(key => ` · ${key} ${pct(edit[key])}`).join(''),
+      EXPRESSION.filter(key => (edit[key] ?? 1) !== 1).map(key => ` · ${key} ${pct(edit[key])}`).join('') +
+      (edit.spots?.length ? ` · ${plural(edit.spots.length, 'eased spot')}` : ''),
     select: () => editSelect(edit),
     actions: [
       ['Play this fix', 'i:play', () => play('render', edit.start, edit.end)],
