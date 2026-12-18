@@ -1,0 +1,53 @@
+# All thresholds and knob defaults in one place. Units: cents (c), seconds (s), milliseconds (ms).
+# Flag thresholds are starting points from the research notes; calibrate them by ear on your own takes.
+
+pitch:
+  rmvpe_threshold: 0.6          # voicing threshold for analysis (RVC's 0.03 is too low)
+  swift_confidence: 0.5
+  disagree_cents: 50            # trackers further apart than this -> "uncertain pitch"
+
+notes:
+  min_note_s: 0.08
+  trim_start_s: 0.10            # treated as the transition into the note
+  trim_end_s: 0.05
+
+decompose:
+  drift_window_s: 0.30          # moving average for slow drift
+  stability_window_s: 0.25      # moving average that removes vibrato for the stability metric
+  vibrato_min_hz: 3.0
+  vibrato_max_hz: 9.0
+  vibrato_min_periodicity: 0.5
+  vibrato_min_extent_c: 15      # half peak-to-peak
+  jitter_window_s: 0.05
+
+key:
+  mode: auto                    # auto | chromatic | e.g. "A minor"
+  respect_tuning_offset: true   # judge notes against the take's own tuning (false = strict A440)
+
+flags:
+  off_pitch_check_c: 25
+  off_pitch_likely_c: 40
+  shaky_sd_c: 18                # stability SD after vibrato and straight glides are removed
+  wobble_extent_c: 30           # irregular (non-vibrato) wobble wider than this
+  wobble_min_note_s: 0.40
+  drift_c: 25
+  drift_min_note_s: 0.40
+  late_landing_s: 0.18
+  landing_tolerance_c: 25
+  late_landing_min_note_s: 0.35
+  uncertain_fraction: 0.2
+  region_pad_s: 0.05
+  # tuned-pair (original vs Auto-Tune/Melodyne output)
+  large_correction_c: 50
+  step_jump_min_c: 100
+  step_max_ms: 25
+  flattened_tuned_extent_c: 5
+
+repair:
+  strength: 1.0                 # 0..1 how far to the target note
+  humanize: 1.0                 # 0..1 how much of my own movement (drift, vibrato, scoops) to keep
+  transition_ms: 60             # how fast the correction fades in/out at note changes (retune speed)
+  vibrato: 1.0                  # scale my vibrato (0 removes, 1 keeps)
+  context_s: 0.30               # rendered around the region, then discarded
+  crossfade_ms: 30
+  keep_unvoiced: true           # consonants and breaths always stay original

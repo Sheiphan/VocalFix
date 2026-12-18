@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0e121b">
+  <title>VocalFix</title>
+  <link rel="stylesheet" href="app.css?v=7">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>VocalFix</h1></div>
+  <div class="sources">
+    <label class="source">
+      <input class="sr-only" type="file" id="fileTake" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open my take">
+      <span class="source-label">My take</span><strong id="nameTake">Choose audio file</strong>
+    </label>
+    <div class="source-wrap">
+      <label class="source">
+        <input class="sr-only" type="file" id="fileOrig" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open reference vocal">
+        <span class="source-label">Reference vocal</span><strong id="nameOrig">Add reference</strong>
+      </label>
+      <button class="btn ghost icon" type="button" id="clearOrig" aria-label="Remove reference vocal" title="Remove reference vocal" hidden>×</button>
+    </div>
+    <button class="btn primary" id="btnAnalyze" disabled>Analyse</button>
+  </div>
+  <button class="btn shortcut-button" id="btnShortcuts" aria-haspopup="dialog">Shortcuts <kbd>?</kbd></button>
+</header>
+
+<div class="resume-bar" id="resumeBar" hidden>
+  <span id="resumeTake"></span>
+  <button class="btn" id="resumeSession">Reopen last session</button>
+</div>
+
+<main>
+  <section id="editor" aria-labelledby="editorTitle">
+    <div class="editor-heading">
+      <div class="heading-text"><h2 id="editorTitle">Pitch editor</h2><span class="muted" id="activeTake"></span></div>
+      <div class="info" id="info" aria-live="polite"></div>
+    </div>
+    <div class="toolbar" aria-label="Editor controls">
+      <div class="group" role="group" aria-label="Playback">
+        <button class="btn" id="playMine" title="Play my take (1)" disabled><span aria-hidden="true">▶</span> Mine <kbd>1</kbd></button>
+        <button class="btn" id="playOrig" title="Play the aligned reference (2)" disabled><span aria-hidden="true">▶</span> Reference <kbd>2</kbd></button>
+        <button class="btn" id="playFixed" title="Play the rendered take (3)" disabled><span aria-hidden="true">▶</span> <span id="fixedLabel">Fixed</span> <kbd>3</kbd></button>
+        <button class="btn icon" id="stop" title="Stop playback" aria-label="Stop playback" disabled>■</button>
+        <label class="chk"><input type="checkbox" id="loop" disabled> Loop</label>
+      </div>
+      <div class="group" role="group" aria-label="Editing tool">
+        <button class="btn tool active" data-tool="select" title="Drag to select a region (S)" aria-pressed="true" disabled>Select <kbd>S</kbd></button>
+        <button class="btn tool" data-tool="notes" title="Drag a note. Hold Shift for fine adjustment. Double-click to reset. (N)" aria-pressed="false" disabled>Move notes <kbd>N</kbd></button>
+      </div>
+      <div class="group zoom" role="group" aria-label="Timeline zoom">
+        <button class="btn icon" id="zoomOut" aria-label="Zoom out" disabled>−</button>
+        <button class="btn" id="zoomFit" title="Fit full take" disabled>Fit</button>
+        <button class="btn icon" id="zoomIn" aria-label="Zoom in" disabled>+</button>
+      </div>
+    </div>
+
+    <div id="canvasWrap">
+      <canvas id="cv" tabindex="0" role="img" aria-label="Vocal waveform and piano roll"></canvas>
+      <div id="empty">
+        <span class="empty-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <h3>Open a vocal take</h3>
+        <p>Choose an isolated vocal and press <b>Analyse</b>. Add a reference vocal to match its pitch and hear the aligned recording.</p>
+      </div>
+    </div>
+    <div class="editor-footer">
+      <input type="range" id="scroll" min="0" max="1000" value="0" aria-label="Scroll timeline" disabled>
+      <div class="legend" aria-label="Pitch editor legend">
+        <span><i class="swatch mine"></i> Your pitch</span>
+        <span><i class="swatch notes"></i> Notes</span>
+        <span id="legendReference" hidden><i class="swatch reference"></i> Reference</span>
+        <span><i class="swatch fixed"></i> Repair pitch</span>
+        <span><i class="swatch flag"></i> Flag</span>
+        <span><i class="swatch mark"></i> Your mark</span>
+        <span><i class="swatch accepted"></i> Accepted region</span>
+      </div>
+    </div>
+    <div id="hover" aria-hidden="true"></div>
+  </section>
+
+  <aside aria-label="Repairs and export">
+    <section class="panel" id="pSel">
+      <div class="panel-heading"><h2>Repair</h2><span id="selRange" class="selection">No selection</span></div>
+      <p id="selectionHint" class="hint">Select a range in the editor or choose a flag.</p>
+      <fieldset id="repairControls" disabled>
+        <legend class="sr-only">Pitch target</legend>
+        <div class="methods">
+          <label><input type="radio" name="method" value="auto" checked><span>Song key</span></label>
+          <label><input type="radio" name="method" value="original" id="mOrig" disabled><span>Reference</span></label>
+          <label><input type="radio" name="method" value="manual"><span>Moved notes</span></label>
+        </div>
+        <label class="select-row" id="coverModeWrap" hidden><span>Match</span>
+          <select id="kCoverMode"><option value="notes">Reference notes</option><option value="curve">Full pitch curve</option></select>
+        </label>
+        <label class="select-row" id="rendererWrap" hidden><span>Renderer</span>
+          <select id="kRenderer">
+            <option value="hifigan">PC-NSF-HiFiGAN</option>
+            <option value="td-psola">TD-PSOLA</option>
+            <option value="soulx" hidden>SoulX-Singer (experimental)</option>
+          </select>
+        </label>
+        <label class="knob" for="kStrength"><span>Strength</span><input type="range" id="kStrength" min="0" max="1" step="0.05" value="1"><output for="kStrength">100%</output></label>
+        <details class="subpanel" id="pitchOptions">
+          <summary>Pitch settings</summary>
+          <label class="knob" for="kHumanize"><span>Humanize</span><input type="range" id="kHumanize" min="0" max="1.5" step="0.05" value="1"><output for="kHumanize">100%</output></label>
+          <label class="knob" for="kTransition"><span>Transition</span><input type="range" id="kTransition" min="10" max="250" step="5" value="60"><output for="kTransition">60 ms</output></label>
+          <label class="chk"><input type="checkbox" id="kLanding" checked> Shorten slow scoops</label>
+        </details>
+        <button class="btn primary full" id="btnPreview" disabled>Preview repair</button>
+      </fieldset>
+
+      <div class="review" id="review" role="region" aria-labelledby="reviewTitle" hidden>
+        <div><strong id="reviewTitle" aria-live="polite"></strong><div id="reviewDetail" class="hint"></div></div>
+        <div class="row2" id="reviewRenderers" role="group" aria-label="Compare renderers" hidden>
+          <button class="btn" data-preview-renderer="hifigan" aria-pressed="false">HiFiGAN</button>
+          <button class="btn" data-preview-renderer="td-psola" aria-pressed="false">TD-PSOLA</button>
+          <button class="btn" data-preview-renderer="soulx" aria-pressed="false" hidden>SoulX-Singer</button>
+        </div>
+        <div class="row2">
+          <button class="btn" id="btnCompare">Compare with Mine</button>
+          <button class="btn primary" id="btnAccept" disabled>Accept</button>
+          <button class="btn ghost" id="btnDiscard" disabled>Discard</button>
+        </div>
+      </div>
+      <div class="rate" id="rateBox" hidden>
+        <span>How does this repair sound?</span>
+        <div class="row2">
+          <button class="btn" data-rate="1" aria-label="Repair sounds good" aria-pressed="false">👍</button>
+          <button class="btn" data-rate="-1" aria-label="Repair needs work" aria-pressed="false">👎</button>
+          <input id="rateComment" aria-label="Repair feedback" placeholder="Comment (optional)">
+          <button class="btn" id="rateSend">Send</button>
+        </div>
+      </div>
+      <details class="subpanel" id="markOptions">
+        <summary>Mark a problem</summary>
+        <div class="row2">
+          <select id="markTag" aria-label="Problem type">
+            <option value="off_pitch">Off pitch</option><option value="shaky">Shaky</option><option value="robotic">Sounds robotic</option><option value="timing">Timing</option><option value="missing">Something missing</option><option value="other">Other</option>
+          </select>
+          <input id="markComment" aria-label="Problem note" placeholder="Note (optional)">
+          <button class="btn" id="btnMark" disabled>Mark</button>
+        </div>
+      </details>
+    </section>
+
+    <section class="panel grow" aria-label="Regions and edits">
+      <div class="tabs" aria-label="Lists">
+        <button class="tab active" data-tab="flags" aria-pressed="true">Flags <b id="nFlags">0</b></button>
+        <button class="tab" data-tab="marks" aria-pressed="false">My marks <b id="nMarks">0</b></button>
+        <button class="tab" data-tab="edits" aria-pressed="false">Fixes <b id="nEdits">0</b></button>
+      </div>
+      <div class="list" id="listFlags"><p class="hint">Flags will appear after analysis.</p></div>
+      <div class="list" id="listMarks" hidden><p class="hint">Your problem marks will appear here.</p></div>
+      <div class="list" id="listEdits" hidden><p class="hint">Accepted repairs will appear here.</p></div>
+      <div class="list-actions" id="flagActions"><button class="btn full" id="btnFixAll" disabled>Preview eligible flags</button></div>
+    </section>
+
+    <section class="panel" id="pExport">
+      <div class="panel-heading"><h2>Export</h2><span class="muted">WAV · 44.1 kHz · 24-bit</span></div>
+      <div class="export-row"><span class="hint" id="exportStatus">Accept a repair to export.</span><button class="btn primary" id="btnExport" disabled>Export WAV</button></div>
+      <details class="subpanel" id="exportOptions">
+        <summary>File and save location</summary>
+        <label>File name<input id="expName" placeholder="Use the take name"></label>
+        <label>Save a copy to folder<input id="expFolder" placeholder="Optional folder path"></label>
+      </details>
+      <div id="expResult" class="hint" aria-live="polite"></div>
+    </section>
+  </aside>
+</main>
+
+<dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
+  <div class="shortcut-heading">
+    <h2 id="shortcutTitle">Keyboard shortcuts</h2>
+    <form method="dialog"><button class="btn" autofocus>Close</button></form>
+  </div>
+  <p class="hint">Space plays the selected range using the last audio source you chose.</p>
+  <div id="shortcutList"></div>
+</dialog>
+<div id="busy" role="status" hidden><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div></div>
+<div id="toast" role="status"></div>
+<script src="app.js?v=9"></script>
+</body>
+</html>

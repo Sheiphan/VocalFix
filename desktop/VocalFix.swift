@@ -1,0 +1,272 @@
+import AppKit
+import UniformTypeIdentifiers
+import WebKit
+
+@MainActor
+final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate,
+    WKNavigationDelegate, WKDownloadDelegate {
+    private let files = FileManager.default
+    private let engine = Process()
+    private let lifetime = Pipe()
+    private var urlFile: URL?
+    private var engineURL: URL?
+    private var logURL: URL?
+    private var webView: WKWebView?
+    private var window: NSWindow?
+    private var quitting = false
+    private var destinations: [ObjectIdentifier: URL] = [:]
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        setupMenu()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered, defer: false
+        )
+        window.title = "VocalFix"
+        window.center()
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        let label = NSTextField(labelWithString: "Starting the VocalFix audio engine…")
+        label.alignment = .center
+        window.contentView = label
+        self.window = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+
+        do {
+            try launchEngine()
+            Task { await openWhenReady() }
+        } catch {
+            showFailure("Could not start VocalFix.", error.localizedDescription)
+        }
+    }
+
+    private func setupMenu() {
+        let menu = NSMenu()
+        let application = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit VocalFix", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(application)
+        application.submenu = appMenu
+
+        let edit = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        for (title, action, key) in [
+            ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"),
+            ("Select All", "selectAll:", "a")
+        ] {
+            editMenu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
+        }
+        menu.addItem(edit)
+        edit.submenu = editMenu
+        NSApp.mainMenu = menu
+    }
+
+    private func launchEngine() throws {
+        guard let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
+        var env = ProcessInfo.processInfo.environment
+        let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let caches = files.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let data = env["VOCALFIX_DATA_DIR"].map { URL(fileURLWithPath: $0) } ?? support.appendingPathComponent("VocalFix")
+        let cache = env["VOCALFIX_CACHE_DIR"].map { URL(fileURLWithPath: $0) } ?? caches.appendingPathComponent("VocalFix")
+        try files.createDirectory(at: data, withIntermediateDirectories: true)
+        try files.createDirectory(at: cache, withIntermediateDirectories: true)
+        let log = data.appendingPathComponent("engine.log")
+        files.createFile(atPath: log.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: log)
+        logURL = log
+        let portFile = files.temporaryDirectory.appendingPathComponent("vocalfix-\(UUID().uuidString).url")
+        urlFile = portFile
+
+        env["VOCALFIX_DATA_DIR"] = data.path
+        env["VOCALFIX_CACHE_DIR"] = cache.path
+        env["VOCALFIX_DESKTOP"] = "1"
+        env["NUMBA_CACHE_DIR"] = cache.appendingPathComponent("numba").path
+        engine.executableURL = resources.appendingPathComponent("Python/bin/python3.11")
+        engine.arguments = ["-I", resources.appendingPathComponent("engine.py").path, portFile.path]
+        engine.currentDirectoryURL = data
+        engine.environment = env
+        engine.standardInput = lifetime
+        engine.standardOutput = handle
+        engine.standardError = handle
+        try engine.run()
+        try? handle.close()
+    }
+
+    private func openWhenReady() async {
+        guard let portFile = urlFile else { return }
+        for _ in 0..<120 where engine.isRunning {
+            if quitting { return }
+            if let raw = try? String(contentsOf: portFile, encoding: .utf8),
+               let url = URL(string: raw), url.host == "127.0.0.1", url.port != nil,
+               let (_, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 0.6)),
+               (response as? HTTPURLResponse)?.statusCode == 200 {
+                engineURL = url
+                let config = WKWebViewConfiguration()
+                let script = WKUserScript(
+                    source: "window.vocalfixDesktop = true;",
+                    injectionTime: .atDocumentStart, forMainFrameOnly: true
+                )
+                config.userContentController.addUserScript(script)
+                let web = WKWebView(frame: .zero, configuration: config)
+                web.uiDelegate = self
+                web.navigationDelegate = self
+                web.load(URLRequest(url: url))
+                webView = web
+                window?.contentView = web
+                window?.makeFirstResponder(web)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        if !quitting {
+            showFailure("The audio engine did not start.", logURL?.path ?? "The engine log is unavailable.")
+        }
+    }
+
+    private func showFailure(_ message: String, _ details: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = message
+        alert.informativeText = details
+        alert.addButton(withTitle: "OK")
+        if let window { alert.beginSheetModal(for: window) } else { alert.runModal() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(sender)
+        return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let webView, let window else { return .terminateNow }
+        quitting = true
+        webView.evaluateJavaScript("window.vocalfixCloseState?.()") { [weak self] result, _ in
+            guard let self else { return }
+            let state = result as? [String: Bool] ?? [:]
+            if state["busy"] == true {
+                self.quitting = false
+                sender.reply(toApplicationShouldTerminate: false)
+                self.showFailure("VocalFix is still working.", "Wait for the current operation before quitting.")
+            } else if state["pending"] == true {
+                let alert = NSAlert()
+                alert.messageText = "Discard the preview and quit?"
+                alert.informativeText = "Accepted repairs are saved in the session."
+                alert.addButton(withTitle: "Keep editing")
+                alert.addButton(withTitle: "Discard and quit")
+                alert.beginSheetModal(for: window) { choice in
+                    let close = choice == .alertSecondButtonReturn
+                    self.quitting = close
+                    sender.reply(toApplicationShouldTerminate: close)
+                }
+            } else {
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        quitting = true
+        try? lifetime.fileHandleForWriting.close()
+        if let urlFile { try? files.removeItem(at: urlFile) }
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        guard let window else { completionHandler(nil); return }
+        panel.beginSheetModal(for: window) { response in
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "Continue")
+        alert.addButton(withTitle: "Cancel")
+        guard let window else { completionHandler(false); return }
+        alert.beginSheetModal(for: window) { completionHandler($0 == .alertFirstButtonReturn) }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let url = action.request.url
+        let local = url?.scheme == "http" && url?.host == engineURL?.host && url?.port == engineURL?.port
+        decisionHandler(local ? (action.shouldPerformDownload ? .download : .allow) : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        decisionHandler(response.response.url?.path.contains("/download/") == true ? .download : .allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = suggestedFilename
+        panel.allowedContentTypes = [UTType(filenameExtension: "wav") ?? .audio]
+        guard let window else { completionHandler(nil); return }
+        panel.beginSheetModal(for: window) { choice in
+            guard choice == .OK, let destination = panel.url else { completionHandler(nil); return }
+            // WebKit requires a new file. Save under a temporary name until the download finishes.
+            let temporary = destination.deletingLastPathComponent().appendingPathComponent(".vocalfix-\(UUID().uuidString).wav")
+            self.destinations[ObjectIdentifier(download)] = destination
+            self.temporaryWAVs[ObjectIdentifier(download)] = temporary
+            completionHandler(temporary)
+        }
+    }
+
+    private var temporaryWAVs: [ObjectIdentifier: URL] = [:]
+
+    func downloadDidFinish(_ download: WKDownload) {
+        let key = ObjectIdentifier(download)
+        guard let temp = temporaryWAVs.removeValue(forKey: key),
+              let destination = destinations.removeValue(forKey: key) else { return }
+        do {
+            if files.fileExists(atPath: destination.path) {
+                _ = try files.replaceItemAt(destination, withItemAt: temp)
+            } else {
+                try files.moveItem(at: temp, to: destination)
+            }
+        } catch {
+            try? files.removeItem(at: temp)
+            showFailure("Could not save the downloaded WAV.", error.localizedDescription)
+        }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        let key = ObjectIdentifier(download)
+        destinations.removeValue(forKey: key)
+        if let temporary = temporaryWAVs.removeValue(forKey: key) { try? files.removeItem(at: temporary) }
+        if (error as NSError).code != NSURLErrorCancelled {
+            showFailure("Could not download the WAV.", error.localizedDescription)
+        }
+    }
+}
+
+@main
+struct Launch {
+    @MainActor
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = VocalFix()
+        application.delegate = delegate
+        application.setActivationPolicy(.regular)
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}
