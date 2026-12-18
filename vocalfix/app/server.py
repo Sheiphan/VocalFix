@@ -228,13 +228,14 @@ class Edit(BaseModel):
     id: str
     start: float
     end: float
-    method: str = "auto"            # auto (to the key) | original (cover) | manual (note targets)
+    method: str = "auto"            # auto (to the key) | original (cover) | manual (note targets) | curve (drawn)
     strength: float = 0.8
     humanize: float = 1.0
     transition_ms: float = 60
     fix_landing: bool = True
     cover_mode: str = "notes"       # notes | curve (method=original)
     targets: dict[str, float] = {}  # manual: note index -> target cents
+    curves: list[list[tuple[float, float]]] = []   # curve: drawn lines, each a list of (seconds, cents) points
     engine: Literal["hifigan", "td-psola", "soulx"] = "hifigan"
     covers: list[str] = []          # other issue ids this fix also handles (a batch merges overlapping issues)
 
@@ -299,6 +300,10 @@ def _edit_f0(s, e):
             raise HTTPException(400, "Open the original vocal to match it.")
         f0, _, _ = transfer.build(s.an.track, s.tr_or, s.orig_notes, s.mapping, cfg, mode=e.cover_mode)
         return f0
+    if e.method == "curve":
+        if not any(len(c) >= 2 for c in e.curves):
+            raise HTTPException(400, "Draw a pitch line in this range first.")
+        return targetmod.from_curves(s.an.track, e.curves, cfg, notes=s.an.notes)
     targets = {int(k): float(v) for k, v in e.targets.items()} if e.method == "manual" else None
     return targetmod.build(s.an.track, s.an.notes, [(e.start, e.end)], cfg, targets=targets,
                            fix_landing=e.fix_landing)

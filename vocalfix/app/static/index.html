@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=13">
+  <link rel="stylesheet" href="app.css?v=14">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -15,6 +15,8 @@
     <symbol id="i-loop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
     <symbol id="i-select" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3"/><path d="M9 12h6"/></symbol>
     <symbol id="i-notes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="9" width="14" height="6" rx="2"/><path d="M12 2v4M9.5 4 12 1.5 14.5 4M12 22v-4M9.5 20l2.5 2.5 2.5-2.5"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/><path d="M14 20h6"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4M10 3v8a2 2 0 0 0 4 0V3"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
@@ -139,7 +141,9 @@
         <div class="seg" role="group" aria-label="Editing tool">
           <button class="seg-btn tool active" type="button" data-tool="select" title="Select: drag across the editor to choose a region (S)" aria-pressed="true" disabled><svg class="ico" aria-hidden="true"><use href="#i-select"/></svg>Select<kbd>S</kbd></button>
           <button class="seg-btn tool" type="button" data-tool="notes" title="Move notes: drag a note up or down. Shift for fine steps, double-click to reset (N)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>Move notes<kbd>N</kbd></button>
+          <button class="seg-btn tool" type="button" data-tool="draw" title="Draw pitch: drag across the roll to sketch the pitch you want, then drag its points to refine it (G)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>Draw<kbd>G</kbd></button>
         </div>
+        <label class="toggle" id="snapWrap" title="Pull drawn points to semitones in your take's tuning. Hold Shift to place a point freely." hidden><input class="sr-only" type="checkbox" id="snap" aria-label="Snap drawn points to notes"><svg class="ico" aria-hidden="true"><use href="#i-magnet"/></svg><span class="hide-md">Snap</span></label>
         <div class="seg zoom" role="group" aria-label="Timeline zoom">
           <button class="seg-btn icon" type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out (−)" disabled><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
           <button class="seg-btn icon" type="button" id="zoomFit" aria-label="Fit full take" title="Fit full take (F)" disabled><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
@@ -161,6 +165,7 @@
         <button class="layer" type="button" data-layer="reference" aria-pressed="true" id="legendReference" hidden><i class="swatch reference"></i>Reference</button>
         <button class="layer" type="button" data-layer="flags" aria-pressed="true"><i class="swatch flag"></i>Issues</button>
         <button class="layer" type="button" data-layer="marks" aria-pressed="true"><i class="swatch mark"></i>My marks</button>
+        <span class="layer static" title="Lines you drew with the Draw tool"><i class="swatch drawn"></i>Drawn</span>
         <span class="layer static" title="The pitch the fix aims for"><i class="swatch fixed"></i>Target pitch</span>
         <button class="layer" type="button" data-layer="measured" aria-pressed="false" title="Pitch tracked from the rendered preview, for checking what the renderer actually produced"><i class="swatch measured"></i>Rendered pitch</button>
         <span class="legend-tip hide-md">Scroll to pan · ⌘/Ctrl + scroll to zoom</span>
@@ -186,6 +191,7 @@
           <label title="Pull each note to the nearest note of the song's key"><input type="radio" name="method" value="auto" checked><span><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg>Song key</span></label>
           <label id="mOrigLabel" title="Match the reference vocal's pitch"><input type="radio" name="method" value="original" id="mOrig" disabled><span><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg>Reference</span></label>
           <label title="Use the notes you moved with the Move notes tool"><input type="radio" name="method" value="manual"><span><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>My notes</span></label>
+          <label title="Follow the pitch line you drew with the Draw tool"><input type="radio" name="method" value="curve"><span><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>Drawn line</span></label>
         </div>
         <p class="method-help" id="methodHelp"></p>
         <div class="field-row" id="coverModeWrap" hidden><label for="kCoverMode">Match</label>
@@ -322,7 +328,7 @@
   </div>
   <section><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><div><h3>Start with an isolated vocal</h3><p>Choose a solo recording without backing music. For a cover, add the original vocal as a reference and VocalFix will line it up with your take.</p></div></section>
   <section><svg class="ico" aria-hidden="true"><use href="#i-select"/></svg><div><h3>Listen to a phrase</h3><p>Choose an issue or drag across the timeline. Press Space to play, L to loop and Z to zoom in. The spectrum follows the sound. Click it to reduce motion.</p></div></section>
-  <section><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><div><h3>Shape the pitch</h3><p>Follow the song key, match the reference, or drag notes yourself. Strength sets how far notes move. Humanize keeps more of your natural vibrato.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><div><h3>Shape the pitch</h3><p>Follow the song key, match the reference, drag notes yourself, or draw the pitch line you want with Draw (G) and refine its points. Strength sets how far notes move. Humanize keeps more of your natural vibrato.</p></div></section>
   <section><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><div><h3>Compare the sound</h3><p>Preview a fix and press C to compare before and after. Ease Strength down until your own slides come back: the audio updates without losing your place. Add a backing track to judge a phrase in the mix. After each preview, VocalFix points out sharp joins, renderer slips and clipping worth a listen.</p></div></section>
   <section><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><div><h3>Export your take</h3><p>Accept the fixes you like. In a batch, keep most fixes and skip or adjust the exceptions. Protect a slide or ad-lib you love so batch passes leave it alone. Export saves the complete take as a 24-bit WAV, ready to line up with your project.</p></div></section>
 </dialog>
@@ -336,6 +342,6 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

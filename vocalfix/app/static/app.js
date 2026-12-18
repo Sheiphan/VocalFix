@@ -32,6 +32,7 @@ const S = {
   // live review: what the current render was made from, advisory checks, the focused batch phrase and looped spot
   cache: new Map(), heard: [], heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
   batchFocus: null, spot: null, protected: [],
+  curves: [], curveFocus: null, snap: localStorage.getItem('vf_snap') === '1',     // drawn pitch lines
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
   layers: { notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
@@ -273,7 +274,7 @@ async function loadSession(d, files = { take: null, orig: null }) {
   Object.assign(S, {
     sess: d, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
     cache: new Map(), heard: edits, heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
-    batchFocus: null, spot: null, protected: d.protected || [],
+    batchFocus: null, spot: null, protected: d.protected || [], curves: [], curveFocus: null,
     planRegions: rendered?.regions ?? [], manual: {}, marks: [], hiddenFlags: new Set(),
     sel: null, selItem: null, selectionAnchor: null, noteFocus: null, playhead: 0, lastSource: 'take', bufs,
     files: { ...files }, loaded: { ...files }, exported: false, adjusting: false,
@@ -504,6 +505,7 @@ function draw() {
   if (S.layers.measured && S.measured) { g.setLineDash([2, 3]); line(S.measured, '#f4fff9', 1.4, 0.85); g.setLineDash([]); }
   if (S.plan) line(S.plan, '#55f3bc', 2, S.pending ? 0.35 : 0.95, S.planRegions);
   drawDraft();
+  drawCurves();
   // selection edges + length label
   if (S.sel) {
     vline(S.sel.a, '#bb92ff', 0, bot); vline(S.sel.b, '#bb92ff', 0, bot);
@@ -552,6 +554,177 @@ function drawDraft() {
     g.stroke();
   }
   g.restore();
+}
+// ------------------------------------------------------------------ drawn pitch lines
+const DRAWN = '#ff9f43';
+// Monotone cubic through the points (Fritsch–Carlson, the same as scipy's PchipInterpolator on the server),
+// so the line on screen is the line the fix follows and it never overshoots a point.
+function pchip(points, ts) {
+  const n = points.length, x = points.map(p => p[0]), y = points.map(p => p[1]);
+  if (n < 2) return ts.map(() => y[0]);
+  const h = [], d = [], m = new Array(n).fill(0);
+  for (let i = 0; i < n - 1; i++) { h[i] = x[i + 1] - x[i]; d[i] = (y[i + 1] - y[i]) / h[i]; }
+  if (n === 2) m[0] = m[1] = d[0];
+  else {
+    for (let i = 1; i < n - 1; i++) {
+      if (d[i - 1] * d[i] > 0) {
+        const w1 = 2 * h[i] + h[i - 1], w2 = h[i] + 2 * h[i - 1];
+        m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+      }
+    }
+    const edge = (h0, h1, d0, d1) => {
+      const s = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+      if (Math.sign(s) !== Math.sign(d0)) return 0;
+      return Math.sign(d0) !== Math.sign(d1) && Math.abs(s) > Math.abs(3 * d0) ? 3 * d0 : s;
+    };
+    m[0] = edge(h[0], h[1], d[0], d[1]);
+    m[n - 1] = edge(h[n - 2], h[n - 3], d[n - 2], d[n - 3]);
+  }
+  let k = 0;
+  return ts.map(t => {
+    while (k < n - 2 && t > x[k + 1]) k++;
+    const hk = h[k], s = clamp((t - x[k]) / hk, 0, 1), s2 = s * s, s3 = s2 * s;
+    return (2 * s3 - 3 * s2 + 1) * y[k] + (s3 - 2 * s2 + s) * hk * m[k] + (3 * s2 - 2 * s3) * y[k + 1] + (s3 - s2) * hk * m[k + 1];
+  });
+}
+const curveStart = curve => curve.points[0][0], curveEnd = curve => curve.points.at(-1)[0];
+const curvesIn = (a, b) => S.curves.filter(c => curveStart(c) < b && curveEnd(c) > a);
+const wireCurves = curves => curves.map(c => c.points.map(([t, v]) => [+t.toFixed(3), +v.toFixed(1)]));
+function curveValues(curve) {
+  const ts = [];
+  for (let i = Math.ceil(curveStart(curve) * 100); i <= Math.floor(curveEnd(curve) * 100); i++) ts.push(i / 100);
+  return [ts, pchip(curve.points, ts)];
+}
+function drawCurves() {
+  g.save();
+  for (const curve of S.curves) {
+    if (tx(curveEnd(curve)) < GUT || tx(curveStart(curve)) > W) continue;
+    const focus = curve.id === S.curveFocus, [ts, vs] = curveValues(curve);
+    g.strokeStyle = DRAWN; g.lineWidth = focus ? 2.6 : 2; g.lineJoin = g.lineCap = 'round';
+    g.beginPath();
+    ts.forEach((t, i) => i ? g.lineTo(tx(t), cy(vs[i])) : g.moveTo(tx(t), cy(vs[i])));
+    g.stroke();
+    if (S.tool !== 'draw' && !focus) continue;
+    for (const [t, c] of curve.points) {
+      const x = tx(t), y = cy(c);
+      g.fillStyle = focus ? '#fff4e6' : DRAWN; g.strokeStyle = '#1a1206'; g.lineWidth = 1.5;
+      g.fillRect(x - 3.5, y - 3.5, 7, 7); g.strokeRect(x - 3.5, y - 3.5, 7, 7);
+    }
+  }
+  if (drag?.kind === 'stroke' && drag.samples.length > 1) {
+    g.strokeStyle = DRAWN; g.globalAlpha = .8; g.lineWidth = 2; g.setLineDash([4, 3]);
+    g.beginPath();
+    drag.samples.forEach(([t, c], i) => i ? g.lineTo(tx(t), cy(c)) : g.moveTo(tx(t), cy(c)));
+    g.stroke();
+  }
+  g.restore();
+}
+function snapCents(c, free) {
+  if (!S.snap || free) return Math.round(c);
+  const off = S.sess.key.offset || 0;
+  return Math.round((c - off) / 100) * 100 + off;
+}
+// Fewest points that stay within a few pixels of the stroke (Ramer–Douglas–Peucker, in screen space).
+function simplify(points, tolerance = 3) {
+  const px = points.map(([t, c]) => [tx(t), cy(c)]), keep = new Uint8Array(points.length);
+  keep[0] = keep[points.length - 1] = 1;
+  const stack = [[0, points.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop(), [x1, y1] = px[a], [x2, y2] = px[b], len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    let far = -1, best = tolerance;
+    for (let i = a + 1; i < b; i++) {
+      const dist = Math.abs((y2 - y1) * px[i][0] - (x2 - x1) * px[i][1] + x2 * y1 - y2 * x1) / len;
+      if (dist > best) { best = dist; far = i; }
+    }
+    if (far > 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+function pointAt(x, y) {
+  const order = [...S.curves].sort((a, b) => (b.id === S.curveFocus) - (a.id === S.curveFocus));
+  for (const curve of order) {
+    const index = curve.points.findIndex(([t, c]) => Math.abs(tx(t) - x) <= 7 && Math.abs(cy(c) - y) <= 7);
+    if (index >= 0) return { curve, index };
+  }
+  return null;
+}
+function lineAt(x, y) {
+  const t = xt(x);
+  for (const curve of S.curves) {
+    if (t < curveStart(curve) || t > curveEnd(curve)) continue;
+    const value = pchip(curve.points, [t])[0];
+    if (Math.abs(cy(value) - y) <= 7) return { curve, t, value };
+  }
+  return null;
+}
+function mergeStroke(samples) {
+  // one value per 10 ms (the median of what was drawn there), then the fewest points that keep its shape
+  const bins = new Map();
+  for (const [t, c] of samples) {
+    const k = Math.round(clamp(t, 0, S.sess.duration) * 100);
+    if (!bins.has(k)) bins.set(k, []);
+    bins.get(k).push(c);
+  }
+  const median = list => list.sort((a, b) => a - b)[list.length >> 1];
+  let points = [...bins].sort((a, b) => a[0] - b[0]).map(([k, list]) => [k / 100, median(list)]);
+  if (points.length < 3) return null;
+  points = simplify(points).map(([t, c]) => [t, snapCents(c)]);
+  const t0 = points[0][0], t1 = points.at(-1)[0];
+  // a stroke over an existing line redraws that stretch and keeps the rest of it
+  const touching = S.curves.filter(c => curveStart(c) <= t1 + 0.03 && curveEnd(c) >= t0 - 0.03);
+  const kept = touching.flatMap(c => c.points).filter(([t]) => t < t0 - 0.02 || t > t1 + 0.02);
+  const curve = { id: touching[0]?.id || 'c' + crypto.randomUUID().slice(0, 8), points: [...kept, ...points].sort((a, b) => a[0] - b[0]) };
+  S.curves = [...S.curves.filter(c => !touching.includes(c)), curve].sort((a, b) => curveStart(a) - curveStart(b));
+  return curve;
+}
+function smoothAt(x, radius = 40) {
+  let changed = null;
+  for (const curve of S.curves) {
+    const p = curve.points;
+    for (let i = 1; i < p.length - 1; i++) {
+      const dx = Math.abs(tx(p[i][0]) - x);
+      if (dx > radius) continue;
+      const [ta, ca] = p[i - 1], [tb, cb] = p[i + 1];
+      const between = ca + (cb - ca) * (p[i][0] - ta) / (tb - ta);
+      p[i][1] += 0.3 * (1 - dx / radius) * (between - p[i][1]);
+      changed = curve;
+    }
+  }
+  return changed;
+}
+// After any change to a drawn line: select its range for Preview, or, if that line is being previewed, re-render
+// it in place so the loop keeps playing while you shape it.
+function curveChanged(curve) {
+  S.curveFocus = curve?.id ?? null;
+  const live = S.preview.length === 1 && S.preview[0].method === 'curve' ? S.preview[0] : null;
+  const a0 = curve ? curveStart(curve) - 0.03 : null, b0 = curve ? curveEnd(curve) + 0.03 : null;
+  if (live && (!curve || (a0 < live.end && b0 > live.start))) {
+    const a = Math.max(0, Math.min(live.start, a0 ?? live.start)), b = Math.min(S.sess.duration, Math.max(live.end, b0 ?? live.end));
+    const curves = curvesIn(a, b);
+    if (curves.length) {
+      S.preview = [{ ...live, start: +a.toFixed(3), end: +b.toFixed(3), curves: wireCurves(curves) }];
+      if (ratedEdit) ratedEdit = S.preview[0];
+      S.sel = { a, b };
+      scheduleLive(250);
+    } else toast('Nothing is drawn here any more. Draw again, or Discard the preview.', 3600);
+  } else if (curve) {
+    const editing = S.edits.find(e => e.id === S.editingId);
+    if (!editing || !(a0 < editing.end && b0 > editing.start)) S.editingId = null;
+    S.sel = { a: Math.max(0, a0), b: Math.min(S.sess.duration, b0) };
+    S.selItem = S.selectionAnchor = null;
+    // a line you drew is what you asked for: follow it fully unless you ease it down
+    if (getMethod() !== 'curve' && !S.editingId) { $('#kStrength').value = 1; showKnob('#kStrength'); }
+    setMethod('curve');
+  }
+  updateSel();
+  draw();
+}
+function deleteFocusedCurve() {
+  const curve = S.curves.find(c => c.id === S.curveFocus);
+  if (!curve) return toast('Click a drawn line to select it first.');
+  S.curves = S.curves.filter(c => c !== curve);
+  curveChanged(null);
+  toast('Drawn line deleted.');
 }
 let hatchPattern;
 function hatch() {
@@ -641,10 +814,35 @@ cv.addEventListener('pointerdown', e => {
     const n = noteAt(x, y);
     if (n) { S.noteFocus = n.i; drag = { kind: 'note', n, y0: y, c0: S.manual[n.i] ?? n.centre }; draw(); return; }
   }
+  if (S.tool === 'draw' && y > rollTop() && y < rollBot()) {
+    const hit = pointAt(x, y);
+    if (hit && e.altKey) {
+      if (hit.curve.points.length <= 2) S.curves = S.curves.filter(c => c !== hit.curve);
+      else hit.curve.points.splice(hit.index, 1);
+      curveChanged(S.curves.includes(hit.curve) ? hit.curve : null);
+      return;
+    }
+    if (hit) { S.curveFocus = hit.curve.id; drag = { kind: 'point', ...hit }; draw(); return; }
+    if (e.altKey) { drag = { kind: 'smooth' }; drag.curve = smoothAt(x); draw(); return; }
+    drag = { kind: 'stroke', x0: x, line: lineAt(x, y), samples: [[xt(x), yc(y)]] };
+    return;
+  }
   drag = { kind: 'sel', x0: x, t0: xt(x) };
 });
 cv.addEventListener('pointermove', e => {
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (drag?.kind === 'stroke') { drag.samples.push([xt(x), yc(y)]); draw(); return; }
+  if (drag?.kind === 'smooth') { drag.curve = smoothAt(x) || drag.curve; draw(); return; }
+  if (drag?.kind === 'point') {
+    const p = drag.curve.points, i = drag.index;
+    const lo = i > 0 ? p[i - 1][0] + 0.01 : 0, hi = i < p.length - 1 ? p[i + 1][0] - 0.01 : S.sess.duration;
+    const c = snapCents(yc(y), e.shiftKey);
+    p[i] = [clamp(xt(x), lo, hi), c];
+    drag.moved = true;
+    draw();
+    hover(e.clientX, e.clientY, `${noteName(c)}${fmtC(c)} at ${fmt(p[i][0])}`);
+    return;
+  }
   if (drag?.kind === 'sel') { const t = xt(x); if (Math.abs(x - drag.x0) > 3) { S.sel = { a: clamp(Math.min(drag.t0, t), 0, S.sess.duration), b: clamp(Math.max(drag.t0, t), 0, S.sess.duration) }; S.selItem = S.editingId = null; updateSel(); draw(); } }
   else if (drag?.kind === 'note') {
     let c = drag.c0 + (drag.y0 - y) / rowH() * 100;
@@ -661,12 +859,28 @@ cv.addEventListener('pointermove', e => {
     if (S.protected.some(p => t >= p.start && t <= p.end)) lines.push('Protected: batch passes leave this phrase alone');
     const c = visibleChecks().find(c => t >= c.start && t <= c.end); if (c) lines.push(`Worth a listen · ${CHECK_LABEL[c.kind] || c.kind}: ${c.reason}`);
     hover(e.clientX, e.clientY, lines.join('\n'));
-    cv.style.cursor = inLane(y) ? (flagAt(x) ? 'pointer' : 'default') : S.tool === 'notes' && y > rollTop() && noteAt(x, y) ? 'ns-resize' : 'crosshair';
+    const inRoll = y > rollTop() && y < rollBot();
+    cv.style.cursor = inLane(y) ? (flagAt(x) ? 'pointer' : 'default')
+      : S.tool === 'notes' && inRoll && noteAt(x, y) ? 'ns-resize'
+      : S.tool === 'draw' && inRoll ? (pointAt(x, y) ? (e.altKey ? 'not-allowed' : 'grab') : e.altKey ? 'cell' : 'crosshair') : 'crosshair';
   } else if (!drag) $('#hover').style.display = 'none';
 });
 cv.addEventListener('pointerup', e => {
   if (!drag) return;
   const d = drag; drag = null;
+  if (d.kind === 'point') { if (d.moved) curveChanged(d.curve); return; }
+  if (d.kind === 'smooth') { if (d.curve) curveChanged(d.curve); else draw(); return; }
+  if (d.kind === 'stroke') {
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+    const curve = Math.abs(x - d.x0) > 3 ? mergeStroke(d.samples) : null;
+    if (curve) return curveChanged(curve);
+    if (d.line) return curveChanged(d.line.curve);           // a click on a line selects it
+    S.playhead = clamp(xt(x), 0, S.sess.duration);
+    S.curveFocus = null;
+    if (!S.preview.length) S.sel = S.selItem = S.editingId = null;
+    updateSel(); draw();
+    return;
+  }
   if (d.kind === 'sel') {
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
     if (Math.abs(x - d.x0) <= 3) { S.playhead = clamp(xt(x), 0, S.sess.duration); S.sel = S.selItem = S.editingId = null; updateSel(); draw(); }
@@ -676,6 +890,14 @@ cv.addEventListener('pointerup', e => {
 });
 cv.addEventListener('pointercancel', () => { drag = null; });
 cv.addEventListener('dblclick', e => {
+  if (S.tool === 'draw' && S.sess) {
+    const hit = !pointAt(e.offsetX, e.offsetY) && lineAt(e.offsetX, e.offsetY);
+    if (!hit) return;
+    hit.curve.points.push([hit.t, Math.round(hit.value)]);
+    hit.curve.points.sort((a, b) => a[0] - b[0]);
+    curveChanged(hit.curve);
+    return;
+  }
   if (S.tool !== 'notes' || !S.sess) return;
   const n = noteAt(e.offsetX, e.offsetY); if (n && S.manual[n.i] != null) { delete S.manual[n.i]; manualCandidate(); draw(); toast('Note reset to what you sang.'); }
 });
@@ -696,6 +918,8 @@ function manualCandidate(note = null) {
 
 // ------------------------------------------------------------------ tools + keys
 $$('.tool').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$('#snap').checked = S.snap;
+$('#snap').onchange = () => { S.snap = $('#snap').checked; localStorage.setItem('vf_snap', S.snap ? '1' : '0'); };
 function setTool(t) {
   S.tool = t;
   $$('.tool').forEach(b => {
@@ -704,6 +928,7 @@ function setTool(t) {
     b.setAttribute('aria-pressed', active);
   });
   if (t === 'notes') focusNote();
+  $('#snapWrap').hidden = t !== 'draw';
   updateGuide();
   draw();
 }
@@ -916,7 +1141,7 @@ $('#loop').onchange = restartPlayback;
 // ------------------------------------------------------------------ repair controls
 const knobs = { strength: '#kStrength', humanize: '#kHumanize', transition_ms: '#kTransition' };
 const rangeLabel = (a, b) => `${fmt(a)} – ${fmt(b)}`;
-const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes' };
+const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes', curve: 'Drawn line' };
 const rendererLabel = { hifigan: 'HiFiGAN', 'td-psola': 'TD-PSOLA', soulx: 'SoulX-Singer' };
 const sessionRenderers = () => S.sess?.renderers || ['hifigan'];
 const engineOf = edit => edit?.engine || 'hifigan';
@@ -980,6 +1205,13 @@ function methodHelp() {
     help.textContent = $('#kCoverMode').value === 'curve'
       ? "Copies the reference's full pitch curve, including its slides and vibrato."
       : "Moves your notes onto the reference singer's notes, keeping some of your own movement.";
+  } else if (method === 'curve') {
+    const n = S.sel ? curvesIn(S.sel.a, S.sel.b).length : 0;
+    if (n) { help.replaceChildren('Follows the ', el('b', null, plural(n, 'line')), ' you drew. Humanize keeps your own vibrato on top of it; at 0% the fix follows the line exactly.'); return; }
+    help.classList.add('warn');
+    const link = el('button', 'inline-link', 'Draw');
+    link.type = 'button'; link.onclick = () => setTool('draw');
+    help.replaceChildren('Nothing drawn here yet. Switch to ', link, ' (G) and drag across the roll.');
   } else {
     const n = movedInSelection();
     if (n) { help.replaceChildren('Uses the ', el('b', null, plural(n, 'note')), ' you moved in this range.'); return; }
@@ -1090,8 +1322,12 @@ function updateGuide() {
   guide.classList.toggle('is-review', S.preview.length > 0);
   if (S.preview.length > 1) {
     text.replaceChildren('Click a phrase to loop it (', kbd('['), ' ', kbd(']'), '). ', b('Keep'), ', ', b('Skip'), ' (', kbd('X'), ') or ', b('Adjust'), ' the exceptions, then accept the kept fixes.');
+  } else if (S.preview.length && S.tool === 'draw' && S.preview[0].method === 'curve') {
+    text.replaceChildren('Shape the line while it loops: drag a point and the audio follows. Compare with ', kbd('C'), ', then ', b('Accept'), '.');
   } else if (S.preview.length) {
     text.replaceChildren('Compare with ', kbd('C'), '. Ease ', b('Strength'), ' (', kbd(','), ' ', kbd('.'), ') until it sounds like you: the audio updates in place. Then ', b('Accept'), ' or ', b('Discard'), '.');
+  } else if (S.tool === 'draw') {
+    text.replaceChildren('Drag across the roll to draw the pitch you want. Drag a point to refine it, double-click the line to add one, ', kbd('Alt'), '-click a point to delete it, ', kbd('Alt'), '-drag to smooth. Then ', b('Preview fix'), ' ', kbd('P'), '.');
   } else if (S.tool === 'notes') {
     text.replaceChildren('Drag a note up or down (', kbd('Shift'), ' for fine steps). Double-click resets it. Then press ', b('Preview fix'), '.');
   } else if (hasSelection()) {
@@ -1126,6 +1362,16 @@ function buildCandidate() {
       return null;
     }
     for (const n of notes) edit.targets[n.i] = S.manual[n.i] ?? n.centre;
+  }
+  if (method === 'curve') {
+    const curves = curvesIn(edit.start, edit.end);
+    if (!curves.length) {
+      toast('Draw a pitch line in this range first: press G, then drag across the roll.', 4200);
+      return null;
+    }
+    edit.start = +Math.max(0, Math.min(edit.start, curveStart(curves[0]) - 0.03)).toFixed(3);   // cover whole lines
+    edit.end = +Math.min(S.sess.duration, Math.max(edit.end, ...curves.map(c => curveEnd(c) + 0.03))).toFixed(3);
+    edit.curves = wireCurves(curves);
   }
   return edit;
 }
@@ -1489,6 +1735,9 @@ $('#btnAccept').onclick = async () => {
   }
   S.edits = accepted;
   S.preview = [];
+  const drawn = keep.filter(edit => edit.method === 'curve');      // accepted lines live in their fix now
+  S.curves = S.curves.filter(c => !drawn.some(edit => curveStart(c) < edit.end && curveEnd(c) > edit.start));
+  S.curveFocus = null;
   endReview();
   S.exported = false;
   if (S.sel) S.playhead = S.sel.a;              // close the selection so the next issue is one click away
@@ -1504,7 +1753,7 @@ $('#btnDiscard').onclick = async () => {
   clearManualTargets(discarded);
   showRate(null);
   refreshAll();
-  toast('Preview discarded.');
+  toast(discarded.some(edit => edit.method === 'curve') && S.curves.length ? 'Preview discarded. Your drawn line is still there: Backspace deletes it.' : 'Preview discarded.');
 };
 $('#btnFixAll').onclick = async () => {
   const settings = getKnobs();
@@ -1632,6 +1881,10 @@ function revealRange(start, end) {
 }
 function editSelect(edit) {
   setKnobs(edit);
+  if (edit.method === 'curve') {
+    S.curves = [...S.curves.filter(c => !(curveStart(c) < edit.end && curveEnd(c) > edit.start)),
+      ...edit.curves.map((points, k) => ({ id: `${edit.id}-${k}`, points: points.map(p => [...p]) }))].sort((a, b) => curveStart(a) - curveStart(b));
+  }
   if (edit.method === 'manual') {
     for (const [key, value] of Object.entries(edit.targets)) {
       if (value !== S.sess.notes.find(note => note.i === +key)?.centre) S.manual[key] = value;
@@ -1860,6 +2113,7 @@ function focusList(name) {
 function escapeEditor() {
   if (S.play) return stop();
   if (S.spot || S.batchFocus) return unfocusBatch();
+  if (S.curveFocus) { S.curveFocus = null; return draw(); }
   S.sel = S.selectionAnchor = S.selItem = S.editingId = null;
   updateSel();
   draw();
@@ -1880,7 +2134,8 @@ const shortcutGroups = [
     ['e', 'Go to Export WAV', () => { $('#pExport').scrollIntoView({ block: 'nearest' }); $('#btnExport').focus(); }],
   ]],
   ['Timeline and issues', [
-    ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'],
+    ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'],
+    ['Backspace', 'Delete the selected drawn line', deleteFocusedCurve],
     ['ArrowLeft', 'Move cursor or focus previous note', () => moveCursor(-1, false), true],
     ['ArrowRight', 'Move cursor or focus next note', () => moveCursor(1, false), true],
     ['Shift+ArrowLeft', 'Extend selection left', () => moveCursor(-1, true), true],
