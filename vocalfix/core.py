@@ -1,5 +1,6 @@
 """Shared basics: config, audio loading, pitch units, model cache."""
 import os
+from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
@@ -15,8 +16,13 @@ CACHE_DIR = Path(os.environ.get("VOCALFIX_CACHE_DIR", DATA_DIR / "cache")).expan
 FRAME_S = 0.01  # analysis grid: 10 ms (RMVPE hop)
 
 
+@lru_cache(maxsize=1)
+def _default_config():
+    return yaml.safe_load((ROOT / "config/defaults.yaml").read_text())
+
+
 def load_config(path=None):
-    cfg = yaml.safe_load((ROOT / "config/defaults.yaml").read_text())
+    cfg = deepcopy(_default_config())   # callers mutate the result, so each gets its own copy
     if path:
         user = yaml.safe_load(Path(path).read_text()) or {}
         for k, v in user.items():
@@ -50,9 +56,19 @@ def cents_to_hz(c):
 
 
 @lru_cache(maxsize=1)
+def torch_device():
+    """Apple GPU (MPS) when available, else CPU. Override with VOCALFIX_DEVICE=cpu|mps|cuda."""
+    forced = os.environ.get("VOCALFIX_DEVICE")
+    if forced:
+        return forced
+    import torch
+    return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+@lru_cache(maxsize=1)
 def rmvpe():
     from vocalfix.models.rmvpe import RMVPE
-    return RMVPE(MODELS / "rmvpe/rmvpe.pt")
+    return RMVPE(MODELS / "rmvpe/rmvpe.pt", device=torch_device())
 
 
 @lru_cache(maxsize=1)
@@ -70,4 +86,5 @@ def game():
 @lru_cache(maxsize=1)
 def hifigan():
     from vocalfix.models.nsf_hifigan import NsfHifiGAN
-    return NsfHifiGAN(MODELS / "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/model.ckpt")
+    return NsfHifiGAN(MODELS / "pc_nsf_hifigan/pc_nsf_hifigan_44.1k_hop512_128bin_2025.02/model.ckpt",
+                      device=torch_device())

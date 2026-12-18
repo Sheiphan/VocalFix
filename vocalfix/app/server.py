@@ -9,9 +9,11 @@ import io
 import json
 import os
 import shutil
+import threading
 import time
 import uuid
 import warnings
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Literal
@@ -45,7 +47,30 @@ SESSIONS = {}
 NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 RENDERERS = {"hifigan": hifigan_engine.render_window, "td-psola": td_psola.render_window}
 
-app = FastAPI(title="VocalFix")
+def _warm_up():
+    """Load every model and run each once on a second of audio, so the first Analyse and Preview
+    don't pay for model loading or first-call GPU compilation."""
+    try:
+        t0 = time.time()
+        y = (0.1 * np.sin(2 * np.pi * 220 * np.arange(SR) / SR)).astype(np.float32)
+        pitchmod.track(y, SR)
+        game = core.game()
+        game.extract(y[: game.sr], runs=1)     # direct call: the cached path would store a junk entry
+        voc = core.hifigan()
+        mel = voc.mel(y)
+        voc.synth(mel, np.full(mel.shape[0], 220.0))
+        print(f"models warm in {time.time() - t0:.1f}s on {core.torch_device()}", flush=True)
+    except Exception as e:  # noqa: BLE001 - warm-up is best effort; real requests report real errors
+        print(f"model warm-up skipped: {e}", flush=True)
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    threading.Thread(target=_warm_up, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="VocalFix", lifespan=_lifespan)
 
 
 def _clean(x):
