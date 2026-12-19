@@ -33,6 +33,7 @@ const S = {
   cache: new Map(), heard: [], heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
   batchFocus: null, spot: null, protected: [],
   curves: [], curveFocus: null, snap: localStorage.getItem('vf_snap') === '1',     // drawn pitch lines
+  timings: [], timingFocus: null, beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
   layers: { notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
@@ -167,22 +168,51 @@ function updateBacking() {
   $('[data-pick=backing]').classList.toggle('empty', !has);
   $('#clearBacking').hidden = $('#mixWrap').hidden = !has;
   $('#mix').checked = has && S.backing.on;
+  $('#clickWrap').hidden = !S.beats;
+  $('#click').checked = !!S.beats && S.click.on;
   $('#mixGain').value = S.backing.gain;
   setFill($('#mixGain'));
 }
 $('#clearBacking').onclick = event => {
   event.stopPropagation();
   Object.assign(S.backing, { buf: null, name: null, on: false, file: null });
+  S.beats = S.click.buf = null;
+  S.click.on = false;
   updateBacking();
   restartPlayback();
   keepBacking();
+  draw();
 };
-// In the Mac app the backing is saved with the session so Reopen last session brings it back.
+// The server keeps a copy with the session (so the Mac app's Reopen last session brings it back) and finds its
+// beats, which drive the click track and the timing grid.
 function keepBacking() {
-  if (!desktop || !S.sess) return;
-  const form = new FormData();
+  if (!S.sess) return;
+  const form = new FormData(), sid = S.sess.sid;
   if (S.backing.file) form.append('backing', S.backing.file);
-  api(`/api/session/${S.sess.sid}/backing`, form, true).catch(error => toast('Could not save the backing track with this session. ' + error.message, 6000));
+  api(`/api/session/${sid}/backing`, form, true).then(result => {
+    if (S.sess?.sid !== sid) return;
+    S.beats = result.beats?.beats || null;
+    S.click.buf = null;
+    updateBacking();
+    draw();
+  }).catch(error => toast('Could not save the backing track with this session. ' + error.message, 6000));
+}
+// One short tick per beat, as long as the take, played like the backing so it loops and switches with it.
+function clickBuffer() {
+  const rate = S.ac.sampleRate, buf = S.ac.createBuffer(1, Math.ceil((S.sess.duration + 1) * rate), rate), data = buf.getChannelData(0);
+  const len = Math.round(0.03 * rate);
+  for (const beat of S.beats) {
+    const at = Math.round(beat * rate);
+    for (let i = 0; i < len && at + i < data.length; i++) data[at + i] += 0.6 * Math.sin(2 * Math.PI * 1700 * i / rate) * Math.exp(-i / (0.006 * rate));
+  }
+  return buf;
+}
+$('#click').onchange = () => { S.click.on = $('#click').checked; restartPlayback(); draw(); };
+function toggleClick() {
+  if (!S.beats) return toast(S.backing.buf ? 'No steady beat found in the backing track.' : 'Add a backing track first: VocalFix finds its beats for the click.');
+  $('#click').checked = !$('#click').checked;
+  $('#click').onchange();
+  toast(S.click.on ? `Click on · ${Math.round(S.beats.length > 1 ? 60 / ((S.beats.at(-1) - S.beats[0]) / (S.beats.length - 1)) : 0)} BPM` : 'Click off', 1400);
 }
 $('#mix').onchange = () => { S.backing.on = $('#mix').checked; restartPlayback(); };
 $('#mixGain').oninput = () => {
@@ -290,10 +320,12 @@ async function loadSession(d, files = { take: null, orig: null }) {
   }
   const rendered = edits.length ? await api(root + '/render', { edits }) : null;
   if (rendered) bufs.render = await loadBuf(rendered.url);
+  S.click.buf = null;
   Object.assign(S, {
     sess: d, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
     cache: new Map(), heard: edits, heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
     batchFocus: null, spot: null, protected: d.protected || [], curves: [], curveFocus: null,
+    timings: [], timingFocus: null, beats: d.backing?.beats?.beats || null, sung: rendered?.sung ?? null, timed: rendered?.timed ?? [],
     planRegions: rendered?.regions ?? [], manual: {}, marks: [], hiddenFlags: new Set(),
     sel: null, selItem: null, selectionAnchor: null, noteFocus: null, playhead: 0, lastSource: 'take', bufs,
     files: { ...files }, loaded: { ...files }, exported: false, adjusting: false,
@@ -526,6 +558,7 @@ function draw() {
   if (S.plan) line(S.plan, '#55f3bc', 2, S.pending ? 0.35 : 0.95, S.planRegions);
   drawDraft();
   drawCurves();
+  drawTimings();
   // selection edges + length label
   if (S.sel) {
     vline(S.sel.a, '#bb92ff', 0, bot); vline(S.sel.b, '#bb92ff', 0, bot);
@@ -554,7 +587,7 @@ function draw() {
 function drawDraft() {
   if (!S.plan || !S.preview.length) return;
   const heard = new Map(S.heard.map(edit => [edit.id, edit]));
-  const pitch = S.sess.pitch;
+  const pitch = S.sung || S.sess.pitch;          // after a timing edit, the take's pitch where it now lands
   g.save();
   g.strokeStyle = '#55f3bc'; g.lineWidth = 2; g.setLineDash([5, 4]); g.lineJoin = 'round';
   for (const edit of kept(S.preview)) {
@@ -746,6 +779,163 @@ function deleteFocusedCurve() {
   curveChanged(null);
   toast('Drawn line deleted.');
 }
+// ------------------------------------------------------------------ timing pins
+// A timing group is one phrase: its two ends hold still, and every pin inside it is a point you either keep in
+// time (unmoved) or drag to where the syllable should land. The server stretches vowels and pauses between pins.
+const TIMING = '#ffd166';
+const timingsIn = (a, b) => S.timings.filter(g => g.start < b && g.end > a);
+const movedPins = g => g.anchors.filter(p => Math.abs(p.dst - p.src) >= 0.0005).length;
+// The pins of every group in a range, plus each group's ends, so a fix covering two phrases still holds between them.
+const wireAnchors = groups => groups.flatMap(g => [[g.start, g.start], ...g.anchors.map(p => [p.src, p.dst]), [g.end, g.end]])
+  .map(([a, b]) => [+a.toFixed(3), +b.toFixed(3)]);
+const fmtShift = d => `${d >= 0 ? '+' : '−'}${Math.round(Math.abs(d) * 1000)} ms`;
+function snapOnset(t) {
+  let best = t, gap = 0.04;
+  for (const onset of S.sess.onsets || []) if (Math.abs(onset - t) < gap) { gap = Math.abs(onset - t); best = onset; }
+  return best;
+}
+function beatGrid() {
+  if (!S.beats) return [];
+  const grid = [];
+  S.beats.forEach((b, i) => { grid.push(b); if (i + 1 < S.beats.length) grid.push((b + S.beats[i + 1]) / 2); });
+  return grid;
+}
+function snapBeat(t, free) {
+  if (free || !S.snap || !S.beats) return Math.round(t * 1000) / 1000;
+  let best = t, gap = 10 / S.view.pps;                    // within 10 px of a beat or half-beat
+  for (const g of beatGrid()) if (Math.abs(g - t) < gap) { gap = Math.abs(g - t); best = g; }
+  return Math.round(best * 1000) / 1000;
+}
+// Where a new group's ends go: the middle of the pauses (150 ms or more) either side of the pin, or the selection
+// if the pin is inside it. Never across a protected phrase or another group.
+function edgesAround(t) {
+  const pitch = S.sess.pitch, n = pitch.length, need = 15;
+  const scan = step => {
+    let run = 0;
+    for (let k = clamp(Math.round(t * 100), 0, n - 1); k >= 0 && k < n; k += step) {
+      run = pitch[k] == null ? run + 1 : 0;
+      if (run >= need) return (k - step * Math.floor(need / 2)) / 100;
+    }
+    return step < 0 ? 0 : S.sess.duration;
+  };
+  let [a, b] = S.sel && t > S.sel.a && t < S.sel.b ? [S.sel.a, S.sel.b] : [scan(-1), scan(1)];
+  for (const r of [...S.protected, ...S.timings]) {
+    if (r.end <= t) a = Math.max(a, r.end);
+    if (r.start >= t) b = Math.min(b, r.start);
+  }
+  return [a, b];
+}
+function pinAt(t, free) {
+  if (S.protected.some(p => t >= p.start && t <= p.end)) { toast('This phrase is protected, so its timing stays as sung.'); return null; }
+  t = free ? t : snapOnset(t);
+  let group = S.timings.find(g => t > g.start + 0.03 && t < g.end - 0.03);
+  if (!group) {
+    const [a, b] = edgesAround(t);
+    if (b - a < 0.15 || t - a < 0.03 || b - t < 0.03) { toast('Not enough room here for a timing pin.'); return null; }
+    group = { id: 't' + crypto.randomUUID().slice(0, 8), start: a, end: b, anchors: [] };
+    S.timings = [...S.timings, group].sort((x, y) => x.start - y.start);
+  }
+  const near = group.anchors.findIndex(p => Math.abs(p.dst - t) < 0.03);
+  if (near >= 0) return { group, index: near, created: false };
+  group.anchors.push({ src: +t.toFixed(3), dst: +t.toFixed(3) });
+  group.anchors.sort((x, y) => x.src - y.src);
+  return { group, index: group.anchors.findIndex(p => p.src === +t.toFixed(3)), created: true };
+}
+function anchorAt(x) {
+  const order = [...S.timings].sort((a, b) => (b.id === S.timingFocus?.id) - (a.id === S.timingFocus?.id));
+  for (const group of order) {
+    const index = group.anchors.findIndex(p => Math.abs(tx(p.dst) - x) <= 6);
+    if (index >= 0) return { group, index };
+  }
+  return null;
+}
+function dragAnchor(group, index, t, free) {
+  const pins = group.anchors;
+  const lo = (index > 0 ? pins[index - 1].dst : group.start) + 0.03, hi = (index < pins.length - 1 ? pins[index + 1].dst : group.end) - 0.03;
+  pins[index].dst = clamp(snapBeat(t, free), lo, hi);
+}
+function removeAnchor(group, index) {
+  group.anchors.splice(index, 1);
+  if (!group.anchors.length) S.timings = S.timings.filter(g => g !== group);
+  S.timingFocus = null;
+  timingChanged(S.timings.includes(group) ? group : null, group);
+}
+function deleteFocused() {
+  if (S.timingFocus) {
+    const group = S.timings.find(g => g.id === S.timingFocus.id);
+    if (group) { removeAnchor(group, S.timingFocus.index); return toast('Timing pin removed.'); }
+  }
+  if (S.curveFocus) return deleteFocusedCurve();
+  toast(S.tool === 'timing' ? 'Click a timing pin to select it first.' : 'Click a drawn line or a timing pin to select it first.');
+}
+// After any change to the pins: select the phrase for Preview, or re-render the preview in place if it covers it.
+function timingChanged(group, removed = group, fresh = false) {
+  const span = group || removed;
+  const live = S.preview.length === 1 ? S.preview[0] : null;
+  if (live && span && span.start < live.end && span.end > live.start) {
+    const a = Math.min(live.start, group?.start ?? live.start), b = Math.max(live.end, group?.end ?? live.end);
+    const groups = timingsIn(a, b);
+    if (!groups.length && live.method === 'timing') toast('No timing pins left here. Pin again, or Discard the preview.', 3600);
+    else {
+      S.preview = [{ ...live, start: +a.toFixed(3), end: +b.toFixed(3), anchors: wireAnchors(groups), timing: live.timing ?? 1 }];
+      if (ratedEdit) ratedEdit = S.preview[0];
+      S.sel = { a, b };
+      scheduleLive(250);
+    }
+  } else if (group) {
+    const editing = S.edits.find(e => e.id === S.editingId);
+    if (!editing || !(group.start < editing.end && group.end > editing.start)) S.editingId = null;
+    const covered = hasSelection() && S.sel.a <= group.start + 0.001 && S.sel.b >= group.end - 0.001;
+    if (!covered) S.sel = { a: group.start, b: group.end };
+    S.selItem = S.selectionAnchor = null;
+    // a new phrase of pins starts as timing only; once you pick a pitch target as well, later pins keep it
+    if (!S.editingId && (fresh || !covered)) setMethod('timing');
+  }
+  updateSel();
+  draw();
+}
+function drawTimings() {
+  const top = rollTop(), bot = rollBot();
+  if (S.beats && (S.tool === 'timing' || S.click.on || S.timings.length)) {
+    const span = S.beats.length > 1 ? (S.beats.at(-1) - S.beats[0]) / (S.beats.length - 1) : 1, halves = span / 2 * S.view.pps > 18;
+    S.beats.forEach((b, i) => {
+      vline(b, 'rgba(255,209,102,.26)', 0, bot);
+      if (halves && i + 1 < S.beats.length) vline((b + S.beats[i + 1]) / 2, 'rgba(255,209,102,.09)', top, bot);
+    });
+  }
+  const active = S.tool === 'timing';
+  g.save();
+  g.font = '600 10px system-ui, -apple-system, sans-serif';
+  for (const group of S.timings) {
+    if (tx(group.end) < GUT || tx(group.start) > W) continue;
+    span(group.start, group.end, `rgba(255,209,102,${active ? 0.7 : 0.35})`, 0, 2);
+    for (const t of [group.start, group.end]) vline(t, `rgba(255,209,102,${active ? 0.6 : 0.3})`, 0, 9, 2);
+    group.anchors.forEach((pin, index) => {
+      const focus = S.timingFocus?.id === group.id && S.timingFocus.index === index, moved = Math.abs(pin.dst - pin.src) >= 0.0005;
+      if (moved) {
+        const heard = S.preview.find(edit => edit.anchors?.some(([a]) => Math.abs(a - pin.src) < 0.0005));
+        const amount = heard ? heard.timing ?? 1 : 1;
+        g.setLineDash([3, 3]);
+        g.strokeStyle = 'rgba(255,209,102,.45)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(tx(pin.src), 0); g.lineTo(tx(pin.src), bot); g.stroke();
+        g.setLineDash([]);
+        const y = 22, x0 = tx(pin.src), x1 = tx(pin.dst), dir = Math.sign(x1 - x0);
+        g.strokeStyle = TIMING; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.lineTo(x1 - dir * 4, y - 3); g.moveTo(x1, y); g.lineTo(x1 - dir * 4, y + 3); g.stroke();
+        const label = fmtShift(amount * (pin.dst - pin.src)) + (amount < 1 ? ` (${pct(amount)})` : ''), wl = g.measureText(label).width;
+        g.fillStyle = '#0c0c15'; g.fillRect(x1 + (dir > 0 ? 5 : -wl - 9), y - 7, wl + 4, 13);
+        g.fillStyle = TIMING; g.fillText(label, x1 + (dir > 0 ? 7 : -wl - 7), y + 3.5);
+      }
+      if (!active && !moved && !focus) { vline(pin.dst, 'rgba(255,209,102,.35)', 0, WAVE_H); return; }
+      vline(pin.dst, focus ? '#fff2cc' : `rgba(255,209,102,${active ? 0.85 : 0.55})`, 0, bot, focus ? 2 : 1.5);
+      const x = tx(pin.dst);
+      if (x < GUT || x > W) return;
+      g.fillStyle = focus ? '#fff2cc' : TIMING; g.strokeStyle = '#1a1206'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(x, 1); g.lineTo(x + 5, 6); g.lineTo(x, 11); g.lineTo(x - 5, 6); g.closePath(); g.fill(); g.stroke();
+    });
+  }
+  g.restore();
+}
 let hatchPattern;
 function hatch() {
   if (hatchPattern) return hatchPattern;
@@ -834,6 +1024,13 @@ cv.addEventListener('pointerdown', e => {
     const n = noteAt(x, y);
     if (n) { S.noteFocus = n.i; drag = { kind: 'note', n, y0: y, c0: S.manual[n.i] ?? n.centre }; draw(); return; }
   }
+  if (S.tool === 'timing' && y < rollBot()) {
+    const hit = anchorAt(x);
+    if (hit && e.altKey) { removeAnchor(hit.group, hit.index); return; }
+    const pin = hit ? { ...hit, created: false } : pinAt(xt(x), e.shiftKey);
+    if (pin) { S.timingFocus = { id: pin.group.id, index: pin.index }; drag = { kind: 'anchor', ...pin, x0: x }; S.curveFocus = null; draw(); }
+    return;
+  }
   if (S.tool === 'draw' && y > rollTop() && y < rollBot()) {
     const hit = pointAt(x, y);
     if (hit && e.altKey) {
@@ -852,6 +1049,18 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   if (drag?.kind === 'stroke') { drag.samples.push([xt(x), yc(y)]); draw(); return; }
+  if (drag?.kind === 'anchor') {
+    if (!drag.moved && Math.abs(x - drag.x0) <= 3) return;
+    drag.moved = true;
+    const pins = drag.group.anchors;
+    const pin = pins[drag.index];
+    dragAnchor(drag.group, drag.index, xt(x), e.shiftKey);
+    S.timingFocus = { id: drag.group.id, index: pins.indexOf(pin) };
+    draw();
+    const d = pin.dst - pin.src;
+    hover(e.clientX, e.clientY, Math.abs(d) < 0.0005 ? 'In time: this pin holds' : `${fmtShift(d)} · lands ${d > 0 ? 'later' : 'earlier'} (sung at ${fmt(pin.src)})`);
+    return;
+  }
   if (drag?.kind === 'smooth') { drag.curve = smoothAt(x) || drag.curve; draw(); return; }
   if (drag?.kind === 'point') {
     const p = drag.curve.points, i = drag.index;
@@ -878,17 +1087,29 @@ cv.addEventListener('pointermove', e => {
     const m = S.layers.marks && S.marks.find(m => t >= m.start && t <= m.end); if (m) lines.push('Your mark: ' + (MARK_LABEL[m.tag] || m.tag) + (m.comment ? ` (${m.comment})` : ''));
     if (S.protected.some(p => t >= p.start && t <= p.end)) lines.push('Protected: batch passes leave this phrase alone');
     const c = visibleChecks().find(c => t >= c.start && t <= c.end); if (c) lines.push(`Worth a listen · ${CHECK_LABEL[c.kind] || c.kind}: ${c.reason}`);
+    const pin = anchorAt(x);
+    if (pin) {
+      const { src, dst } = pin.group.anchors[pin.index];
+      lines.push(Math.abs(dst - src) < 0.0005 ? 'Timing pin: holds this syllable in time' : `Timing pin: ${fmtShift(dst - src)}, sung at ${fmt(src)}`);
+      if (S.tool === 'timing') lines.push('Drag to move it · Alt-click removes it');
+    }
     hover(e.clientX, e.clientY, lines.join('\n'));
     const inRoll = y > rollTop() && y < rollBot();
     cv.style.cursor = inLane(y) ? (flagAt(x) ? 'pointer' : 'default')
       : S.tool === 'notes' && inRoll && noteAt(x, y) ? 'ns-resize'
-      : S.tool === 'draw' && inRoll ? (pointAt(x, y) ? (e.altKey ? 'not-allowed' : 'grab') : e.altKey ? 'cell' : 'crosshair') : 'crosshair';
+      : S.tool === 'draw' && inRoll ? (pointAt(x, y) ? (e.altKey ? 'not-allowed' : 'grab') : e.altKey ? 'cell' : 'crosshair')
+      : S.tool === 'timing' && y < rollBot() ? (anchorAt(x) ? (e.altKey ? 'not-allowed' : 'ew-resize') : 'cell') : 'crosshair';
   } else if (!drag) $('#hover').style.display = 'none';
 });
 cv.addEventListener('pointerup', e => {
   if (!drag) return;
   const d = drag; drag = null;
   if (d.kind === 'point') { if (d.moved) curveChanged(d.curve); return; }
+  if (d.kind === 'anchor') {
+    if (d.moved || d.created) timingChanged(d.group, d.group, d.created && d.group.anchors.length === 1);
+    else { const { group } = d; S.sel = S.preview.length ? S.sel : { a: group.start, b: group.end }; updateSel(); draw(); }
+    return;
+  }
   if (d.kind === 'smooth') { if (d.curve) curveChanged(d.curve); else draw(); return; }
   if (d.kind === 'stroke') {
     const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
@@ -948,7 +1169,10 @@ function setTool(t) {
     b.setAttribute('aria-pressed', active);
   });
   if (t === 'notes') focusNote();
-  $('#snapWrap').hidden = t !== 'draw';
+  $('#snapWrap').hidden = t !== 'draw' && t !== 'timing';
+  $('#snapWrap').title = t === 'timing'
+    ? "Snap moved pins to the backing track's beats and half-beats. Hold Shift to move a pin freely."
+    : "Pull drawn points to semitones in your take's tuning. Hold Shift to place a point freely.";
   updateGuide();
   draw();
 }
@@ -1103,20 +1327,29 @@ function play(src, ta, tb, from = ta) {
   if (loop) { node.loop = true; node.loopStart = oa; node.loopEnd = ob; node.start(when, os); } else node.start(when, os, ob - os);
   S.play = { node, src, ta, tb, oa, ob, os, t: when, loop };
   S.play.backing = startBacking(S.play, when);
-  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
+  S.play.click = startClick(S.play, when);
+  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play.click?.node.stop(); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
   S.lastSource = src; highlightPlay(); tick(node);
 }
-function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
+function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); p.click?.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
 // The backing track shares the take's timeline, so it follows Mine and Fixed. The reference runs on its own
 // time-warped clock and would drift against it, so it plays alone.
 function startBacking(p, when) {
   const backing = S.backing;
   if (!backing.on || !backing.buf || p.src === 'orig') return null;
-  const end = Math.min(p.tb, backing.buf.duration), start = Math.min(p.ta, end);
+  return startLayer(backing.buf, backing.gain, p, when);
+}
+function startClick(p, when) {
+  if (!S.click.on || !S.beats || p.src === 'orig') return null;
+  S.click.buf ||= clickBuffer();
+  return startLayer(S.click.buf, 0.7, p, when);
+}
+function startLayer(buffer, level, p, when) {
+  const end = Math.min(p.tb, buffer.duration), start = Math.min(p.ta, end);
   if (end - start < 0.01) return null;
   const node = S.ac.createBufferSource(), gain = S.ac.createGain();
-  node.buffer = backing.buf;
-  gain.gain.value = backing.gain;
+  node.buffer = buffer;
+  gain.gain.value = level;
   node.connect(gain).connect(S.ac.destination);
   const from = clamp(p.os, start, end);
   if (p.loop) { node.loop = true; node.loopStart = start; node.loopEnd = end; node.start(when, from); }
@@ -1159,10 +1392,12 @@ $('#playToggle').onclick = togglePlay;
 $('#loop').onchange = restartPlayback;
 
 // ------------------------------------------------------------------ repair controls
-const knobs = { strength: '#kStrength', humanize: '#kHumanize', transition_ms: '#kTransition', vibrato: '#kVibrato', drift: '#kDrift', entry: '#kEntry', exit: '#kExit' };
+const knobs = { strength: '#kStrength', timing: '#kTiming', humanize: '#kHumanize', transition_ms: '#kTransition', vibrato: '#kVibrato', drift: '#kDrift', entry: '#kEntry', exit: '#kExit' };
 const EXPRESSION = ['vibrato', 'drift', 'entry', 'exit'];
 const rangeLabel = (a, b) => `${fmt(a)} – ${fmt(b)}`;
-const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes', curve: 'Drawn line' };
+const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes', curve: 'Drawn line', timing: 'Timing' };
+const hasTiming = edit => !!edit?.anchors?.some(([a, b]) => Math.abs(a - b) >= 0.0005);
+const fixTitle = edit => edit.method === 'timing' ? 'Timing' : methodLabel[edit.method] + (hasTiming(edit) ? ' + timing' : '');
 const rendererLabel = { hifigan: 'HiFiGAN', 'td-psola': 'TD-PSOLA', soulx: 'SoulX-Singer' };
 const sessionRenderers = () => S.sess?.renderers || ['hifigan'];
 const engineOf = edit => edit?.engine || 'hifigan';
@@ -1218,10 +1453,11 @@ function applyLive(change) {
 function updateExpressionControls() {
   const method = getMethod(), ownNotes = method === 'auto' || method === 'manual';
   for (const selector of ['#kDrift', '#kEntry', '#kExit', '#kLanding']) $(selector).disabled = !ownNotes;
-  $('#kVibrato').disabled = method === 'original' && $('#kCoverMode').value === 'curve';
+  $('#kVibrato').disabled = (method === 'original' && $('#kCoverMode').value === 'curve') || method === 'timing';
+  for (const selector of ['#kStrength', '#kHumanize', '#kTransition']) $(selector).disabled = method === 'timing';
 }
 const getKnobs = () => ({
-  strength: +$('#kStrength').value, humanize: +$('#kHumanize').value,
+  strength: +$('#kStrength').value, timing: +$('#kTiming').value, humanize: +$('#kHumanize').value,
   transition_ms: +$('#kTransition').value, fix_landing: $('#kLanding').checked,
   vibrato: +$('#kVibrato').value, drift: +$('#kDrift').value, entry: +$('#kEntry').value, exit: +$('#kExit').value,
   cover_mode: $('#kCoverMode').value, engine: $('#kRenderer').value,
@@ -1249,6 +1485,13 @@ function methodHelp() {
     help.textContent = $('#kCoverMode').value === 'curve'
       ? "Copies the reference's full pitch curve, including its slides and vibrato."
       : "Moves your notes onto the reference singer's notes, keeping some of your own movement.";
+  } else if (method === 'timing') {
+    const groups = S.sel ? timingsIn(S.sel.a, S.sel.b) : [], moved = groups.reduce((n, g) => n + movedPins(g), 0);
+    if (moved) { help.replaceChildren('Keeps the pitch you sang and moves ', el('b', null, plural(moved, 'syllable')), '. Vowels and pauses stretch; consonants keep their speed.'); return; }
+    help.classList.add('warn');
+    const link = el('button', 'inline-link', 'Timing');
+    link.type = 'button'; link.onclick = () => setTool('timing');
+    help.replaceChildren(groups.length ? 'Your pins hold, but none has moved yet. Drag a pin left or right with ' : 'No timing pins here yet. Switch to ', link, groups.length ? ' (T).' : ' (T), click to pin the syllables that are in time, then drag the late one.');
   } else if (method === 'curve') {
     const n = S.sel ? curvesIn(S.sel.a, S.sel.b).length : 0;
     if (n) { help.replaceChildren('Follows the ', el('b', null, plural(n, 'line')), ' you drew. Humanize keeps your own vibrato on top of it; at 0% the fix follows the line exactly.'); return; }
@@ -1308,6 +1551,7 @@ function updateSel() {
   $('#btnPreview .lbl').textContent = S.editingId ? 'Preview changes' : S.preview.length ? 'Preview again' : 'Preview fix';
   $('#btnMark').disabled = !selected;
   $('#btnProtect').hidden = !selected || S.preview.length > 0;
+  $('#timingKnob').hidden = !(selected && timingsIn(S.sel.a, S.sel.b).some(movedPins));
   if (S.sess) methodHelp();
   updateExpressionControls();
   for (const item of $$('.item[data-region]')) {
@@ -1327,7 +1571,7 @@ function updateReview() {
   updateLive();
   renderBatch();
   renderChecks();
-  $('#reviewRenderers').hidden = !count || sessionRenderers().length < 2;
+  $('#reviewRenderers').hidden = !count || sessionRenderers().length < 2 || S.preview.every(edit => edit.method === 'timing');
   for (const button of $$('[data-preview-renderer]')) {
     const active = button.dataset.previewRenderer === activeEngine;
     button.hidden = !sessionRenderers().includes(button.dataset.previewRenderer);
@@ -1338,7 +1582,7 @@ function updateReview() {
     const first = S.preview[0];
     $('#reviewTitle').textContent = count === 1 ? 'Preview ready' : `${count} fixes ready`;
     $('#reviewDetail').textContent = count === 1
-      ? `${rangeLabel(first.start, first.end)} · ${methodLabel[first.method]} · ${rendererLabel[activeEngine]}`
+      ? `${rangeLabel(first.start, first.end)} · ${fixTitle(first)}${first.method === 'timing' ? '' : ' · ' + rendererLabel[activeEngine]}`
       : `${rendererLabel[activeEngine]} · click a phrase to loop it, or play the whole take to hear every fix in context.`;
     $('#btnAccept .lbl').textContent = S.pending ? 'Updating…' : count === 1 ? 'Accept fix'
       : keep === count ? `Accept all ${count}` : keep ? `Accept ${keep} kept` : 'Nothing kept';
@@ -1367,12 +1611,16 @@ function updateGuide() {
   guide.classList.toggle('is-review', S.preview.length > 0);
   if (S.preview.length > 1) {
     text.replaceChildren('Click a phrase to loop it (', kbd('['), ' ', kbd(']'), '). ', b('Keep'), ', ', b('Skip'), ' (', kbd('X'), ') or ', b('Adjust'), ' the exceptions, then accept the kept fixes.');
+  } else if (S.preview.length && S.tool === 'timing' && hasTiming(S.preview[0])) {
+    text.replaceChildren('Drag a pin while it loops: the audio follows. Ease ', b('Timing'), ' if it lands too hard, turn on the click (', kbd('K'), ') to check the beat, then ', b('Accept'), '.');
   } else if (S.preview.length && S.tool === 'draw' && S.preview[0].method === 'curve') {
     text.replaceChildren('Shape the line while it loops: drag a point and the audio follows. Compare with ', kbd('C'), ', then ', b('Accept'), '.');
   } else if (S.preview.length) {
     text.replaceChildren('Compare with ', kbd('C'), '. Ease ', b('Strength'), ' (', kbd(','), ' ', kbd('.'), ') until it sounds like you: the audio updates in place. Then ', b('Accept'), ' or ', b('Discard'), '.');
   } else if (S.tool === 'draw') {
     text.replaceChildren('Drag across the roll to draw the pitch you want. Drag a point to refine it, double-click the line to add one, ', kbd('Alt'), '-click a point to delete it, ', kbd('Alt'), '-drag to smooth. Then ', b('Preview fix'), ' ', kbd('P'), '.');
+  } else if (S.tool === 'timing') {
+    text.replaceChildren('Click to pin the syllables that are in time, then drag a late or early one onto the beat. Pins either side hold. ', kbd('Alt'), '-click removes a pin, ', kbd('Shift'), ' ignores snapping. Then ', b('Preview fix'), ' ', kbd('P'), '.');
   } else if (S.tool === 'notes') {
     text.replaceChildren('Drag a note up or down (', kbd('Shift'), ' for fine steps). Double-click resets it. Then press ', b('Preview fix'), '.');
   } else if (hasSelection()) {
@@ -1408,6 +1656,16 @@ function buildCandidate() {
     }
     for (const n of notes) edit.targets[n.i] = S.manual[n.i] ?? n.centre;
   }
+  const groups = timingsIn(edit.start, edit.end);
+  if (method === 'timing' && !groups.some(movedPins)) {
+    toast('Move a syllable first: press T, click to pin the syllables that are in time, then drag the late one.', 4800);
+    return null;
+  }
+  if (groups.length) {
+    edit.start = +Math.max(0, Math.min(edit.start, groups[0].start)).toFixed(3);       // cover whole phrases
+    edit.end = +Math.min(S.sess.duration, Math.max(edit.end, ...groups.map(g => g.end))).toFixed(3);
+    edit.anchors = wireAnchors(groups);
+  }
   if (method === 'curve') {
     const curves = curvesIn(edit.start, edit.end);
     if (!curves.length) {
@@ -1436,7 +1694,7 @@ async function fetchRender(edits, review) {
   const key = renderKey(edits, review);
   const hit = S.cache.get(key);
   if (hit) { S.cache.delete(key); S.cache.set(key, hit); return hit; }
-  if (!edits.length) return { key, edits, buffer: null, plan: null, regions: [], checks: [], measured: null };
+  if (!edits.length) return { key, edits, buffer: null, plan: null, regions: [], checks: [], measured: null, sung: null, timed: [] };
   const seq = ++renderSeq;
   const rendered = await api(`/api/session/${S.sess.sid}/render`, { edits, review, seq });
   if (rendered.superseded) return null;
@@ -1462,6 +1720,8 @@ function applyRender(result) {
   S.heardKey = result.key;
   S.checks = result.checks || [];
   S.measured = result.measured || null;
+  S.sung = result.sung || null;
+  S.timed = result.timed || [];
   if (was?.src === 'render') S.bufs.render ? play('render', was.ta, was.tb, was.at) : stop();
 }
 async function renderEdits(accepted, preview, message = 'Rendering the fix…', persist = false) {
@@ -1544,6 +1804,26 @@ function updateLive() {
   const focus = S.preview.find(edit => edit.id === S.batchFocus);
   $('#liveScope').textContent = S.preview.length === 1 ? '' : focus ? `${focus.label || methodLabel[focus.method]} at ${fmt(focus.start)}` : `All ${plural(scope.length, 'kept phrase')}`;
   for (const chip of $$('[data-strength]')) chip.setAttribute('aria-pressed', value != null && Math.abs(+chip.dataset.strength - value) < 1e-6);
+  const timed = scope.filter(hasTiming), timing = timed.length && timed.every(edit => (edit.timing ?? 1) === (timed[0].timing ?? 1)) ? timed[0].timing ?? 1 : null;
+  $('#liveTiming').hidden = !timed.length;
+  if (timed.length) {
+    const tslider = $('#kLiveTiming');
+    if (document.activeElement !== tslider || timing != null) tslider.value = timing ?? 1;
+    setFill(tslider);
+    $('#kLiveTimingOut').textContent = timing == null ? 'Mixed' : pct(timing);
+    $('#liveTimingScope').textContent = timed.length < scope.length ? `${plural(timed.length, 'phrase')} with pins` : '';
+    const heardT = new Map(S.heard.map(edit => [edit.id, edit.timing ?? 1]));
+    const was = timed.map(edit => heardT.get(edit.id)), same = was.every(v => v === was[0]) && was[0] != null;
+    const changing = S.pending && timed.some(edit => heardT.get(edit.id) !== (edit.timing ?? 1));
+    const status = $('#heardTiming');
+    status.classList.toggle('pending', changing);
+    status.replaceChildren(changing ? el('span', 'spin') : el('i', 'dot fixed'),
+      (changing ? `Updating to ${timing == null ? 'new timing' : pct(timing)} · hearing ` : 'Hearing ') + (same ? pct(was[0]) : 'mixed timing'));
+  }
+  // a timing-only preview has no pitch to ease, so its Strength slider has nothing to do
+  const pitchless = scope.length && scope.every(edit => edit.method === 'timing');
+  $('#live').hidden = !!pitchless;
+  $('#review').classList.toggle('pitchless', !!pitchless);
   const heard = new Map(S.heard.map(edit => [edit.id, edit.strength]));
   const heardValue = commonStrength(scope.map(edit => ({ strength: heard.get(edit.id) ?? NaN })));
   const heardText = heardValue == null || Number.isNaN(heardValue) ? 'mixed strengths' : pct(heardValue);
@@ -1552,6 +1832,19 @@ function updateLive() {
   status.replaceChildren(S.pending ? el('span', 'spin') : el('i', 'dot fixed'),
     S.pending ? `Updating to ${value == null ? 'new settings' : pct(value)} · hearing ${heardText}` : `Hearing ${heardText}`);
 }
+// Timing strength in the preview card: how far each moved syllable goes, for the phrases with pins.
+function setLiveTiming(value, delay = 0) {
+  value = clamp(Math.round(value * 20) / 20, 0, 1);
+  const ids = new Set(scopeEdits().filter(hasTiming).map(edit => edit.id));
+  if (!ids.size) return;
+  S.preview = S.preview.map(edit => ids.has(edit.id) ? { ...edit, timing: value } : edit);
+  if (ratedEdit && S.preview.length === 1) ratedEdit = S.preview[0];
+  $('#kTiming').value = value;
+  showKnob('#kTiming');
+  scheduleLive(delay);
+}
+$('#kLiveTiming').oninput = () => { $('#kLiveTimingOut').textContent = pct(+$('#kLiveTiming').value); setFill($('#kLiveTiming')); setLiveTiming(+$('#kLiveTiming').value, 650); };
+$('#kLiveTiming').onchange = () => setLiveTiming(+$('#kLiveTiming').value, 200);
 $('#kLive').oninput = () => { $('#kLiveOut').textContent = pct(+$('#kLive').value); setLiveStrength(+$('#kLive').value, 650); };
 $('#kLive').onchange = () => setLiveStrength(+$('#kLive').value, 200);
 $$('[data-strength]').forEach(chip => chip.onclick = () => setLiveStrength(+chip.dataset.strength));
@@ -1797,6 +2090,9 @@ $('#btnAccept').onclick = async () => {
   const drawn = keep.filter(edit => edit.method === 'curve');      // accepted lines live in their fix now
   S.curves = S.curves.filter(c => !drawn.some(edit => curveStart(c) < edit.end && curveEnd(c) > edit.start));
   S.curveFocus = null;
+  const timed = keep.filter(edit => edit.anchors?.length);       // accepted pins live in their fix now too
+  S.timings = S.timings.filter(g => !timed.some(edit => g.start < edit.end && g.end > edit.start));
+  S.timingFocus = null;
   endReview();
   S.exported = false;
   if (S.sel) S.playhead = S.sel.a;              // close the selection so the next issue is one click away
@@ -1812,7 +2108,8 @@ $('#btnDiscard').onclick = async () => {
   clearManualTargets(discarded);
   showRate(null);
   refreshAll();
-  toast(discarded.some(edit => edit.method === 'curve') && S.curves.length ? 'Preview discarded. Your drawn line is still there: Backspace deletes it.' : 'Preview discarded.');
+  toast(discarded.some(edit => edit.method === 'curve') && S.curves.length ? 'Preview discarded. Your drawn line is still there: Backspace deletes it.'
+    : discarded.some(hasTiming) && S.timings.length ? 'Preview discarded. Your timing pins are still there: Alt-click removes one.' : 'Preview discarded.');
 };
 $('#btnFixAll').onclick = async () => {
   const settings = getKnobs();
@@ -1944,6 +2241,12 @@ function editSelect(edit) {
     S.curves = [...S.curves.filter(c => !(curveStart(c) < edit.end && curveEnd(c) > edit.start)),
       ...edit.curves.map((points, k) => ({ id: `${edit.id}-${k}`, points: points.map(p => [...p]) }))].sort((a, b) => curveStart(a) - curveStart(b));
   }
+  if (edit.anchors?.length) {
+    // the edit's own ends hold, so they become the group's ends; the pins in between come back as they were
+    const pins = edit.anchors.filter(([a]) => a > edit.start + 0.005 && a < edit.end - 0.005).map(([src, dst]) => ({ src, dst }));
+    S.timings = [...S.timings.filter(g => !(g.start < edit.end && g.end > edit.start)),
+      ...(pins.length ? [{ id: edit.id + '-t', start: edit.start, end: edit.end, anchors: pins }] : [])].sort((a, b) => a.start - b.start);
+  }
   if (edit.method === 'manual') {
     for (const [key, value] of Object.entries(edit.targets)) {
       if (value !== S.sess.notes.find(note => note.i === +key)?.centre) S.manual[key] = value;
@@ -2049,11 +2352,12 @@ function refreshLists() {
   }))], 'flag', 'Select a region to mark a problem, or protect a slide or ad-lib so batch passes skip it.');
   fillList('#listEdits', S.edits.map(edit => item({
     ...edit, id: edit.id, sev: 'fix',
-    title: methodLabel[edit.method],
+    title: fixTitle(edit),
     badges: edit.rating ? [[edit.rating > 0 ? 'fixed' : 'likely', edit.rating > 0 ? 'Good' : 'Needs work']] : [],
-    detail: `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength` +
+    detail: (edit.method === 'timing' ? `${plural(edit.anchors.filter(([a, b]) => Math.abs(a - b) >= 0.0005).length, 'syllable')} moved · ${pct(edit.timing ?? 1)} timing`
+      : `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength` + (hasTiming(edit) ? ` · ${pct(edit.timing ?? 1)} timing` : '')) +
       (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · notes' : ' · full curve') : '') +
-      EXPRESSION.filter(key => (edit[key] ?? 1) !== 1).map(key => ` · ${key} ${pct(edit[key])}`).join('') +
+      (edit.method === 'timing' ? '' : EXPRESSION.filter(key => (edit[key] ?? 1) !== 1).map(key => ` · ${key} ${pct(edit[key])}`).join('')) +
       (edit.spots?.length ? ` · ${plural(edit.spots.length, 'eased spot')}` : ''),
     select: () => editSelect(edit),
     actions: [
@@ -2174,7 +2478,7 @@ function focusList(name) {
 function escapeEditor() {
   if (S.play) return stop();
   if (S.spot || S.batchFocus) return unfocusBatch();
-  if (S.curveFocus) { S.curveFocus = null; return draw(); }
+  if (S.curveFocus || S.timingFocus) { S.curveFocus = S.timingFocus = null; return draw(); }
   S.sel = S.selectionAnchor = S.selItem = S.editingId = null;
   updateSel();
   draw();
@@ -2187,7 +2491,7 @@ const shortcutGroups = [
   ['Playback', [
     ['Space', 'Play or stop', togglePlay],
     ['1', 'Listen to mine', '#playMine'], ['2', 'Listen to the reference', '#playOrig'], ['3', 'Listen to the preview or fixed take', '#playFixed'],
-    ['l', 'Toggle loop', '#loop'], ['b', 'Play with or without the backing track', toggleBacking],
+    ['l', 'Toggle loop', '#loop'], ['b', 'Play with or without the backing track', toggleBacking], ['k', 'Click track on the backing beats', toggleClick],
     ['Escape', 'Stop, or clear the selection', escapeEditor],
   ]],
   ['Files and export', [
@@ -2195,8 +2499,8 @@ const shortcutGroups = [
     ['e', 'Go to Export WAV', () => { $('#pExport').scrollIntoView({ block: 'nearest' }); $('#btnExport').focus(); }],
   ]],
   ['Timeline and issues', [
-    ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'],
-    ['Backspace', 'Delete the selected drawn line', deleteFocusedCurve],
+    ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'], ['t', 'Timing tool', '[data-tool=timing]'],
+    ['Backspace', 'Delete the selected drawn line or timing pin', deleteFocused],
     ['ArrowLeft', 'Move cursor or focus previous note', () => moveCursor(-1, false), true],
     ['ArrowRight', 'Move cursor or focus next note', () => moveCursor(1, false), true],
     ['Shift+ArrowLeft', 'Extend selection left', () => moveCursor(-1, true), true],

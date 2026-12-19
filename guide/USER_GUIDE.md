@@ -1,0 +1,436 @@
+# VocalFix user guide
+
+VocalFix is a pitch and timing editor for isolated vocal takes. It listens to your take, points out notes worth checking, and lets you fix them your way. You can pull notes to the song's key, match a reference singer, move notes by hand, draw the pitch line you want, or move a word onto the beat. Every change is a preview you can compare by ear before you accept it. When you're done, export a WAV that lines up with your DAW project.
+
+Everything runs on your own computer. Your audio is never uploaded anywhere.
+
+## Contents
+
+- [Before you start](#before-you-start)
+- [Start a session](#start-a-session)
+- [A tour of the studio](#a-tour-of-the-studio)
+- [Listen and move around](#listen-and-move-around)
+- [Review the issues VocalFix found](#review-the-issues-vocalfix-found)
+- [Fix a phrase](#fix-a-phrase)
+- [Compare and fine-tune a preview](#compare-and-fine-tune-a-preview)
+- [Move notes by hand](#move-notes-by-hand)
+- [Draw the pitch you want](#draw-the-pitch-you-want)
+- [Shape your expression](#shape-your-expression)
+- [Choose a renderer](#choose-a-renderer)
+- [Fix many issues at once](#fix-many-issues-at-once)
+- [Worth a listen: checks after each preview](#worth-a-listen-checks-after-each-preview)
+- [Protect a phrase and mark problems](#protect-a-phrase-and-mark-problems)
+- [Move words onto the beat](#move-words-onto-the-beat)
+- [Backing track, beat grid and click](#backing-track-beat-grid-and-click)
+- [Match a reference vocal (covers)](#match-a-reference-vocal-covers)
+- [Your fixes](#your-fixes)
+- [Export your take](#export-your-take)
+- [Feedback, sessions and the Mac app](#feedback-sessions-and-the-mac-app)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Tips and troubleshooting](#tips-and-troubleshooting)
+
+## Before you start
+
+- **Use an isolated vocal.** VocalFix works on one voice with no music behind it: a dry lead vocal or a stem exported from your DAW. Reverb and doubled parts make the pitch harder to read.
+- **Open the app.** In the browser version, start VocalFix (see the project README for setup) and it opens at `http://127.0.0.1:8770`. The Mac app opens in its own window.
+- **Know what you can open.** WAV, MP3, FLAC, AIFF and M4A all work.
+
+## Start a session
+
+![The New session screen with its drop zone for your vocal](images/01-welcome.jpg)
+
+1. Drop your vocal onto **Drop your vocal here**, or click **Browse files**.
+2. Optional: for a cover, add the original singer's isolated vocal under **Add reference vocal**. VocalFix lines it up with your take (see [Match a reference vocal](#match-a-reference-vocal-covers)).
+3. Click **Analyse take**. VocalFix finds the pitch, the notes, the key and your tuning offset, then lists the spots worth checking.
+
+![A take chosen and ready to analyse](images/02-welcome-ready.png)
+
+To swap a file, click it to replace it, or use × to remove it. **How it works** gives a short tour, and **Shortcuts** lists every key.
+
+![How it works: a short tour inside the app](images/26-how-it-works.png)
+
+## A tour of the studio
+
+![The studio with its main areas numbered](images/03-studio-overview.jpg)
+
+1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. **New session** starts again.
+2. **Pitch editor.** The detected key, your tuning offset (in cents from A440), the number of notes and the length. The live spectrum on the right follows whatever is playing.
+3. **Transport.**
+   - Play or stop.
+   - Choose what you hear: **Mine** (your take), **Reference** (the lined-up reference, in a cover) and **Fixed** (the preview or your accepted fixes).
+   - **Loop**, **Backing** and **Click**, and the clock.
+4. **Tools.** **Select** (S), **Move notes** (N), **Draw** (G) and **Timing** (T), plus zoom out, fit and zoom in.
+5. **Timeline.** It has three lanes:
+   - **Wave**: your waveform.
+   - **Issues**: a coloured block for each issue VocalFix found.
+   - **Piano roll**: your pitch (blue), the detected notes (purple blocks), and any target pitch (green).
+6. **Show.** Turn layers on or off: notes, reference, issues, your marks, and the measured **Rendered pitch**.
+7. **Guide bar.** A one-line hint for what to do next. It changes with the tool and the step you're on.
+8. **Pitch correction.** The selected range, the target pitch, the strength and other settings, and **Preview fix**.
+9. **Review.** Three tabs: **Issues**, **My marks** (marks and protected phrases) and **Fixes** (accepted fixes).
+10. **Export.** Save the finished take as a WAV.
+
+## Listen and move around
+
+![Looping a selection, with the loop counter in the transport](images/04-listen.png)
+
+- **Select a range.** Drag across the timeline with **Select** (S). The selection's length shows at the top. Click without dragging to move the playhead.
+- **Play.** Press **Space** to play the selection from the source you used last. With nothing selected, playback starts at the playhead.
+- **Switch what you hear.** Press **1** (Mine), **2** (Reference) or **3** (Fixed). Switching while playing keeps your place, so you hear the same word before and after.
+- **Loop.** Press **L**. The counter beside Loop shows the pass you're on.
+- **Zoom.** Press **Z** to zoom to the selection and **F** to fit the whole take; **+** and **−** step in and out. ⌘ or Ctrl + scroll zooms where the pointer is, and plain scrolling moves along the take.
+- **Calm the screen.** Click the spectrum to turn playback animation off or on.
+
+## Review the issues VocalFix found
+
+![The Issues list with one issue selected](images/05-issues.png)
+
+Each issue has a type, a time range and a reason, such as "unsteady by 111 c once vibrato is removed". **Likely** issues (red) are clearer than **Check** issues (amber).
+
+| Issue | What it means |
+| --- | --- |
+| Off key | The note sits between the notes of the detected key. |
+| Shaky pitch | The note wobbles more than natural vibrato would. |
+| Pitch drift | The note slides up or down while you hold it. |
+| Slow to land | You took a while to settle on the note. |
+| Pitch mismatch | In a cover, the note is sharp or flat of the reference singer's note. |
+| Unclear pitch | The pitch trackers disagree here (breath, creak or a doubled note). Listen before fixing. |
+
+- Click an issue, or press **]** and **[**, to select its range. The **Pitch correction** panel then shows the reason.
+- **▶** plays just that issue.
+- **Dismiss** hides an issue that sounds fine to you. It's saved as feedback to help tune detection.
+- The bar under the tabs shows how many issues you've fixed.
+
+## Fix a phrase
+
+![The Pitch correction panel](images/06-pitch-correction.png)
+
+1. Select a range: an issue, or any phrase you drag across.
+2. Choose a **target pitch**:
+   - **Song key** pulls each note toward the nearest note in the detected key.
+   - **Reference** matches the reference singer (only when you've added one).
+   - **My notes** uses the notes you moved with [Move notes](#move-notes-by-hand).
+   - **Drawn line** follows a line you drew with [Draw](#draw-the-pitch-you-want).
+   - **Keep pitch** leaves your pitch alone. Use it to [change timing only](#move-words-onto-the-beat).
+3. Set **Strength**. At 100% notes move all the way to the target. The default, 80%, keeps some of your own pitch, which usually sounds more natural.
+4. Click **Preview fix** (P).
+
+The line under the targets explains what the chosen target will do. If something is missing, for example no moved notes yet, it says so and links the tool you need.
+
+## Compare and fine-tune a preview
+
+![The preview card: Before and After, Strength, Accept and Discard](images/07-preview-ready.png)
+
+When the preview is ready, the panel becomes **Compare**:
+
+- **Before** and **After** (or **C**) switch between your take and the fix without losing your place.
+- Move **Strength**, click 60%, 80% or 100%, or press **,** and **.** to change it in 5% steps. The audio updates in place a moment later, from the same spot in the loop.
+- The status shows what you're hearing. **Updating to 60% · hearing 80%** means the new version is on its way. **Accept** waits until the audio matches the slider.
+- **Adjust settings** opens every other setting. Changes there also apply to the preview as it plays.
+- **Accept fix** (Enter) adds the fix to **Fixes**. **Discard** (D) throws the preview away.
+
+![While Strength changes, the slider shows the update in progress](images/08-strength-updating.png)
+
+The dashed green line shows the new target straight away, before the audio catches up:
+
+![The dashed draft line next to the current target](images/08b-draft-line.png)
+
+Going back to a strength you've already heard is instant: VocalFix keeps your last few versions.
+
+## Move notes by hand
+
+![A note dragged up a semitone with Move notes](images/09-move-notes.png)
+
+1. Choose **Move notes** (N).
+2. Drag a note up or down. It snaps to semitones in your take's own tuning. Hold **Shift** for 1-cent steps.
+3. The moved note turns orange and shows its new name. The selection and the **My notes** target are set for you.
+4. Click **Preview fix**.
+
+From the keyboard: **←** and **→** focus the previous or next note, **↑** and **↓** move it a semitone, and **Shift + ↑/↓** moves it 1 cent. Double-click a moved note to put it back where you sang it.
+
+## Draw the pitch you want
+
+Use **Draw** (G) for slides, runs and bends that whole-note targets can't express.
+
+1. Choose **Draw**, then drag across the piano roll to sketch the pitch you want.
+
+   ![Drawing a pitch line across a note](images/10-draw-stroke.png)
+
+2. When you let go, the stroke becomes a smooth line with a few points you can edit.
+
+   ![The finished line with editable points, and Snap on](images/11-draw-line.png)
+
+3. Refine the line:
+   - drag a point to move it;
+   - double-click the line to add a point;
+   - **Alt**-click a point to delete it;
+   - **Alt**-drag across the line to smooth it;
+   - **Backspace** deletes the selected line;
+   - draw over part of a line to redraw just that stretch.
+4. Turn on **Snap** to pull points to semitones in your tuning; hold **Shift** to place a point freely.
+5. Click **Preview fix**. A drawn line starts at 100% strength, because a line you drew is an exact instruction.
+
+While a drawn line is previewed, drag its points and the audio updates as it loops. Each end of the line blends smoothly into what you sang. Your own vibrato is kept on top of the line; turn **Humanize** down to follow the line exactly. An accepted line is stored in its fix: reopen the fix to edit it. **Discard** keeps your drawing.
+
+## Shape your expression
+
+Open **Expression & glide** under Strength, or **Adjust settings** during a preview.
+
+![The Expression & glide settings](images/12-expression.png)
+
+| Setting | What it does |
+| --- | --- |
+| Humanize | How much of your natural pitch movement to keep (vibrato, wobble, scoops). |
+| Vibrato | Scale your vibrato: 0% removes it, 150% deepens it. The note's centre still comes from the target. |
+| Drift | Keep the slow drift through the body of each note. 0% holds the note steady and keeps your vibrato. |
+| Entry | Keep the scoop into each note. 0% lands straight on the note. |
+| Exit | Keep the fall or slide at the end of each note. 0% holds the note to its end. |
+| Glide | How quickly the pitch moves from one note to the next. |
+| Shorten slow scoops into notes | Speeds up a long, slow approach to a note. |
+
+**Drift**, **Entry**, **Exit** and the scoop option shape your own notes, so they work with **Song key** and **My notes**. **Vibrato** also works with **Drawn line** and **Reference notes**. **Keep pitch** changes no pitch, so it greys out the pitch settings.
+
+## Choose a renderer
+
+The renderer is the engine that re-sings your voice at the new pitch. Choose it from **Renderer** in the Pitch correction panel. During a preview, click a renderer chip in the card or press **R** to hear the same fix with the next one.
+
+- **HiFiGAN** (recommended): natural and fast.
+- **TD-PSOLA**: very fast; good for small corrections.
+- **SoulX-Singer** (experimental): re-synthesises the phrase using a sample of your voice. It's slower and only appears if it's installed.
+
+The renderer you accept with is saved with that fix, and one export can mix renderers.
+
+## Fix many issues at once
+
+Click **Preview fixes for N remaining issues** under the Issues list (Shift+P). Issues on the same phrase become one fix, so the list has one row per phrase.
+
+![A batch of 13 fixes: one skipped, two with checks to listen to](images/31-batch.png)
+
+- **Listen to a phrase.** Click its name, or use **[** and **]**. It loops with a little audio either side.
+- **Keep or Skip each phrase.** **X** toggles the focused one. Skipped issues stay open for later.
+- **Give one phrase its own settings.** **Adjust** opens its settings. While a phrase is focused, **Strength** applies to it alone; the label says which phrase. **Back to all phrases** returns to the whole batch.
+- **Accept the batch.** **Accept N kept** accepts every phrase you kept.
+
+![Strength for one focused phrase of a batch](images/32-batch-focus.png)
+
+Batches leave out [protected phrases](#protect-a-phrase-and-mark-problems) and **Unclear pitch** issues.
+
+## Worth a listen: checks after each preview
+
+After each preview, VocalFix measures the new audio and lists spots worth a listen. These are suggestions only: a deliberate scoop or a quick run can look sharp on screen and sound right.
+
+![Worth a listen, with suggested actions for each spot](images/33-checks.png)
+
+| Check | What it means |
+| --- | --- |
+| Abrupt pitch change | The target jumps faster than you did at that point (at least 120 c in 30 ms). |
+| Rendered pitch strays | The rendered audio is more than 60 c off the target for a moment, or an octave away. |
+| Clipping | The fix peaks above full scale and would clip in the exported WAV. |
+| Louder peak | The fix peaks at least 3 dB above your take in that phrase. |
+
+- Click a check to loop just that spot.
+- **Smooth this join** glides more slowly into the note and keeps your natural scoop.
+- **Lower strength here** eases just that spot by 20 points. The rest of the phrase stays as it is.
+- **Keep original here** skips that phrase in a batch.
+- **×** dismisses the check when it sounds right. Dismissals are saved as feedback to help tune the checks.
+
+Turn on **Rendered pitch** under **Show** to see the pitch measured from the preview (white dashes) next to the target (green):
+
+![The rendered pitch measured from the preview, next to the target](images/34-rendered-pitch.png)
+
+## Protect a phrase and mark problems
+
+**Protect** a slide, run or ad-lib you love so that batch passes and timing pins leave it as you sang it.
+
+1. Select the phrase and click **Protect this phrase** in the Pitch correction panel.
+
+   ![Protect this phrase, under the target pitch](images/13-protect-button.png)
+
+2. The phrase is hatched in blue on the timeline. A cyan bar marks it, and a purple bar marks a problem you've noted.
+
+   ![A protected phrase (hatched) and a marked problem on the timeline](images/15-protected-on-timeline.png)
+
+**Mark a problem** when something sounds wrong and you want to note it. Choose a type (Off pitch, Shaky, Sounds robotic, Timing, Something missing, Other), add a note if you like, and click **Mark**.
+
+![Marking a problem in the selection](images/14-mark-problem.png)
+
+Protected phrases and marks are listed under **My marks**. Click one to select it again, or × to remove it.
+
+![The My marks tab](images/16-my-marks.png)
+
+## Move words onto the beat
+
+Use **Timing** (T) when a word or syllable lands early or late.
+
+1. Choose **Timing**. With a backing track loaded, its beats show on the timeline (see [Backing track, beat grid and click](#backing-track-beat-grid-and-click)).
+2. **Pin the syllables that are already in time.** Click the waveform or the roll. A pin snaps to the nearest consonant or note start; hold **Shift** to place it exactly.
+3. **Drag the late or early syllable** left or right. The pins on either side hold still, and so do the pauses at each end of the phrase.
+
+   ![Dragging a pin: the label shows how far it moves](images/17-timing-drag.png)
+
+4. A moved pin shows a dashed line where you sang it, an arrow, and how far it moves.
+
+   ![Pins in place, one moved 149 ms later](images/18-timing-pins.png)
+
+5. New pins select **Keep pitch**, which changes timing only. Choose another target to fix pitch and timing together: the pitch fix stays on its syllable. A **Timing** slider sets how far each moved syllable goes.
+
+   ![Keep pitch with the Timing slider](images/19-timing-panel.png)
+
+6. Click **Preview fix**. In the card, **Timing** sets how far each moved syllable goes: at 60%, a syllable you moved 149 ms moves 89 ms. You can drag a pin while the preview loops and the audio follows.
+
+   ![A timing preview, eased to 60%](images/20-timing-preview.png)
+
+   ![The label shows the shift you'll hear at 60%](images/21-timing-eased.png)
+
+To make room, vowels and pauses stretch or shrink. Consonants and the start of each note keep their speed, so they stay crisp. Audio outside the phrase is untouched.
+
+**Alt**-click a pin to remove it, or select it and press **Backspace**. Pins can't go inside a protected phrase. Accepted pins are stored in the fix: reopen the fix to change them.
+
+## Backing track, beat grid and click
+
+Add a backing track to judge a fix in the mix. Click **Add backing** at the top (or drop a file on it). It plays under **Mine** and **Fixed** on the same timeline as your take. It isn't used for analysis and is never exported.
+
+![Backing and Click in the transport, with the backing level slider](images/35-backing-click.png)
+
+- **B** turns the backing on or off. The slider beside it sets its level.
+- VocalFix finds the backing's beats and draws them on the timeline, with half-beats when you zoom in.
+- **Click** (K) plays a tick on every beat, so you can hear whether a word lands with the beat.
+- With **Snap** on in the Timing tool, a dragged pin lands on the nearest beat or half-beat.
+
+![Beat lines on the timeline with the Timing tool](images/36-beat-grid.png)
+
+The backing doesn't play under **Reference**, which runs on its own time-stretched clock.
+
+## Match a reference vocal (covers)
+
+For a cover, add the original singer's isolated vocal before you analyse. The reference doesn't have to start at the same time: VocalFix lines it up with your take, and corrects for a whole-octave difference too.
+
+![Your take and the reference, ready to analyse](images/27-welcome-cover.png)
+
+After analysis you'll see:
+- **Reference** in the transport (press **2**). It plays the matching part of the reference for your selection, and switching sources keeps your place.
+- The reference's pitch (faint pink) and notes (pink outlines) in the piano roll. Hide them with **Show → Reference**.
+- **Pitch mismatch** issues where you're sharp or flat of the reference's note.
+
+![A cover session: your pitch in blue, the reference in pink](images/28-cover-overview.png)
+
+![A pitch mismatch issue, zoomed in](images/29-cover-issue.png)
+
+Choose **Reference** as the target, then pick what to match:
+
+- **Reference notes** (the default) moves your notes onto the reference singer's notes and keeps some of your own movement.
+- **Full pitch curve** copies the reference's whole curve, including its slides and vibrato.
+
+![The Reference target with Match: Reference notes](images/30-reference-target.png)
+
+## Your fixes
+
+Accepted fixes are listed under **Fixes**. Each one shows its target, renderer, strength and any changed settings.
+
+![Three accepted fixes: Song key, Drawn line and Timing](images/22-fixes.png)
+
+- Click a fix to reopen it. Its range, settings, drawn line or timing pins come back; change them and click **Preview changes**.
+- **▶** plays the fix. **×** removes it.
+- **Rate this fix**, under a single preview, lets you give a thumbs up or down and an optional comment.
+
+## Export your take
+
+![The Export panel with a file name and a DAW folder](images/23-export.png)
+
+1. Optional: open **File name and folder**. Give the file a name, or enter your DAW project's audio folder to save a copy there as well. VocalFix never overwrites a file: it adds a number instead.
+2. Click **Export WAV** (E focuses it).
+
+![After export: the file name and Download again](images/24-exported.png)
+
+The export is the whole take with every accepted fix, as a mono 44.1 kHz 24-bit WAV. It starts at the same point as your original take, so it lines up when you drop it into your DAW. A preview you haven't accepted is not included.
+
+## Feedback, sessions and the Mac app
+
+- **Feedback.** Dismissed issues, dismissed checks, marked problems and fix ratings are saved on your computer to help tune VocalFix. In the browser version they're in `outputs/app/feedback.jsonl`.
+- **Sessions.** Each session keeps a copy of your files in its own folder. Your original recording is never changed.
+- **Mac app.** The app saves your accepted fixes, protected phrases and backing track as you work. On the next launch, **Reopen last session** picks up where you left off.
+- **Browser version.** Reloading the page starts again: open and analyse your take again. Export or accept your work before reloading. The browser asks first if you have unexported fixes.
+
+## Keyboard shortcuts
+
+Press **?** or click **Shortcuts** to see them in the app.
+
+![The shortcuts window](images/25-shortcuts.png)
+
+**Playback**
+
+| Key | What it does |
+| --- | --- |
+| `Space` | Play or stop |
+| `1` | Listen to mine |
+| `2` | Listen to the reference |
+| `3` | Listen to the preview or fixed take |
+| `L` | Toggle loop |
+| `B` | Play with or without the backing track |
+| `K` | Click track on the backing beats |
+| `Esc` | Stop, or clear the selection |
+
+**Files and export**
+
+| Key | What it does |
+| --- | --- |
+| `O` | Open a take |
+| `Shift` + `O` | Open a reference |
+| `A` | Analyse |
+| `E` | Go to Export WAV |
+
+**Timeline and issues**
+
+| Key | What it does |
+| --- | --- |
+| `S` | Select tool |
+| `N` | Move notes tool |
+| `G` | Draw pitch tool |
+| `T` | Timing tool |
+| `Backspace` | Delete the selected drawn line or timing pin |
+| `←` | Move cursor or focus previous note |
+| `→` | Move cursor or focus next note |
+| `Shift` + `←` | Extend selection left |
+| `Shift` + `→` | Extend selection right |
+| `↑` | Raise focused note a semitone |
+| `↓` | Lower focused note a semitone |
+| `Shift` + `↑` | Raise note by one cent |
+| `Shift` + `↓` | Lower note by one cent |
+| `[` | Previous issue, or previous phrase in a batch |
+| `]` | Next issue, or next phrase in a batch |
+| `-` | Zoom out |
+| `+` | Zoom in |
+| `Z` | Zoom to selected phrase |
+| `F` | Fit the whole take |
+
+**Review**
+
+| Key | What it does |
+| --- | --- |
+| `P` | Preview a fix for the selection |
+| `Shift` + `P` | Preview fixes for all issues |
+| `C` | Switch between before and after |
+| `,` | Lower the preview strength by 5% |
+| `.` | Raise the preview strength by 5% |
+| `X` | Keep or skip the focused phrase in a batch |
+| `R` | Try the next renderer |
+| `Enter` | Accept the preview |
+| `D` | Discard the preview |
+| `M` | Mark a problem |
+| `Shift` + `1` | Show issues |
+| `Shift` + `2` | Show my marks |
+| `Shift` + `3` | Show fixes |
+| `?` | Show shortcuts |
+
+Shortcuts pause while you type in a text field.
+
+## Tips and troubleshooting
+
+- **Start gentle.** Try 60–80% strength first, compare with **C**, and only go to 100% where it still sounds like you.
+- **It sounds robotic.** Lower Strength, raise **Humanize**, or turn **Vibrato** back up. Try another renderer with **R**, and use **Rendered pitch** to see where the result departs from the target.
+- **A sharp join between notes.** Use **Smooth this join** on the check, or raise **Glide**.
+- **No issues found.** Your take may already be in tune. You can still select any phrase and fix it.
+- **A word won't move.** Pin its neighbours first: without pins, the whole phrase flexes. Check that the phrase isn't protected.
+- **No beat grid or click.** VocalFix couldn't find a steady beat in the backing. A track with clear drums works best.
+- **SoulX is slow.** It re-synthesises the whole phrase. Use HiFiGAN while you work, and switch to SoulX for the final pass if you prefer its sound.
+- **The reference sounds out of place.** It needs to be an isolated vocal. A full mix won't line up well.

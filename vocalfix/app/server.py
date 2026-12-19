@@ -17,6 +17,7 @@ import uuid
 import warnings
 from contextlib import asynccontextmanager
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
@@ -37,7 +38,7 @@ from vocalfix.analysis.notes import _dwell_centre
 from vocalfix.cover import align as alignmod
 from vocalfix.cover import transfer
 from vocalfix.curve import target as targetmod
-from vocalfix.render import hifigan_engine, soulx_engine, splice, td_psola
+from vocalfix.render import hifigan_engine, soulx_engine, splice, stretch, td_psola
 
 warnings.filterwarnings("ignore")
 SR = 44100
@@ -105,6 +106,8 @@ class Session:
         self.orig_name = None
         self.cover_f0 = {}
         self.wanted = 0                     # newest render request number seen (older queued ones are skipped)
+        self.onsets = []                    # consonant and note attacks (s), where timing anchors snap
+        self.beats = None                   # {"tempo", "beats"} from the backing track, for the click and the grid
 
 
 # ---------------------------------------------------------------- analysis
@@ -155,7 +158,8 @@ def _session_json(s):
                     "has_vibrato": bool(n.has_vibrato)} for i, n in enumerate(an.notes)],
          "flags": [f.to_dict() for f in an.flags],
          "defaults": core.load_config()["repair"],
-         "renderers": [*RENDERERS, "soulx"] if soulx_engine.available() else list(RENDERERS), "cover": None}
+         "renderers": [*RENDERERS, "soulx"] if soulx_engine.available() else list(RENDERERS), "cover": None,
+         "onsets": s.onsets}
     if s.orig is not None:
         d["cover"] = s.cover_json
     return d
@@ -165,6 +169,7 @@ def _analyze_session(s, take_path, original_path=None):
     s.take = core.load_audio(take_path, SR)
     cfg = core.load_config()
     s.an = analyze(s.take, SR, cfg=cfg)
+    s.onsets = _onsets(s.take)
     if original_path is not None:
         s.orig = core.load_audio(original_path, SR)
         s.cover_json = _cover_setup(s, cfg)
@@ -172,6 +177,27 @@ def _analyze_session(s, take_path, original_path=None):
         sf.write(s.dir / "take.wav", s.take, SR)
     if s.orig is not None and not (s.dir / "original.wav").exists():
         sf.write(s.dir / "original.wav", s.orig, SR)
+
+
+def _onsets(y):
+    """Attack times (spectral flux peaks), so a timing anchor can land on the start of a consonant or note."""
+    y22 = librosa.resample(np.asarray(y, dtype=np.float32), orig_sr=SR, target_sr=22050)
+    t = librosa.onset.onset_detect(y=y22, sr=22050, hop_length=220, backtrack=True, units="time")
+    return [round(float(v), 3) for v in t]
+
+
+def _beats(path, duration):
+    """Beat times of the backing track over the take's length (the backing starts with the take)."""
+    try:
+        y, sr = librosa.load(path, sr=22050, mono=True, duration=duration + 4)
+        tempo, frames = librosa.beat.beat_track(y=y, sr=sr, hop_length=512)
+    except Exception:  # noqa: BLE001 - a backing we cannot read just has no grid
+        return None
+    beats = librosa.frames_to_time(frames, sr=sr, hop_length=512)
+    beats = beats[beats <= duration + 1]          # beats near the end of what was read are unreliable
+    if len(beats) < 2:
+        return None
+    return {"tempo": round(float(np.atleast_1d(tempo)[0]), 1), "beats": [round(float(b), 3) for b in beats]}
 
 
 def _save_json(path, value):
@@ -229,8 +255,8 @@ def audio(sid: str, name: str):
 
 @app.post("/api/session/{sid}/backing")
 async def set_backing(sid: str, backing: UploadFile | None = File(None)):
-    """Keep a copy of the backing track with the session so Reopen last session can restore it.
-    Without a file, forget it. The backing is only ever played, never analysed or exported."""
+    """Keep a copy of the backing track with the session so Reopen last session can restore it, and find its
+    beats for the click track and the timing grid. Without a file, forget it. It is never exported."""
     s = SESSIONS.get(sid) or _404()
     for old in s.dir.glob("backing.*"):
         old.unlink(missing_ok=True)
@@ -241,12 +267,13 @@ async def set_backing(sid: str, backing: UploadFile | None = File(None)):
             raise HTTPException(400, "Use a WAV, MP3, FLAC, AIFF, M4A, OGG or AAC backing track.")
         (s.dir / path).write_bytes(await backing.read())
         name = backing.filename
+    s.beats = _beats(s.dir / path, len(s.take) / SR) if path else None
     info_path = s.dir / "session.json"
     if info_path.exists():
         info = json.loads(info_path.read_text())
-        info.update(backing_name=name, backing_path=path)
+        info.update(backing_name=name, backing_path=path, backing_beats=s.beats)
         _save_json(info_path, info)
-    return {"saved": name is not None}
+    return {"saved": name is not None, "beats": s.beats}
 
 
 # ---------------------------------------------------------------- rendering
@@ -260,7 +287,7 @@ class Edit(BaseModel):
     id: str
     start: float
     end: float
-    method: str = "auto"            # auto (to the key) | original (cover) | manual (note targets) | curve (drawn)
+    method: str = "auto"            # auto (key) | original (cover) | manual (notes) | curve (drawn) | timing (pitch kept)
     strength: float = 0.8
     humanize: float = 1.0
     transition_ms: float = 60
@@ -275,6 +302,8 @@ class Edit(BaseModel):
     engine: Literal["hifigan", "td-psola", "soulx"] = "hifigan"
     covers: list[str] = []          # other issue ids this fix also handles (a batch merges overlapping issues)
     spots: list[Spot] = []          # short stretches with their own strength ("Lower strength here")
+    anchors: list[tuple[float, float]] = []   # timing: (sung time, wanted time) pairs; start and end hold still
+    timing: float = 1.0             # timing strength: how far each anchor moves toward its wanted time (0..1)
 
 
 class RenderReq(BaseModel):
@@ -319,7 +348,10 @@ def resume_desktop_session():
     info = json.loads((folder / "session.json").read_text())
     backing = None
     if info.get("backing_path") and (folder / info["backing_path"]).exists():
-        backing = {"name": info["backing_name"], "url": f"/api/session/{sid}/audio/{info['backing_path']}"}
+        if s.beats is None:
+            s.beats = info.get("backing_beats") or _beats(folder / info["backing_path"], len(s.take) / SR)
+        backing = {"name": info["backing_name"], "url": f"/api/session/{sid}/audio/{info['backing_path']}",
+                   "beats": s.beats}
     return {**_session_json(s), "edits": edits, "protected": protected, "backing": backing}
 
 
@@ -388,15 +420,49 @@ def _engine_sections(edits):
     return sections
 
 
+def _timing_spans(edits, duration):
+    """Knot lists for the timing edits, in source time. Overlapping ones: the later edit (by start) wins, and the
+    earlier one is cut where the later one begins (that point holds still for both)."""
+    spans = []
+    for e in sorted((e for e in edits if e.anchors), key=lambda e: e.start):
+        start, end = max(0.0, e.start), min(e.end, duration)
+        if spans and start < spans[-1][1]:
+            prev = spans[-1]
+            spans[-1] = (prev[0], start, [a for a in prev[2] if a[0] < start - 0.02], prev[3])
+        spans.append((start, end, list(e.anchors), e.timing))
+    out = []
+    for start, end, anchors, amount in spans:
+        if end - start < 0.05:
+            continue
+        try:
+            pts = stretch.knots(start, end, anchors, amount)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        if len(pts) > 2 and any(abs(d - t) > 1e-4 for t, d in pts):
+            out.append(pts)
+    return out
+
+
 def _render(s, edits):
+    r = _render_full(s, edits)
+    return r["out"], r["f0"], r["regions"]
+
+
+def _render_full(s, edits):
+    """Pitch targets are built on the sung timeline. Timing edits then re-time the take, and the targets move with
+    it, so a pitch fix stays on its syllable wherever that syllable lands. The pitch render runs last, on the
+    re-timed take. Everything returned is on the output timeline."""
     tr = s.an.track
     f0 = tr.f0.copy()
+    duration = len(s.take) / SR
     applied = []
     for e in sorted(edits, key=lambda e: e.start):
-        start, end = max(0.0, e.start), min(e.end, len(s.take) / SR)
+        start, end = max(0.0, e.start), min(e.end, duration)
         if end <= start:
             continue
         e = e.model_copy(update={"start": start, "end": end})
+        if e.method == "timing":
+            continue                             # timing only: the sung pitch moves with the audio
         i0, i1 = max(0, int(e.start * 100)), min(len(f0), int(np.ceil(e.end * 100)))
         if i1 <= i0:
             continue
@@ -411,26 +477,41 @@ def _render(s, edits):
         f0[i0:i1] = core.cents_to_hz(mix)
         applied.append(e)
     sections = _engine_sections(applied)
+    base, track, timed = s.take, tr, []
+    spans = _timing_spans(edits, duration)
+    if spans:
+        bp = stretch.time_map(spans, s.take, tr.f0, duration)
+        base = stretch.warp_audio(s.take, bp, spans, f0=tr.f0)
+        track = replace(tr, f0=stretch.warp_frames(tr.f0, bp), conf=np.zeros_like(tr.conf),
+                        f0_swift=np.zeros_like(tr.f0_swift), uncertain=np.zeros_like(tr.uncertain))
+        f0 = stretch.warp_frames(f0, bp)
+        fw = lambda t: round(float(stretch.forward(bp, t)), 3)   # noqa: E731
+        sections = [(fw(a), fw(b), engine) for a, b, engine in sections]
+        timed = [(pts[0][0], pts[-1][0]) for pts in spans]
     regions = [(a, b) for a, b, _ in sections]
+    result = {"base": base, "track": track, "f0": f0, "rendered": regions, "timed": timed,
+              "regions": _merge_spans(regions + timed) if timed else regions}
     if not regions:
-        return s.take.copy(), f0, regions
+        result["out"] = base.copy()
+        return result
     renderers = dict(RENDERERS)
     if any(engine == "soulx" for _, _, engine in sections):
         if not soulx_engine.available():
             raise HTTPException(503, "SoulX-Singer needs its local model files. Use the Mac build that includes SoulX.")
-        renderers["soulx"] = soulx_engine.prepare(s.take, tr)
+        renderers["soulx"] = soulx_engine.prepare(base, track)
     windows = [(a, b, renderers[engine]) for a, b, engine in sections]
-    out, _ = splice.repair(s.take, tr, f0, windows, core.load_config())
-    return out, f0, regions
+    result["out"], _ = splice.repair(base, track, f0, windows, core.load_config())
+    return result
 
 
 # ---------------------------------------------------------------- review after a render
 # Advisory only: a deliberate scoop, a quick run or a punchy entrance can look sharp and sound right.
 def _owner(edits, t):
-    """The edit whose pitch is heard at time t. _render applies edits by start time, so the last one wins."""
+    """The edit whose pitch is heard at time t. _render applies edits by start time, so the last one wins.
+    A timing-only edit changes no pitch, so a check is never its to fix."""
     owner = None
     for e in sorted(edits, key=lambda e: e.start):
-        if e.start <= t < e.end:
+        if e.start <= t < e.end and e.method != "timing":
             owner = e.id
     return owner
 
@@ -479,12 +560,15 @@ def _measure(out, regions, cfg, n, pad_s=0.1):
     return measured
 
 
-def _review(s, edits, out, f0, regions, measured=None):
+def _review(s, edits, out, f0, regions, measured=None, track=None, take=None):
     """Spots worth a listen in the rendered regions: abrupt target moves the take did not have, rendered pitch
-    that strays from the target, and peaks that clip or jump. Returns (checks, levels)."""
+    that strays from the target, and peaks that clip or jump. Returns (checks, levels). After a timing edit, track
+    and take are the re-timed ones, so each comparison stays on one timeline."""
     rv = core.load_config()["review"]
     fs = 1 / core.FRAME_S
-    plan, sung = core.hz_to_cents(f0), s.an.track.cents
+    track = track if track is not None else s.an.track
+    take = take if take is not None else s.take
+    plan, sung = core.hz_to_cents(f0), track.cents
     n = min(len(plan), len(sung))
     plan, sung = plan[:n], sung[:n]
     inside = np.zeros(n, bool)
@@ -527,9 +611,9 @@ def _review(s, edits, out, f0, regions, measured=None):
         i0, i1 = max(0, int(a * SR)), min(len(out), int(b * SR))
         if i1 <= i0:
             continue
-        rendered, take = np.abs(out[i0:i1]), np.abs(s.take[i0:i1])
+        rendered, sung_audio = np.abs(out[i0:i1]), np.abs(take[i0:i1])
         peak_db = 20 * np.log10(max(float(rendered.max()), 1e-9))
-        take_db = 20 * np.log10(max(float(take.max()), 1e-9))
+        take_db = 20 * np.log10(max(float(sung_audio.max()), 1e-9))
         levels.append({"start": round(a, 2), "end": round(b, 2), "peak_db": round(peak_db, 1),
                        "take_peak_db": round(take_db, 1)})
         at = int((i0 + int(np.argmax(rendered))) / SR * fs)
@@ -556,16 +640,20 @@ def render(sid: str, req: RenderReq):
         if req.seq is not None and req.seq < s.wanted:
             return {"superseded": True}       # the slider moved on while this request waited
         t0 = time.time()
-        out, f0, merged = _render(s, req.edits)
+        r = _render_full(s, req.edits)
+        out, f0, merged = r["out"], r["f0"], r["regions"]
         name = f"render-{uuid.uuid4().hex[:8]}.wav"
         sf.write(s.dir / name, out, SR)
         _prune_renders(s.dir, name)
         result = {"url": f"/api/session/{sid}/audio/{name}", "plan": _clean(core.hz_to_cents(f0)),
-                  "regions": merged, "checks": [], "levels": [], "measured": None}
+                  "regions": merged, "timed": r["timed"], "checks": [], "levels": [], "measured": None,
+                  # the take's pitch on the output timeline, so the editor can draw what moved
+                  "sung": _clean(r["track"].cents) if r["timed"] else None}
         if req.review and merged:
             cfg = core.load_config()
             measured = _measure(out, merged, cfg, len(s.an.track.f0))
-            result["checks"], result["levels"] = _review(s, req.edits, out, f0, merged, measured)
+            result["checks"], result["levels"] = _review(s, req.edits, out, f0, merged, measured,
+                                                         track=r["track"], take=r["base"])
             result["measured"] = _clean(measured)
         result["render_s"] = round(time.time() - t0, 2)
     return result
