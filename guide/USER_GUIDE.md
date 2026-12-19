@@ -20,6 +20,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Fix many issues at once](#fix-many-issues-at-once)
 - [Worth a listen: checks after each preview](#worth-a-listen-checks-after-each-preview)
 - [Protect a phrase and mark problems](#protect-a-phrase-and-mark-problems)
+- [Align lyrics to word timings](#align-lyrics-to-word-timings)
 - [Move words onto the beat](#move-words-onto-the-beat)
 - [Backing track, beat grid and click](#backing-track-beat-grid-and-click)
 - [Match a reference vocal (covers)](#match-a-reference-vocal-covers)
@@ -258,6 +259,16 @@ Protected phrases and marks are listed under **My marks**. Click one to select i
 
 ![The My marks tab](images/16-my-marks.png)
 
+## Align lyrics to word timings
+
+Install the [optional lyric alignment model](../README.md#lyric-alignment), then open a take and choose **Lyrics** in **Review**.
+
+1. Paste the lyrics in the order you sang them. Repeat any chorus or line as it appears in the recording.
+2. Choose **English** or **Hindi**. For Hindi you can paste Devanagari or common romanized spellings. **Auto / mixed** selects Hindi when the lyrics contain Devanagari and English otherwise.
+3. Choose **Align words**. Select a time in the **Take** column to hear that word with a little context. If you loaded a reference, its times are shown on the reference recording's own clock.
+
+VocalFix estimates the timings from the words you paste. An **Unmatched** row has no usable timestamp, and **Check match** gives you a lower-confidence time to audition. When VocalFix uses recognition to help align a longer recording or romanized Hindi, it can also show ambiguous repeats and extra words. Singing and language switches can make the timestamps less reliable. With a reference loaded, **Timing suggestions** compares confidently aligned word starts after accounting for the overall recording offset. Choose **Preview** next to a suggestion to hear the timing edit. Drag its pin with **Timing** or adjust the timing strength, then choose **Accept fix** or **Discard**.
+
 ## Move words onto the beat
 
 Use **Timing** (T) when a word or syllable lands early or late.
@@ -284,7 +295,7 @@ Use **Timing** (T) when a word or syllable lands early or late.
 
 To make room, vowels and pauses stretch or shrink. Consonants and the start of each note keep their speed, so they stay crisp. Audio outside the phrase is untouched.
 
-**Alt**-click a pin to remove it, or select it and press **Backspace**. Pins can't go inside a protected phrase. Accepted pins are stored in the fix: reopen the fix to change them.
+Select a pin with **Timing**, then choose **Remove pin** or press **Backspace**. You can also **Option/Alt**-click its handle. Reopen an accepted fix to adjust its pins, or remove the fix under **Review → Fixes** to take its timing change out of the audio.
 
 ## Backing track, beat grid and click
 
@@ -352,6 +363,8 @@ The export is the whole take with every accepted fix, as a mono 44.1 kHz 24-bit 
 - **Browser version.** Reloading the page starts again: open and analyse your take again. Export or accept your work before reloading. The browser asks first if you have unexported fixes.
 
 ## Keyboard shortcuts
+
+Use **Undo** in the editor header, or press **Cmd+Z** on Mac or **Ctrl+Z** on Windows and Linux. Undo restores edits within the active session, including accepted fixes and their previews.
 
 Press **?** or click **Shortcuts** to see them in the app.
 

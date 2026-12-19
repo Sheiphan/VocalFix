@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=15">
+  <link rel="stylesheet" href="app.css?v=17">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -73,6 +73,7 @@
   </div>
 
   <div class="header-actions">
+    <button class="btn ghost" id="btnUndo" type="button" aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" title="Undo" hidden disabled>Undo</button>
     <button class="btn ghost" id="newSession" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> New session</button>
     <button class="btn ghost" id="backEditor" hidden>Back to editor <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
     <button class="btn ghost" id="helpButton" aria-label="How it works" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>How it works</span></button>
@@ -176,7 +177,7 @@
         <span class="legend-tip hide-md">Scroll to pan · ⌘/Ctrl + scroll to zoom</span>
       </div>
     </div>
-    <div class="guide" id="guide"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span id="guideText"></span></div>
+    <div class="guide" id="guide"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span id="guideText"></span><button class="inline-link" id="btnRemovePin" type="button" title="Remove the selected timing pin (Backspace)" hidden>Remove pin</button></div>
     <div id="hover" aria-hidden="true"></div>
   </section>
 
@@ -309,17 +310,36 @@
 
   </div>
   <aside id="inspector" aria-label="Review and export">
-    <section class="panel grow" id="pList" aria-label="Issues, marks and fixes">
+    <section class="panel grow" id="pList" aria-label="Issues, marks, fixes and lyrics">
       <div class="queue-head"><h2>Review</h2><button class="icon-btn" id="prevIssue" title="Previous issue ([)" aria-label="Previous issue"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button><button class="icon-btn" id="nextIssue" title="Next issue (])" aria-label="Next issue"><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
       <div class="tabs" role="tablist" aria-label="Lists">
         <button class="tab active" type="button" role="tab" id="tabFlags" data-tab="flags" aria-selected="true" aria-controls="listFlags">Issues <b id="nFlags">0</b></button>
         <button class="tab" type="button" role="tab" id="tabMarks" data-tab="marks" aria-selected="false" aria-controls="listMarks">My marks <b id="nMarks">0</b></button>
         <button class="tab" type="button" role="tab" id="tabEdits" data-tab="edits" aria-selected="false" aria-controls="listEdits">Fixes <b id="nEdits">0</b></button>
+        <button class="tab" type="button" role="tab" id="tabLyrics" data-tab="lyrics" aria-selected="false" aria-controls="listLyrics">Lyrics</button>
       </div>
       <div class="progress" id="listProgress" hidden><div class="progress-text" id="progressText"></div><div class="progress-bar"><i id="progressFill"></i></div></div>
       <div class="list" id="listFlags" role="tabpanel" aria-labelledby="tabFlags"></div>
       <div class="list" id="listMarks" role="tabpanel" aria-labelledby="tabMarks" hidden></div>
       <div class="list" id="listEdits" role="tabpanel" aria-labelledby="tabEdits" hidden></div>
+      <div class="list" id="listLyrics" role="tabpanel" aria-labelledby="tabLyrics" hidden>
+        <form id="lyricsForm">
+          <label for="lyricsText">Paste the lyrics</label>
+          <textarea id="lyricsText" dir="auto" rows="5" maxlength="12000" required></textarea>
+          <div class="lyrics-controls">
+            <label for="lyricsLanguage">Language</label>
+            <select id="lyricsLanguage">
+              <option value="auto">Auto / mixed</option>
+              <option value="en">English</option>
+              <option value="hi">Hindi</option>
+            </select>
+            <button class="btn" type="submit" id="alignLyrics">Align words</button>
+          </div>
+        </form>
+        <p class="hint" id="lyricsStatus" role="status"></p>
+        <section id="lyricSuggestions" aria-label="Word timing suggestions" hidden></section>
+        <div id="lyricsResults"></div>
+      </div>
       <div class="list-actions" id="flagActions"><button class="btn full" type="button" id="btnFixAll" disabled title="Preview a fix for every remaining issue at once (Shift+P)">Preview all issues</button></div>
     </section>
 
@@ -363,6 +383,6 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

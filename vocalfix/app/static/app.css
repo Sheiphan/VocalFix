@@ -845,3 +845,38 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 }
 .reduce-motion *, .reduce-motion *::before { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+
+#lyricsForm { display: grid; gap: 7px; }
+#lyricsText {
+  width: 100%;
+  resize: vertical;
+  padding: 7px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.lyrics-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.lyrics-controls .btn { margin-left: auto; }
+.lyrics-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.lyrics-table th, .lyrics-table td { padding: 5px 3px; text-align: left; border-bottom: 1px solid var(--line); }
+.lyrics-table tbody th { font-weight: 500; overflow-wrap: anywhere; }
+.lyrics-table .text-btn { padding: 0; text-align: left; }
+.lyrics-table small { display: block; }
+
+#lyricSuggestions { margin: 8px 0; }
+#lyricSuggestions h3 { margin: 0 0 6px; font-size: 12px; }
+.lyric-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.lyric-suggestion > div { min-width: 0; overflow-wrap: anywhere; }
+.lyric-suggestion small { display: block; }
+.lyric-suggestion .btn { flex-shrink: 0; }
