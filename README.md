@@ -1,69 +1,102 @@
 # VocalFix
 
-VocalFix is a local vocal pitch editor for isolated singing takes. It flags parts worth checking, lets you move individual notes or match a cover reference, and exports the edited take as a WAV for your DAW.
+**The right notes. Still your voice.**
 
-New to VocalFix? The **[user guide](guide/USER_GUIDE.md)** walks through every feature with screenshots.
+VocalFix is a local vocal editor for singers who want to tune a performance without losing the details that make it theirs. Correct pitch and timing, follow the melody of a reference vocal, and listen to every change before you commit to it.
 
-## Run locally
+[Get started](#get-started) · [Features](#features) · [User guide](guide/USER_GUIDE.md) · [Development](#development) · [Model licenses](#model-sources-and-licenses)
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run these commands from the project folder. The project uses Python 3.11.
+![VocalFix pitch editor showing a vocal waveform, reference and corrected pitch curves, and the review panel](assets/vocalfix-editor.png)
+
+## Why VocalFix?
+
+Pitch correction is not just about putting every note on a grid. A slide into a note, a little vibrato, or a deliberate change in timing can be part of the performance. VocalFix helps you find places to listen again and gives you room to decide what to change.
+
+Use it to polish an isolated vocal, adjust individual notes, or compare a cover against an isolated reference vocal. Your audio is processed locally; the editor runs in your browser on your own machine.
+
+## Features
+
+- **Pitch editing with control** — correct toward the song key or a reference, move notes by hand, or draw a custom pitch curve.
+- **Reference-guided covers** — align your take with a reference vocal and aim for its notes or full pitch curve. Preserve some of your own movement when using reference notes.
+- **Keep your expression** — adjust correction strength, vibrato, drift, note entry and exit; protect phrases you want to leave alone.
+- **Timing edits** — pin syllables that are already in time and move the ones that need attention. You can edit timing on its own or alongside pitch.
+- **Listen before accepting** — compare the original and fixed take, review suggested fixes in batches, and check potential artifacts after rendering.
+- **Hear it in context** — add a backing track, see detected beats, and use a click while editing. Export your vocal as a WAV for your DAW.
+- **Optional lyric alignment** — paste English or Hindi lyrics to estimate word timings and preview timing suggestions against a reference.
+- **Undo editor changes** — use the Undo button, Cmd+Z, or Ctrl+Z to step back through edits in the current session.
+- **Multiple renderers** — compare HiFiGAN, TD-PSOLA, and the optional experimental SoulX-Singer renderer.
+
+## Get started
+
+### Requirements
+
+- [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+- Python 3.11. The project uses `uv` to manage its Python environment and dependencies.
+- An internet connection for initial dependency and model downloads. The base models require approximately 276 MiB of download space.
+- An isolated vocal recording. For cover matching, use an isolated reference vocal on a similar timeline; a full mixed song is not the intended reference input.
+
+### Install and run
 
 ```sh
+git clone https://github.com/Sheiphan/VocalFix.git
+cd VocalFix
 uv sync --locked
 uv run --locked python scripts/setup_models.py
 uv run --locked python -m vocalfix.app
 ```
 
-The installer downloads about 276 MiB of files for RMVPE, GAME and PC-NSF-HiFiGAN into `models/`. TD-PSOLA is available through the Python dependencies. The app opens [the editor](http://127.0.0.1:8770/) in your browser. On macOS you can also double-click [VocalFix.command](VocalFix.command) after setup.
+Open [localhost:8770](http://127.0.0.1:8770/) in your browser if it does not open automatically. On macOS, you can also double-click `VocalFix.command` after setup.
 
-To add the experimental SoulX-Singer renderer, run the following command and restart the app. It adds about 1.4 GiB.
+Model setup verifies downloaded files against pinned hashes. To check installed base models offline, run `uv run --locked python scripts/setup_models.py --check`. Set `VOCALFIX_MODELS_DIR` before setup and launch to use a different model directory. See the [model manifest](scripts/models.json) for sources and hashes.
+
+### Your first edit
+
+1. Open **New session**, add your isolated vocal, and select **Analyse take**. To make a cover, add an isolated **Reference vocal** before analysing.
+2. Choose a suggested issue or select a region on the timeline. Pick a target: song key, reference, your own notes, a drawn line, or **Keep pitch** for timing-only edits.
+3. Select **Preview fix**. Compare the original and fixed audio, adjust strength and expression, and accept or discard the result. Protect any phrase you want batch fixes to leave alone.
+4. Add a backing track if you want to listen in context, then select **Export WAV**. The export is a mono, 44.1 kHz, 24-bit vocal, starting at the same timeline position as your take; the backing track is not included.
+
+For a detailed walkthrough, screenshots, keyboard shortcuts, and explanations of the editing tools, see the **[user guide](guide/USER_GUIDE.md)**.
+
+## Optional models
+
+### Lyric alignment
+
+Download the multilingual Whisper model (approximately 461 MiB):
+
+```sh
+uv run --locked python scripts/setup_models.py --with-lyrics
+```
+
+In **Review → Lyrics**, paste the words, select English or Hindi, and choose **Align words**. Hindi supports Devanagari and common romanized spellings. Auto / mixed selects Hindi when the supplied lyrics contain Devanagari and English otherwise. Estimates, unmatched words, ambiguous repeats, and low-confidence results are presented for review; recognition can also flag extra words. Alignment runs locally and results are available in the current editor session. With a reference loaded, **Timing suggestions** lets you preview a word shift, adjust its timing pin, and accept or discard the change.
+
+### Experimental SoulX-Singer renderer
 
 ```sh
 uv run --locked python scripts/setup_models.py --with-soulx
 ```
 
-Setup checks SHA-256 hashes and downloads missing files. Add `--check` to verify installed files offline. Set `VOCALFIX_MODELS_DIR` before setup and launch to use a different model directory. The [model manifest](scripts/models.json) lists the pinned downloads, file locations and hashes.
+Restart the app after setup. The optional download adds approximately 1.4 GiB. SoulX-Singer re-synthesizes the vocal using a voice sample from your take and can take longer to render.
 
 ## Apple Silicon Mac beta
 
-After setup, install Xcode Command Line Tools and run the following command to build a personal macOS 13+ app with its own Python runtime and local models. Add `--with-soulx` to include the optional models after installing them.
+After completing setup and installing Xcode Command Line Tools, build a personal macOS 13+ app with its own Python runtime and local models:
 
 ```sh
 uv run --locked python scripts/build_macos_app.py
 ```
 
-Open `dist/VocalFix.app` in Finder. Use **Reopen last session** on the next launch to continue editing. The app saves sessions in `~/Library/Application Support/VocalFix` and caches in `~/Library/Caches/VocalFix`. Use `--replace` to rebuild an existing beta.
+Open `dist/VocalFix.app` in Finder. Add `--with-soulx` or `--with-lyrics` to the build command to include the corresponding models after installing them; use `--replace` to rebuild an existing beta. The app supports **Reopen last session**, saves sessions in `~/Library/Application Support/VocalFix`, and keeps caches in `~/Library/Caches/VocalFix`.
 
-## Repair a take
+## Local files and sessions
 
-A quick reference follows. For step-by-step instructions with screenshots, see the [user guide](guide/USER_GUIDE.md).
-
-1. Choose **Browse files** or drop an isolated vocal onto **New session**, then press **Analyse take**. For a cover, add the reference before analysing. Use **How it works** for a quick tour.
-2. Pick an issue in **Review** or drag across the timeline with **Select**. In **Pitch correction**, choose **Song key**, **Reference**, **My notes**, **Drawn line** or **Keep pitch** (timing only). To set a note yourself, use **Move notes** (N) and drag it vertically. Hold Shift for fine adjustments. To draw the pitch you want, use **Draw** (G) and drag across the roll. The stroke becomes a line of points you can drag. Double-click the line to add a point, Alt-click a point to delete it, Alt-drag to smooth, and press Backspace to delete the selected line. **Snap** pulls points to semitones in your take's tuning. The ends of a drawn line blend into what you sang, and a drawn line starts at 100% strength.
-3. Click **Preview fix**. Use **Before** and **After** (or press **C**) to switch between your take and the fix without losing your place. Fixes start at 80% **Strength**. Move the preview's **Strength** slider, or press **,** and **.**, to ease the correction until your own slides come back. The dashed green line shows the new target right away, and the audio updates a moment later without losing your place. The card shows which strength you are hearing. **Accept** adds the fix to **Fixes** and enables export. **Discard** restores the accepted version. Click an accepted fix to adjust it, or remove it from the **Fixes** tab.
-4. Click **Export WAV** to download the full mono, 44.1 kHz, 24-bit file from the same timeline start as the take. Under **File name and folder**, you can also enter your DAW project's audio folder to save an extra copy there.
-
-In **Pitch correction**, open **Renderer** and choose **HiFiGAN** (recommended), **TD-PSOLA**, or **SoulX-Singer (experimental)**. While reviewing a preview, click a renderer in **Compare** or press **R** to cycle through them on the same target pitch and range. **Accept** saves the previewed renderer with that fix. SoulX-Singer uses eight inference steps and a voice sample from your take. It can take longer as it re-synthesizes the vocal.
-
-Use **Preview fixes for N remaining issues** to review a batch. Issues on the same phrase become one fix. Click a phrase in the preview card (or press **[** and **]**) to loop it with a little context. **Keep** or **Skip** each phrase (**X**), or use **Adjust** to give one phrase its own strength or settings, then accept the kept fixes. To keep a slide, run or ad-lib as you sang it, select it and choose **Protect this phrase**: batch passes leave it alone. Protected phrases are listed under **My marks**.
-
-Under **Expression & glide**, you can change parts of your own movement separately. **Vibrato** scales your vibrato (0% removes it, 150% deepens it). **Drift** keeps or flattens slow drift through a note while keeping the vibrato. **Entry** and **Exit** soften the scoop into each note or the fall at its end. While a preview is open, every setting under **Adjust settings** applies to what you are hearing, and the audio updates in place. While you preview a drawn line, dragging its points does the same.
-
-To move a word onto the beat, use **Timing** (T). Click to pin the syllables that are already in time: a pin snaps to the nearest consonant or note attack, and Shift places it freely. Then drag a late or early syllable left or right. The pins either side hold, and so do the pauses at each end of the phrase. Vowels and pauses stretch or shrink to make room. Consonants and the start of each sung note play at their own speed, so they stay crisp. Alt-click removes a pin, and Backspace removes the selected one. A new set of pins selects **Keep pitch**, which changes timing only. Choose any other target to fix pitch and timing together: the pitch fix moves with its syllable. In the preview card, **Timing** sets how far each moved syllable goes, and dragging a pin while the preview loops updates the audio in place.
-
-After each preview, **Worth a listen** points out spots to check: sharp pitch joins your take did not have, places where the rendered pitch strays from the target, and peaks that clip or jump. Click one to loop it, then try **Smooth this join**, **Lower strength here** (eases just that spot, not the whole phrase) or **Keep original here**, or dismiss it if it sounds right. These are suggestions only, and dismissals are saved with your feedback to help tune them. Turn on **Rendered pitch** under the editor to see the pitch measured from the preview next to the target. Use **Show** to hide notes, the reference, issues or marks when the view gets busy.
-
-Add a **Backing** track at the top to hear a fix in the mix. Press **B** to switch it on or off and use the slider next to it for its level. It plays under **Mine** and **Fixed** on the take's timeline. VocalFix finds its beats: they show on the timeline, **Click** (K) plays a tick on each beat, and with **Snap** on a dragged timing pin lands on the nearest beat or half-beat. The backing is never exported. In the browser you need to add it again after reloading the page. The Mac app keeps it with the session, so **Reopen last session** brings it back.
-
-Press **Space** to play or stop the selected range using the last source you chose. With no selection, playback starts at the cursor. Press **L** to loop, **Z** to zoom to a phrase and **F** to fit the whole take. The counter shows each loop pass. Click the live spectrum above the waveform to reduce playback motion. Press **?** or click **Shortcuts** for the full keyboard map. **[** and **]** move between issues (or between phrases in a batch), **P** previews, **C** switches between before and after, **T** picks the Timing tool, **B** toggles the backing track, **K** the click, and **E** focuses Export WAV.
-
-For a cover, add an isolated **Reference vocal** before pressing **Analyse**. Use **Reference** in the playback controls to hear the section aligned to your selection. Switching between **Mine**, **Reference** and **Fixed** during playback keeps your place. The **Reference** pitch target offers **Reference notes** (the default, with some of your own movement preserved) and **Full pitch curve** (including the reference's slides and vibrato). A lead vocal stem on a similar timeline works best.
-
-Use **Dismiss** on an issue, **Mark a problem in this selection** on a selection, or **Rate this fix** to save feedback. In the browser version, feedback goes to `outputs/app/feedback.jsonl` and sessions go to `outputs/app/<session>/`. After restarting the browser server, open and analyse the audio again to start a new session.
+The browser editor stores sessions under `outputs/app/<session>/` and feedback in `outputs/app/feedback.jsonl`. After restarting the browser server, open and analyse the audio again to start a new session. Backing tracks need to be added again after reloading the browser; the Mac app keeps them with saved sessions. Recordings, downloaded models, generated files, and app builds are excluded from Git.
 
 ## Development
 
-The browser editor and API live in [vocalfix/app](vocalfix/app). The processing code covers [analysis](vocalfix/analysis), [reference alignment](vocalfix/cover), [pitch targets](vocalfix/curve) and [rendering](vocalfix/render). The [model adapters](vocalfix/models) load the local weights. [desktop](desktop) contains the macOS wrapper. See [defaults.yaml](config/defaults.yaml) for analysis, repair and review-check settings.
+The browser editor and API are in [`vocalfix/app`](vocalfix/app). Audio processing is split across [analysis](vocalfix/analysis), [reference alignment](vocalfix/cover), [pitch targets](vocalfix/curve), and [rendering](vocalfix/render); [model adapters](vocalfix/models) load local weights. The [desktop wrapper](desktop) builds the Mac app, and [defaults.yaml](config/defaults.yaml) contains analysis and rendering settings.
+
+Run the tests or use the existing scripts from the project root:
 
 ```sh
 uv run --locked python -m pytest -q -rs
@@ -72,15 +105,20 @@ uv run --locked python scripts/repair.py /path/to/vocal.wav --region 1.0-1.8
 uv run --locked python scripts/cover.py /path/to/mine.wav /path/to/reference.wav --mode both
 ```
 
-The scripts write audio, reports and plots under `outputs/`. Git ignores recordings, generated files, downloaded weights, local test data, virtual environments and app builds.
+The scripts write audio, reports, and plots under `outputs/`. They are individual development scripts; a unified agent-oriented CLI and skill are not yet provided.
 
-The synthetic tests run after `uv sync --locked`. The repair integration test also needs the base models and five local WAV clips from [GTSinger](https://huggingface.co/datasets/GTSinger/GTSinger). Under `test_audio/gtsinger/`, place `tenor1/0003.wav`, `tenor1/0005.wav`, `alto2/0002.wav`, `alto2/0004.wav` and `alto2/0005.wav`. Pytest skips this test when those inputs are missing.
+The synthetic tests run after `uv sync --locked`. The repair integration test also requires the base models and five local WAV clips from [GTSinger](https://huggingface.co/datasets/GTSinger/GTSinger): `tenor1/0003.wav`, `tenor1/0005.wav`, `alto2/0002.wav`, `alto2/0004.wav`, and `alto2/0005.wav`, placed under `test_audio/gtsinger/`. Pytest skips that test when the inputs are missing.
 
-## Model sources and credits
+## Model sources and licenses
 
-- The RMVPE adapter uses the pitch architecture from [RVC](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI). [MIT license](licenses/RVC-MIT.txt)
-- Note extraction follows the [GAME ONNX workflow](https://github.com/openvpi/GAME/releases/tag/v1.0.3).
-- The PC-NSF-HiFiGAN generator adapts [DiffSinger](https://github.com/openvpi/DiffSinger). [Apache 2.0 license](licenses/DiffSinger-Apache-2.0.txt)
-- The optional ONNX renderer follows [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer). [Apache 2.0 license](licenses/SoulX-Singer-Apache-2.0.txt)
+VocalFix builds on work from the following projects:
 
-Downloaded weights have their own terms. The installer includes the [OpenVPI vocoder release](https://github.com/openvpi/vocoders/releases/tag/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02) notices alongside its checkpoint. See `NOTICE.txt` in that model directory for the CC BY-NC-SA 4.0 terms.
+- [RVC](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) — RMVPE pitch architecture. [MIT license](licenses/RVC-MIT.txt).
+- [GAME](https://github.com/openvpi/GAME/releases/tag/v1.0.3) — note extraction workflow.
+- [DiffSinger](https://github.com/openvpi/DiffSinger) — PC-NSF-HiFiGAN generator architecture. [Apache 2.0 license](licenses/DiffSinger-Apache-2.0.txt).
+- [Whisper](https://github.com/openai/whisper) — optional multilingual model used for lyric alignment.
+- [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer) — optional ONNX renderer. [Apache 2.0 license](licenses/SoulX-Singer-Apache-2.0.txt).
+
+**Model weights and dependencies have their own terms, separate from the licenses for their source code.** The downloaded [OpenVPI vocoder checkpoint](https://github.com/openvpi/vocoders/releases/tag/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02) includes notices describing CC BY-NC-SA 4.0 terms; see `NOTICE.txt` in its model directory. Review all applicable terms for your intended use, especially before commercial use or redistribution.
+
+This repository does not currently include a license for the VocalFix project itself. The third-party license files above do not grant a license to the project as a whole.

@@ -28,10 +28,10 @@ import soundfile as sf
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from vocalfix import core
-from vocalfix.analysis import analyze
+from vocalfix.analysis import analyze, lyrics
 from vocalfix.analysis import notes as notesmod
 from vocalfix.analysis import pitch as pitchmod
 from vocalfix.analysis.notes import _dwell_centre
@@ -277,6 +277,27 @@ async def set_backing(sid: str, backing: UploadFile | None = File(None)):
 
 
 # ---------------------------------------------------------------- rendering
+class LyricsReq(BaseModel):
+    text: str = Field(max_length=12000)
+    language: Literal["en", "hi", "auto"] = "auto"
+
+
+@app.post("/api/session/{sid}/lyrics")
+def align_lyrics(sid: str, req: LyricsReq):
+    s = SESSIONS.get(sid)
+    if s is None:
+        _404()
+    words = lyrics.tokenize(req.text)
+    if not words:
+        raise HTTPException(400, "Paste some lyrics to align.")
+    if len(words) > lyrics.MAX_LYRIC_WORDS:
+        raise HTTPException(400, f"Align up to {lyrics.MAX_LYRIC_WORDS} words at a time.")
+    if not (core.MODELS / lyrics.CHECKPOINT).is_file():
+        raise HTTPException(503, "Install the lyric model with python scripts/setup_models.py --with-lyrics. "
+                                 "For the Mac beta, rebuild with --with-lyrics.")
+    return lyrics.align(words, s.take, s.orig, SR, req.language)
+
+
 class Spot(BaseModel):
     start: float
     end: float

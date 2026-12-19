@@ -72,6 +72,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "dist" / "VocalFix.app")
     parser.add_argument("--replace", action="store_true", help="replace an existing VocalFix beta bundle")
     parser.add_argument("--with-soulx", action="store_true", help="bundle the optional SoulX-Singer checkpoints")
+    parser.add_argument("--with-lyrics", action="store_true", help="bundle the optional lyric alignment model")
     args = parser.parse_args()
     output = args.output.expanduser().absolute()
     if sys.platform != "darwin" or platform.machine() != "arm64":
@@ -84,10 +85,12 @@ def main():
         info = output / "Contents" / "Info.plist"
         if not args.replace or not info.is_file() or plistlib.loads(info.read_bytes()).get("CFBundleIdentifier") != BUNDLE_ID:
             parser.error("Output exists. Use --replace for a previously generated VocalFix beta.")
-    models = [name for src in sources(args.with_soulx) for name in src["files"]]
+    models = [name for src in sources(args.with_soulx, args.with_lyrics) for name in src["files"]]
     missing = [name for name in models if not (MODEL_DIR / name).is_file()]
     if missing:
         setup = "python scripts/setup_models.py" + (" --with-soulx" if args.with_soulx else "")
+        if args.with_lyrics:
+            setup += " --with-lyrics"
         parser.error(f"Missing {missing[0]}. Run {setup} before building.")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".vocalfix-build-", dir=output.parent) as stage:

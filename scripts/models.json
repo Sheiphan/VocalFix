@@ -53,5 +53,13 @@
         "whisper_base/encoder_model.onnx": "7fcea817bb2be4d86729b521e5a7fcbec28fa743edfed67e882b33ff15852540"
       }
     }
+  ],
+  "lyrics": [
+    {
+      "url": "https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt",
+      "files": {
+        "whisper_lyrics/small.pt": "9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794"
+      }
+    }
   ]
 }

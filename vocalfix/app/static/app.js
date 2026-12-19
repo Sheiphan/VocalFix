@@ -33,10 +33,88 @@ const S = {
   cache: new Map(), heard: [], heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
   batchFocus: null, spot: null, protected: [],
   curves: [], curveFocus: null, snap: localStorage.getItem('vf_snap') === '1',     // drawn pitch lines
-  timings: [], timingFocus: null, beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
+  timings: [], timingFocus: null, lyricSuggestions: [], beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
   layers: { notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
+
+// History stores editable state, while rendered audio stays in the render cache.
+const undoHistory = [];
+const EDIT_STATE = ['edits', 'preview', 'manual', 'curves', 'timings', 'marks', 'protected'];
+const EDIT_CONTEXT = ['sel', 'selItem', 'editingId', 'selectionAnchor', 'noteFocus', 'curveFocus',
+  'timingFocus', 'batchFocus', 'spot', 'adjusting', 'tool'];
+let controlUndo = null;
+function editorSnapshot() {
+  if (!S.sess) return null;
+  return {
+    session: S.sess,
+    edits: structuredClone(Object.fromEntries(EDIT_STATE.map(key => [key, S[key]]))),
+    hiddenFlags: [...S.hiddenFlags],
+    dismissedChecks: [...S.dismissedChecks],
+    settings: getKnobs(),
+    method: getMethod(),
+    context: structuredClone(Object.fromEntries(EDIT_CONTEXT.map(key => [key, S[key]]))),
+    ratedId: ratedEdit?.id,
+  };
+}
+function updateUndoButton() {
+  const button = $('#btnUndo');
+  const available = undoHistory.at(-1);
+  button.hidden = $('#workspace').hidden;
+  button.disabled = !available || S.busy || !!drag;
+  button.title = available ? `Undo ${available.label} (⌘Z / Ctrl+Z)` : 'Undo (⌘Z / Ctrl+Z)';
+}
+const sameEditState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function rememberEdit(before, label) {
+  if (!before || before.session !== S.sess) return;
+  const after = editorSnapshot();
+  if (['edits', 'hiddenFlags', 'dismissedChecks', 'settings', 'method'].every(key => sameEditState(before[key], after[key]))) return;
+  undoHistory.push({ before, label });
+  if (undoHistory.length > 50) undoHistory.shift();
+  updateUndoButton();
+}
+function editorAction(label, run) {
+  return (...args) => {
+    const before = editorSnapshot();
+    const done = run(...args);
+    if (done instanceof Promise) return done.then(result => { rememberEdit(before, label); return result; });
+    rememberEdit(before, label);
+    return done;
+  };
+}
+async function undoEdit() {
+  const action = undoHistory.at(-1);
+  if (!action || S.busy || drag || $('#workspace').hidden || action.before.session !== S.sess) return;
+  const target = action.before;
+  const { edits, preview, protected: protectedRanges } = target.edits;
+  const changedAccepted = !sameEditState(S.edits, edits);
+  const persist = desktop && (changedAccepted || !sameEditState(S.protected, protectedRanges));
+  const key = renderKey(applyPreview(edits, kept(preview)).map(wire), preview.length > 0);
+  if (key !== S.heardKey || persist) {
+    if (!await renderEdits(edits, preview, 'Undoing edit…', persist, protectedRanges)) return;
+  } else {
+    clearTimeout(liveTimer);
+    ++renderSeq;
+  }
+
+  undoHistory.pop();
+  Object.assign(S, target.edits, target.context, {
+    hiddenFlags: new Set(target.hiddenFlags), dismissedChecks: new Set(target.dismissedChecks), pending: false,
+  });
+  if (changedAccepted) {
+    S.exported = false;
+    $('#expResult').replaceChildren();
+  }
+  setKnobs(target.settings);
+  setMethod(target.method);
+  setTool(target.context.tool);
+  if (S.sel) revealRange(S.sel.a, S.sel.b);
+  showRate([...S.preview, ...S.edits].find(edit => edit.id === target.ratedId));
+  refreshAll();
+  updateUndoButton();
+  toast(`Undid ${action.label}.`);
+}
+$('#btnUndo').onclick = undoEdit;
 
 // ------------------------------------------------------------------ layout
 const cv = $('#cv'), g = cv.getContext('2d');
@@ -69,6 +147,7 @@ function busy(on, text) {
   $('header').inert = $('#welcome').inert = $('main').inert = on;
   if (text) $('#busyText').textContent = text;
   $('#busy').hidden = !on;
+  updateUndoButton();
 }
 async function api(path, body, isForm) {
   const r = await fetch(path, body ? { method: 'POST', body: isForm ? body : JSON.stringify(body), headers: isForm ? {} : { 'Content-Type': 'application/json' } } : {});
@@ -286,6 +365,7 @@ function setView(hasSession) {
   $('#workspace').hidden = !hasSession;
   $('#sessionFiles').hidden = $('#newSession').hidden = !hasSession;
   $('#backEditor').hidden = hasSession || !S.sess;
+  updateUndoButton();
 }
 
 $('#newSession').onclick = () => {
@@ -325,11 +405,14 @@ async function loadSession(d, files = { take: null, orig: null }) {
     sess: d, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
     cache: new Map(), heard: edits, heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
     batchFocus: null, spot: null, protected: d.protected || [], curves: [], curveFocus: null,
-    timings: [], timingFocus: null, beats: d.backing?.beats?.beats || null, sung: rendered?.sung ?? null, timed: rendered?.timed ?? [],
+    timings: [], timingFocus: null, lyricSuggestions: [], beats: d.backing?.beats?.beats || null, sung: rendered?.sung ?? null, timed: rendered?.timed ?? [],
     planRegions: rendered?.regions ?? [], manual: {}, marks: [], hiddenFlags: new Set(),
     sel: null, selItem: null, selectionAnchor: null, noteFocus: null, playhead: 0, lastSource: 'take', bufs,
     files: { ...files }, loaded: { ...files }, exported: false, adjusting: false,
   });
+  undoHistory.length = 0;
+  controlUndo = null;
+  renderLyricSuggestions();
   setView(true);
   resize();                                  // the canvas was hidden until now: measure it before fitting
   const p = d.peaks;
@@ -341,6 +424,10 @@ async function loadSession(d, files = { take: null, orig: null }) {
   setMethod('auto');
   showRate(false);
   activateTab(edits.length ? 'edits' : 'flags');
+  $('#lyricsForm').reset();
+  for (const field of $('#lyricsForm').elements) field.disabled = false;
+  $('#lyricsStatus').textContent = '';
+  $('#lyricsResults').replaceChildren();
   $('#expResult').replaceChildren();
   $('#expName').value = '';
   $('#exportOptions').open = false;
@@ -759,7 +846,7 @@ function curveChanged(curve) {
       if (ratedEdit) ratedEdit = S.preview[0];
       S.sel = { a, b };
       scheduleLive(250);
-    } else toast('Nothing is drawn here any more. Draw again, or Discard the preview.', 3600);
+    } else closeInvalidPreview('No drawn line left. Preview closed.');
   } else if (curve) {
     const editing = S.edits.find(e => e.id === S.editingId);
     if (!editing || !(a0 < editing.end && b0 > editing.start)) S.editingId = null;
@@ -860,11 +947,20 @@ function removeAnchor(group, index) {
   S.timingFocus = null;
   timingChanged(S.timings.includes(group) ? group : null, group);
 }
+function deleteFocusedPin() {
+  const group = S.timings.find(g => g.id === S.timingFocus?.id);
+  if (!group) return;
+  const index = S.timingFocus.index;
+  const accepted = S.edits.find(edit => group.id === edit.id + '-t');
+  removeAnchor(group, index);
+  if (!S.busy) toast(accepted && !movedPins(group)
+    ? 'To remove the accepted timing change, remove its fix under Review → Fixes.'
+    : 'Timing pin removed.');
+}
+$('#btnRemovePin').onclick = editorAction('delete timing pin', deleteFocusedPin);
+
 function deleteFocused() {
-  if (S.timingFocus) {
-    const group = S.timings.find(g => g.id === S.timingFocus.id);
-    if (group) { removeAnchor(group, S.timingFocus.index); return toast('Timing pin removed.'); }
-  }
+  if (S.tool === 'timing' && S.timingFocus) return deleteFocusedPin();
   if (S.curveFocus) return deleteFocusedCurve();
   toast(S.tool === 'timing' ? 'Click a timing pin to select it first.' : 'Click a drawn line or a timing pin to select it first.');
 }
@@ -875,7 +971,10 @@ function timingChanged(group, removed = group, fresh = false) {
   if (live && span && span.start < live.end && span.end > live.start) {
     const a = Math.min(live.start, group?.start ?? live.start), b = Math.max(live.end, group?.end ?? live.end);
     const groups = timingsIn(a, b);
-    if (!groups.length && live.method === 'timing') toast('No timing pins left here. Pin again, or Discard the preview.', 3600);
+    if (!groups.some(movedPins) && live.method === 'timing') {
+      S.editingId = S.edits.some(edit => edit.id === live.id) ? live.id : null;
+      closeInvalidPreview('No moved timing pins left. Preview closed.');
+    }
     else {
       S.preview = [{ ...live, start: +a.toFixed(3), end: +b.toFixed(3), anchors: wireAnchors(groups), timing: live.timing ?? 1 }];
       if (ratedEdit) ratedEdit = S.preview[0];
@@ -1002,7 +1101,7 @@ cv.addEventListener('wheel', e => {
 }, { passive: false });
 
 // ------------------------------------------------------------------ mouse: select, seek, move notes, pick issues
-let drag = null;
+let drag = null, gestureUndo = null;
 function noteAt(x, y) {
   const t = xt(x), c = yc(y);
   return S.sess.notes.find(n => n.centre != null && t >= n.start && t <= n.end && Math.abs((S.manual[n.i] ?? n.centre) - c) <= 60);
@@ -1020,6 +1119,7 @@ cv.addEventListener('pointerdown', e => {
   const x = e.offsetX, y = e.offsetY;
   if (inLane(y)) { const f = flagAt(x); if (f) { pickFlag(f); return; } }
   cv.setPointerCapture(e.pointerId);
+  gestureUndo = S.tool === 'select' ? null : editorSnapshot();
   if (S.tool === 'notes' && y > rollTop()) {
     const n = noteAt(x, y);
     if (n) { S.noteFocus = n.i; drag = { kind: 'note', n, y0: y, c0: S.manual[n.i] ?? n.centre }; draw(); return; }
@@ -1101,9 +1201,21 @@ cv.addEventListener('pointermove', e => {
       : S.tool === 'timing' && y < rollBot() ? (anchorAt(x) ? (e.altKey ? 'not-allowed' : 'ew-resize') : 'cell') : 'crosshair';
   } else if (!drag) $('#hover').style.display = 'none';
 });
-cv.addEventListener('pointerup', e => {
+function finishCanvasEdit(e) {
+  const before = gestureUndo;
+  gestureUndo = null;
+  const label = S.tool === 'timing' ? 'timing pin change' : S.tool === 'draw' ? 'pitch curve change' : 'note move';
+  try {
+    finishCanvasGesture(e);
+  } finally {
+    rememberEdit(before, label);
+    updateUndoButton();
+  }
+}
+function finishCanvasGesture(e) {
   if (!drag) return;
   const d = drag; drag = null;
+  if (e.type === 'pointercancel' && ['sel', 'stroke'].includes(d.kind)) { draw(); return; }
   if (d.kind === 'point') { if (d.moved) curveChanged(d.curve); return; }
   if (d.kind === 'anchor') {
     if (d.moved || d.created) timingChanged(d.group, d.group, d.created && d.group.anchors.length === 1);
@@ -1128,9 +1240,10 @@ cv.addEventListener('pointerup', e => {
   }
   if (d.kind === 'note' && d.moved) manualCandidate();
   if (d.kind === 'sel' && S.play?.loop && hasSelection()) play(S.play.src, S.sel.a, S.sel.b);
-});
-cv.addEventListener('pointercancel', () => { drag = null; });
-cv.addEventListener('dblclick', e => {
+}
+cv.addEventListener('pointerup', finishCanvasEdit);
+cv.addEventListener('pointercancel', finishCanvasEdit);
+cv.addEventListener('dblclick', editorAction('edit note or curve', e => {
   if (S.tool === 'draw' && S.sess) {
     const hit = !pointAt(e.offsetX, e.offsetY) && lineAt(e.offsetX, e.offsetY);
     if (!hit) return;
@@ -1141,7 +1254,7 @@ cv.addEventListener('dblclick', e => {
   }
   if (S.tool !== 'notes' || !S.sess) return;
   const n = noteAt(e.offsetX, e.offsetY); if (n && S.manual[n.i] != null) { delete S.manual[n.i]; manualCandidate(); draw(); toast('Note reset to what you sang.'); }
-});
+}));
 function hover(x, y, txt) {
   const h = $('#hover'); h.textContent = txt; h.style.display = 'block';
   const r = h.getBoundingClientRect();
@@ -1450,6 +1563,20 @@ function applyLive(change) {
 }
 // Drift, entry and exit reshape your own notes, so they apply to Song key and My notes. Vibrato also scales the
 // movement kept on a drawn line or reference notes; the reference's full curve brings its own vibrato.
+const editControls = '#repairControls input, #repairControls select, #kLive, #kLiveTiming';
+function beginControlUndo(event) {
+  const control = event.target.closest(editControls) || event.target.closest('label')?.control;
+  if (control?.matches(editControls) && !control.disabled) controlUndo = { control, before: editorSnapshot() };
+}
+document.addEventListener('pointerdown', beginControlUndo, true);
+document.addEventListener('keydown', event => {
+  if (!event.metaKey && !event.ctrlKey && !event.altKey) beginControlUndo(event);
+}, true);
+document.addEventListener('change', event => {
+  if (controlUndo?.control !== event.target) return;
+  rememberEdit(controlUndo.before, 'settings change');
+  controlUndo = null;
+});
 function updateExpressionControls() {
   const method = getMethod(), ownNotes = method === 'auto' || method === 'manual';
   for (const selector of ['#kDrift', '#kEntry', '#kExit', '#kLanding']) $(selector).disabled = !ownNotes;
@@ -1560,6 +1687,7 @@ function updateSel() {
     item.classList.toggle('sel', !!active);
     item.querySelector('.item-main').setAttribute('aria-pressed', !!active);
   }
+  updateLyricSuggestionButtons();
   updateGuide();
 }
 function updateReview() {
@@ -1606,6 +1734,7 @@ $('#prevIssue').onclick = () => browseFlag(-1);
 $('#nextIssue').onclick = () => browseFlag(1);
 function updateGuide() {
   const guide = $('#guide'), text = $('#guideText');
+  $('#btnRemovePin').hidden = S.tool !== 'timing' || !S.timings.some(group => group.id === S.timingFocus?.id);
   if (!S.sess) return;
   const kbd = k => el('kbd', null, k), b = t => el('b', null, t);
   guide.classList.toggle('is-review', S.preview.length > 0);
@@ -1682,9 +1811,9 @@ function applyPreview(accepted, preview) {
   const byId = new Map([...accepted, ...preview].map(edit => [edit.id, edit]));
   return [...byId.values()];
 }
-function saveAccepted(edits) {
+function saveAccepted(edits, protectedRanges = S.protected) {
   if (!desktop) return Promise.resolve();
-  return api(`/api/desktop/session/${S.sess.sid}/save`, { edits: edits.map(wire), protected: S.protected });
+  return api(`/api/desktop/session/${S.sess.sid}/save`, { edits: edits.map(wire), protected: protectedRanges });
 }
 // Every render goes through here. Results are cached by their edits, so going back to a strength you already
 // heard (say 80% after trying 100%) swaps instantly. A newer request makes older ones moot, here and on the server.
@@ -1695,10 +1824,11 @@ async function fetchRender(edits, review) {
   const hit = S.cache.get(key);
   if (hit) { S.cache.delete(key); S.cache.set(key, hit); return hit; }
   if (!edits.length) return { key, edits, buffer: null, plan: null, regions: [], checks: [], measured: null, sung: null, timed: [] };
-  const seq = ++renderSeq;
-  const rendered = await api(`/api/session/${S.sess.sid}/render`, { edits, review, seq });
-  if (rendered.superseded) return null;
+  const session = S.sess, seq = ++renderSeq;
+  const rendered = await api(`/api/session/${session.sid}/render`, { edits, review, seq });
+  if (rendered.superseded || session !== S.sess) return null;
   const result = { ...rendered, key, edits, buffer: await loadBuf(rendered.url) };
+  if (session !== S.sess) return null;
   S.cache.set(key, result);
   while (S.cache.size > CACHE_SIZE) S.cache.delete(S.cache.keys().next().value);
   return seq === renderSeq ? result : null;
@@ -1724,15 +1854,16 @@ function applyRender(result) {
   S.timed = result.timed || [];
   if (was?.src === 'render') S.bufs.render ? play('render', was.ta, was.tb, was.at) : stop();
 }
-async function renderEdits(accepted, preview, message = 'Rendering the fix…', persist = false) {
+async function renderEdits(accepted, preview, message = 'Rendering the fix…', persist = false, protectedRanges = S.protected) {
   const edits = applyPreview(accepted, kept(preview)).map(wire);
   stop();
   clearTimeout(liveTimer);
+  ++renderSeq; // Invalidate in-flight live renders even when this result is cached.
   busy(true, edits.some(edit => edit.engine === 'soulx') ? 'Rendering with SoulX-Singer. This can take a while…' : message);
   try {
     const result = await fetchRender(edits, preview.length > 0);
     if (!result) return false;
-    if (persist) await saveAccepted(accepted);
+    if (persist) await saveAccepted(accepted, protectedRanges);
     applyRender(result);
     S.edits = accepted;
     S.preview = preview;
@@ -1751,6 +1882,22 @@ function endReview() {
   S.dismissedChecks.clear();
 }
 
+async function closeInvalidPreview(message) {
+  S.preview = [];
+  endReview();
+  showRate(null);
+  const restoring = renderEdits(S.edits, [], 'Restoring accepted fixes…');
+  refreshAll();
+  if (await restoring) toast(message);
+  else {
+    // The old render contains the deleted target. Never leave it available as Fixed.
+    delete S.bufs.render;
+    S.lastSource = 'take';
+    Object.assign(S, { plan: null, planRegions: [], heard: [], heardKey: null, sung: null, timed: [] });
+  }
+  refreshAll();
+}
+
 // ------------------------------------------------------------------ live strength while reviewing
 let liveTimer;
 function scheduleLive(delay) {
@@ -1761,16 +1908,19 @@ function scheduleLive(delay) {
   draw();
 }
 async function renderLive() {
-  if (!S.preview.length) return;
+  if (!S.preview.length || S.busy) return;
+  const session = S.sess;
   const edits = renderSet();
   try {
     const result = await fetchRender(edits, true);
-    if (result && S.preview.length && result.key === renderKey(renderSet(), true)) applyRender(result);
+    if (result && S.sess === session && !S.busy && S.preview.length && result.key === renderKey(renderSet(), true)) applyRender(result);
   } catch (error) {
     toast('Could not update the preview. ' + error.message, 6000);
   } finally {
-    S.pending = !!S.preview.length && renderKey(renderSet(), true) !== S.heardKey;
-    if (S.preview.length) { refreshLists(); updateReview(); highlightPlay(); draw(); }
+    if (S.sess === session && !S.busy && S.preview.length) {
+      S.pending = renderKey(renderSet(), true) !== S.heardKey;
+      refreshLists(); updateReview(); highlightPlay(); draw();
+    }
   }
 }
 const scopeEdits = () => S.batchFocus ? S.preview.filter(edit => edit.id === S.batchFocus) : kept(S.preview);
@@ -1789,10 +1939,12 @@ function setLiveStrength(value, delay = 0) {
   scheduleLive(delay);
 }
 function updateEdit(id, change) {
+  const before = editorSnapshot();
   S.preview = S.preview.map(edit => edit.id === id ? { ...edit, ...change } : edit);
   if (ratedEdit && S.preview.length === 1) ratedEdit = S.preview[0];
   if (S.preview.length === 1 || id === S.batchFocus) setKnobs(S.preview.find(edit => edit.id === id));   // Adjust settings shows what you hear
   scheduleLive(0);
+  rememberEdit(before, 'preview adjustment');
 }
 function updateLive() {
   if (!S.preview.length) return;
@@ -1847,10 +1999,12 @@ $('#kLiveTiming').oninput = () => { $('#kLiveTimingOut').textContent = pct(+$('#
 $('#kLiveTiming').onchange = () => setLiveTiming(+$('#kLiveTiming').value, 200);
 $('#kLive').oninput = () => { $('#kLiveOut').textContent = pct(+$('#kLive').value); setLiveStrength(+$('#kLive').value, 650); };
 $('#kLive').onchange = () => setLiveStrength(+$('#kLive').value, 200);
-$$('[data-strength]').forEach(chip => chip.onclick = () => setLiveStrength(+chip.dataset.strength));
+$$('[data-strength]').forEach(chip => chip.onclick = editorAction('preview strength change', () => setLiveStrength(+chip.dataset.strength)));
 function nudgeStrength(step) {
   if (!S.preview.length) return;
+  const before = editorSnapshot();
   setLiveStrength((+$('#kLive').value || 0) + step, 350);
+  rememberEdit(before, 'preview strength change');
   toast(`Strength ${pct(+$('#kLive').value)}`, 1000);
 }
 
@@ -1923,9 +2077,11 @@ function unfocusBatch() {
 }
 $('#batchAll').onclick = unfocusBatch;
 function setSkip(id, skip) {
+  const before = editorSnapshot();
   S.preview = S.preview.map(edit => edit.id === id ? { ...edit, skip } : edit);
   scheduleLive(150);
   refreshLists();
+  rememberEdit(before, skip ? 'skip fix' : 'keep fix');
 }
 function browseBatch(direction) {
   const index = S.preview.findIndex(edit => edit.id === S.batchFocus);
@@ -1966,11 +2122,11 @@ function renderChecks() {
     const dismiss = el('button', 'icon-btn');
     dismiss.type = 'button'; dismiss.title = dismiss.ariaLabel = 'It sounds right: hide this';
     dismiss.append(icon('x', ''));
-    dismiss.onclick = () => {
+    dismiss.onclick = editorAction('dismiss advisory check', () => {
       S.dismissedChecks.add(checkKey(c));
       refreshAll();
       saveFeedback({ kind: 'check_dismissed', start: c.start, end: c.end, check: c, edit: edit ? wire(edit) : null });   // tunes the thresholds
-    };
+    });
     acts.append(dismiss);
     row.append(main, acts);
     return row;
@@ -2053,8 +2209,8 @@ async function auditionRenderer(engine) {
   refreshAll();
   if (resume) play('render', resume.ta, resume.tb, resume.at); else playPreview('render');
 }
-$$('[data-preview-renderer]').forEach(button => button.onclick = () => auditionRenderer(button.dataset.previewRenderer));
-$('#btnPreview').onclick = async () => {
+$$('[data-preview-renderer]').forEach(button => button.onclick = editorAction('renderer change', () => auditionRenderer(button.dataset.previewRenderer)));
+$('#btnPreview').onclick = editorAction('preview', async () => {
   const edit = buildCandidate();
   if (!edit) return;
   // Adjusting one phrase of a batch re-renders that phrase and keeps the rest of the batch as it was.
@@ -2067,8 +2223,9 @@ $('#btnPreview').onclick = async () => {
   if (inBatch) S.batchFocus = edit.id;
   refreshAll();
   playPreview('render');
-};
-$('#btnAccept').onclick = async () => {
+});
+
+$('#btnAccept').onclick = editorAction('accept fix', async () => {
   if (!S.preview.length || S.pending) return;
   const keep = kept(S.preview).map(({ skip, ...edit }) => edit), skipped = S.preview.length - keep.length;
   if (!keep.length) return toast('Every fix in this batch is skipped. Keep one, or Discard all.');
@@ -2101,17 +2258,24 @@ $('#btnAccept').onclick = async () => {
   refreshAll();
   const left = eligibleFlags().length;
   toast((count === 1 ? 'Fix accepted.' : `${count} fixes accepted.`) + (skipped ? ` ${skipped} skipped.` : '') + (left ? ` ${plural(left, 'issue')} left — press ] for the next.` : ' Ready to export.'), 3600, 'success');
-};
-$('#btnDiscard').onclick = async () => {
+});
+
+$('#btnDiscard').onclick = editorAction('discard preview', async () => {
   const discarded = S.preview;
   if (!discarded.length || !await renderEdits(S.edits, [], 'Restoring accepted fixes…')) return;
   clearManualTargets(discarded);
+  // Suggested pins are staged with the preview. Discard returns them to Review.
+  const suggested = discarded.filter(edit => edit.id.startsWith('lyric-') && !S.edits.some(e => e.id === edit.id));
+  S.timings = S.timings.filter(group => !suggested.some(edit => edit.id === group.id));
+  if (suggested.some(edit => edit.id === S.timingFocus?.id)) S.timingFocus = null;
+  if (suggested.some(edit => edit.id === S.editingId)) S.editingId = null;
   showRate(null);
   refreshAll();
   toast(discarded.some(edit => edit.method === 'curve') && S.curves.length ? 'Preview discarded. Your drawn line is still there: Backspace deletes it.'
     : discarded.some(hasTiming) && S.timings.length ? 'Preview discarded. Your timing pins are still there: Alt-click removes one.' : 'Preview discarded.');
-};
-$('#btnFixAll').onclick = async () => {
+});
+
+$('#btnFixAll').onclick = editorAction('batch preview', async () => {
   const settings = getKnobs();
   // Issues that overlap become one phrase: separate fixes stacked on the same note would sound identical,
   // so keeping or skipping one of them would change nothing you can hear.
@@ -2135,7 +2299,7 @@ $('#btnFixAll').onclick = async () => {
   const protectedCount = visibleFlags().filter(f => isProtected(f) && !fixedIds().has('f' + f.id)).length;
   if (protectedCount) toast(`${plural(protectedCount, 'protected phrase')} left as sung.`, 2600);
   $('#review').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-};
+});
 
 // ------------------------------------------------------------------ feedback
 let ratedEdit = null;
@@ -2166,7 +2330,9 @@ $('#rateSend').onclick = async () => {
   if (!S.rating && !comment) return toast('Choose thumbs up or down, or write a comment.');
   const edit = ratedEdit, rating = S.rating;
   if (!await saveFeedback({ kind: 'fix_rating', rating: rating || null, comment, start: edit.start, end: edit.end, edit })) return;
+  const before = editorSnapshot();
   edit.rating = rating;
+  rememberEdit(before, 'fix rating');
   if (ratedEdit === edit) showRate(null);
   refreshAll();
   toast('Thanks — feedback saved.', 2600, 'success');
@@ -2175,24 +2341,29 @@ $('#btnMark').onclick = async () => {
   if (!S.sel) return;
   const mark = { start: +S.sel.a.toFixed(3), end: +S.sel.b.toFixed(3), tag: $('#markTag').value, comment: $('#markComment').value };
   if (!await saveFeedback({ kind: 'problem_mark', ...mark })) return;
+  const before = editorSnapshot();
   S.marks.push(mark);
+  rememberEdit(before, 'add mark');
   $('#markComment').value = '';
   refreshAll();
   toast('Problem marked. Find it under My marks.', 2600, 'success');
 };
-$('#btnProtect').onclick = async () => {
+$('#btnProtect').onclick = editorAction('protect phrase', async () => {
   if (!hasSelection()) return;
   S.protected.push({ start: +S.sel.a.toFixed(3), end: +S.sel.b.toFixed(3) });
   await persistProtected();
   refreshAll();
   toast('Phrase protected. Preview All and batch passes will leave it as you sang it.', 3200, 'success');
-};
+});
+
 async function persistProtected() {
   try { await saveAccepted(S.edits); } catch (error) { toast('Could not save the protected phrases. ' + error.message, 6000); }
 }
 async function flagWrong(flag) {
   if (!await saveFeedback({ kind: 'flag_wrong', start: flag.start, end: flag.end, flag })) return;
+  const before = editorSnapshot();
   S.hiddenFlags.add(flag.id);
+  rememberEdit(before, 'dismiss issue');
   if (S.selItem === flag.id) { S.selItem = null; }
   refreshAll();
   toast('Issue dismissed. Thanks — this helps tune detection.', 2600, 'success');
@@ -2219,6 +2390,175 @@ $$('.tab').forEach(tab => {
     activateTab(next.dataset.tab); next.focus();
   };
 });
+const lyricStatus = {
+  unmatched: 'Unmatched',
+  ambiguous: 'Ambiguous repeat',
+  low_confidence: 'Check match',
+};
+
+function lyricTiming(timing, source) {
+  const cell = el('td');
+  if (timing.start == null) {
+    cell.textContent = lyricStatus[timing.status];
+    return cell;
+  }
+  const range = rangeLabel(timing.start, timing.end);
+  if (source === 'take') {
+    const listen = el('button', 'text-btn', range);
+    listen.type = 'button';
+    listen.setAttribute('aria-label', `Listen to ${timing.heard} at ${range}`);
+    listen.onclick = () => {
+      revealRange(timing.start, timing.end);
+      play('take', Math.max(0, timing.start - 0.12), Math.min(S.sess.duration, timing.end + 0.12));
+    };
+    cell.append(listen);
+  } else {
+    cell.append(range);
+  }
+  if (timing.status === 'low_confidence') cell.append(el('small', 'hint', lyricStatus[timing.status]));
+  cell.title = timing.forced ? `Aligned “${timing.heard}”` : `Heard “${timing.heard}”`;
+  return cell;
+}
+
+function lyricSuggestionState(suggestion) {
+  const { id, start, end } = suggestion;
+  if (S.edits.some(edit => edit.id === id)) return 'Accepted';
+  if (S.preview.some(edit => edit.id === id)) return 'Previewing';
+  // The timing renderer crossfades 60 ms beyond the held ends.
+  if (isProtected({ start: start - 0.06, end: end + 0.06 })) return 'Protected';
+  if (timingsIn(start, end).length || S.edits.some(edit => edit.anchors?.length && edit.start < end && edit.end > start)) {
+    return 'Overlaps timing pins';
+  }
+  return S.preview.length ? 'Finish current preview' : '';
+}
+
+function updateLyricSuggestionButtons() {
+  for (const [index, button] of $$('#lyricSuggestions button').entries()) {
+    const suggestion = S.lyricSuggestions[index];
+    const state = lyricSuggestionState(suggestion);
+    button.textContent = state || 'Preview';
+    button.setAttribute('aria-label', state
+      ? `Timing for ${suggestion.word} at ${fmt(suggestion.source)} · ${state}`
+      : `Preview timing for ${suggestion.word} at ${fmt(suggestion.source)}`);
+    button.disabled = !!state;
+  }
+}
+
+async function previewLyricSuggestion(suggestion) {
+  if (S.busy || lyricSuggestionState(suggestion)) return;
+  const { id, start, end, source, target } = suggestion;
+  const group = { id, start, end, anchors: [{ src: source, dst: target }] };
+  const edit = { ...getKnobs(), id, start, end, method: 'timing', targets: {}, timing: 1, anchors: wireAnchors([group]) };
+  if (!await renderEdits(S.edits, [edit], 'Rendering word timing…')) return;
+  S.timings = [...S.timings, group].sort((a, b) => a.start - b.start);
+  S.timingFocus = { id, index: 0 };
+  $('#kTiming').value = 1;
+  showKnob('#kTiming');
+  setTool('timing');
+  selectRange(start, end, null, 'timing', 0);
+  S.editingId = id;
+  S.adjusting = false;
+  $('#pSel').scrollTop = 0;
+  showRate(edit);
+  refreshAll();
+  playPreview('render');
+  $('#abAfter').focus({ preventScroll: true });
+}
+
+function renderLyricSuggestions(hasResults = false) {
+  const section = $('#lyricSuggestions');
+  section.hidden = !hasResults;
+  section.replaceChildren();
+  if (!hasResults) return;
+
+  section.append(el('h3', null, 'Timing suggestions'));
+  if (!S.lyricSuggestions.length) {
+    section.append(el('p', 'hint', S.sess.cover
+      ? 'No clear word timing differences to preview.'
+      : 'Add a reference vocal to compare word timing.'));
+    return;
+  }
+  for (const suggestion of S.lyricSuggestions) {
+    const { word, source, target, delta_ms } = suggestion;
+    const row = el('div', 'lyric-suggestion');
+    const info = el('div');
+    info.append(el('b', null, `“${word}” · ${Math.abs(delta_ms)} ms ${delta_ms < 0 ? 'late' : 'early'}`),
+      el('small', 'hint', `${fmt(source)} → ${fmt(target)}`));
+    const button = el('button', 'btn sm', 'Preview');
+    button.type = 'button';
+    button.onclick = editorAction('preview word timing', () => previewLyricSuggestion(suggestion));
+    row.append(info, button);
+    section.append(row);
+  }
+  updateLyricSuggestionButtons();
+}
+
+function showLyrics(result) {
+  S.lyricSuggestions = (result.suggestions || []).map(suggestion => ({
+    ...suggestion,
+    id: `lyric-${suggestion.index}-${Math.round(suggestion.source * 1000)}-${Math.round(suggestion.target * 1000)}`,
+  }));
+  renderLyricSuggestions(true);
+  const hasReference = !!S.sess.cover;
+  const table = el('table', 'lyrics-table');
+  table.setAttribute('aria-label', 'Aligned lyric word timings');
+  const header = table.createTHead().insertRow();
+  for (const label of hasReference ? ['Word', 'Take', 'Reference'] : ['Word', 'Take']) {
+    const th = el('th', null, label);
+    th.scope = 'col';
+    header.append(th);
+  }
+  const rows = table.createTBody();
+  for (const word of result.words) {
+    const row = rows.insertRow();
+    const spelling = el('th', null, word.word);
+    spelling.scope = 'row';
+    row.append(spelling, lyricTiming(word.take, 'take'));
+    if (hasReference) row.append(lyricTiming(word.reference, 'reference'));
+  }
+  const results = $('#lyricsResults');
+  results.replaceChildren(table);
+  for (const [label, extras, source] of [
+    ['Take', result.extra_take, 'take'], ['Reference', result.extra_reference, 'reference'],
+  ]) {
+    if (!extras?.length) continue;
+    const details = el('details', 'subpanel');
+    details.append(el('summary', null, `${label} · ${plural(extras.length, 'extra word')}`));
+    const extraTable = el('table', 'lyrics-table');
+    extraTable.setAttribute('aria-label', `${label} words outside the pasted lyrics`);
+    const body = extraTable.createTBody();
+    for (const word of extras) body.insertRow().append(el('td', null, word.heard), lyricTiming(word, source));
+    details.append(extraTable);
+    results.append(details);
+  }
+}
+
+$('#lyricsForm').onsubmit = async event => {
+  event.preventDefault();
+  const session = S.sess;
+  const text = $('#lyricsText').value.trim();
+  const status = $('#lyricsStatus');
+  if (!session || $('#alignLyrics').disabled) return;
+  if (!text) { status.textContent = 'Paste some lyrics to align.'; return; }
+  const language = $('#lyricsLanguage').value;
+  for (const field of $('#lyricsForm').elements) field.disabled = true;
+  status.textContent = 'Aligning words locally…';
+  S.lyricSuggestions = [];
+  renderLyricSuggestions();
+  $('#lyricsResults').replaceChildren();
+  try {
+    const result = await api(`/api/session/${session.sid}/lyrics`, { text, language });
+    if (S.sess !== session) return;
+    showLyrics(result);
+    const matched = result.words.filter(word => word.take.status === 'matched').length;
+    status.textContent = `${matched} of ${result.words.length} take words matched.`;
+  } catch (error) {
+    if (S.sess === session) status.textContent = error.message;
+  } finally {
+    if (S.sess === session) for (const field of $('#lyricsForm').elements) field.disabled = false;
+  }
+};
+
 function selectRange(start, end, id, method, pad = 0.05) {
   S.sel = { a: Math.max(0, start - pad), b: Math.min(S.sess.duration, end + pad) };
   S.selItem = id;
@@ -2242,6 +2582,7 @@ function editSelect(edit) {
       ...edit.curves.map((points, k) => ({ id: `${edit.id}-${k}`, points: points.map(p => [...p]) }))].sort((a, b) => curveStart(a) - curveStart(b));
   }
   if (edit.anchors?.length) {
+    if (edit.method === 'timing') setTool('timing');
     // the edit's own ends hold, so they become the group's ends; the pins in between come back as they were
     const pins = edit.anchors.filter(([a]) => a > edit.start + 0.005 && a < edit.end - 0.005).map(([src, dst]) => ({ src, dst }));
     S.timings = [...S.timings.filter(g => !(g.start < edit.end && g.end > edit.start)),
@@ -2309,6 +2650,11 @@ async function removeEdit(edit) {
   const preview = S.preview.filter(e => e.id !== edit.id);
   if (!await renderEdits(accepted, preview, 'Updating accepted fixes…', true)) return;
   if (S.editingId === edit.id) S.editingId = null;
+  if (edit.anchors?.length) {
+    const restoredGroup = edit.id + '-t';
+    S.timings = S.timings.filter(group => group.id !== restoredGroup);
+    if (S.timingFocus?.id === restoredGroup) S.timingFocus = null;
+  }
   clearManualTargets([edit]);
   if (ratedEdit?.id === edit.id) showRate(null);
   S.exported = false;
@@ -2344,11 +2690,11 @@ function refreshLists() {
   fillList('#listMarks', [...S.protected.map(range => item({
     ...range, title: 'Protected phrase', detail: 'batch passes leave it as sung', sev: 'protect',
     select: () => selectRange(range.start, range.end, null, null, 0),
-    actions: [['Stop protecting this phrase', 'i:x', async () => { S.protected = S.protected.filter(p => p !== range); await persistProtected(); refreshAll(); }]],
+    actions: [['Stop protecting this phrase', 'i:x', editorAction('unprotect phrase', async () => { S.protected = S.protected.filter(p => p !== range); await persistProtected(); refreshAll(); })]],
   })), ...S.marks.map(mark => item({
     ...mark, title: MARK_LABEL[mark.tag] || mark.tag.replaceAll('_', ' '), detail: mark.comment, sev: 'mark',
     select: () => selectRange(mark.start, mark.end, null),
-    actions: [['Remove this mark', 'i:x', () => { S.marks = S.marks.filter(m => m !== mark); refreshAll(); }]],
+    actions: [['Remove this mark', 'i:x', editorAction('remove mark', () => { S.marks = S.marks.filter(m => m !== mark); refreshAll(); })]],
   }))], 'flag', 'Select a region to mark a problem, or protect a slide or ad-lib so batch passes skip it.');
   fillList('#listEdits', S.edits.map(edit => item({
     ...edit, id: edit.id, sev: 'fix',
@@ -2362,7 +2708,7 @@ function refreshLists() {
     select: () => editSelect(edit),
     actions: [
       ['Play this fix', 'i:play', () => play('render', edit.start, edit.end)],
-      ['Remove this fix', 'i:x', () => removeEdit(edit)],
+      ['Remove this fix', 'i:x', editorAction('remove fix', () => removeEdit(edit))],
     ],
   })), 'wand', 'Fixes you accept appear here. Click one to adjust it later.');
   $('#nFlags').textContent = flags.length;
@@ -2430,8 +2776,10 @@ function nudgeNote(cents) {
   if (S.tool !== 'notes') return;
   const note = focusNote();
   if (!note) return;
+  const before = editorSnapshot();
   S.manual[note.i] = (S.manual[note.i] ?? note.centre) + cents;
   manualCandidate(note);
+  rememberEdit(before, 'note move');
 }
 
 function moveCursor(direction, extend) {
@@ -2478,7 +2826,7 @@ function focusList(name) {
 function escapeEditor() {
   if (S.play) return stop();
   if (S.spot || S.batchFocus) return unfocusBatch();
-  if (S.curveFocus || S.timingFocus) { S.curveFocus = S.timingFocus = null; return draw(); }
+  if (S.curveFocus || S.timingFocus) { S.curveFocus = S.timingFocus = null; updateGuide(); return draw(); }
   S.sel = S.selectionAnchor = S.selItem = S.editingId = null;
   updateSel();
   draw();
@@ -2499,8 +2847,9 @@ const shortcutGroups = [
     ['e', 'Go to Export WAV', () => { $('#pExport').scrollIntoView({ block: 'nearest' }); $('#btnExport').focus(); }],
   ]],
   ['Timeline and issues', [
+    ['⌘Z / Ctrl+Z', 'Undo the last editor change'],
     ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'], ['t', 'Timing tool', '[data-tool=timing]'],
-    ['Backspace', 'Delete the selected drawn line or timing pin', deleteFocused],
+    ['Backspace', 'Delete the selected drawn line or timing pin', editorAction('delete line or pin', deleteFocused)],
     ['ArrowLeft', 'Move cursor or focus previous note', () => moveCursor(-1, false), true],
     ['ArrowRight', 'Move cursor or focus next note', () => moveCursor(1, false), true],
     ['Shift+ArrowLeft', 'Extend selection left', () => moveCursor(-1, true), true],
@@ -2556,8 +2905,14 @@ for (const [name, commands] of shortcutGroups) {
 
 window.addEventListener('keydown', event => {
   const target = event.target;
-  if (S.busy || $('dialog[open]') || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
+  if (S.busy || $('dialog[open]') || event.isComposing || event.altKey ||
       !(target instanceof Element) || target.closest('input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea, [contenteditable]')) return;
+  if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'z' && !$('#workspace').hidden) {
+    event.preventDefault();
+    if (!event.repeat) undoEdit();
+    return;
+  }
+  if (event.ctrlKey || event.metaKey) return;
   if (target.closest('input[type=range], input[type=radio]') && event.key.startsWith('Arrow')) return;
   const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toLowerCase() : event.key;
   const digit = event.code.match(/^Digit([1-3])$/)?.[1];
