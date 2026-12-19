@@ -90,6 +90,7 @@ def test_bad_takes():
            if not name.endswith(".txt")):
         pytest.skip("Requires the base models from scripts/setup_models.py")
     cfg = core.load_config()
+    cfg["repair"]["strength"] = 1.0       # measure the full correction, not the app's gentler default
     rng = np.random.default_rng(7)
     rows = [run_clip(c, rng, cfg) for c in CLIPS]
     inj = sum(r["injected"] for r in rows)

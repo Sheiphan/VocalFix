@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=12">
+  <link rel="stylesheet" href="app.css?v=14">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -15,6 +15,8 @@
     <symbol id="i-loop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
     <symbol id="i-select" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3"/><path d="M9 12h6"/></symbol>
     <symbol id="i-notes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="9" width="14" height="6" rx="2"/><path d="M12 2v4M9.5 4 12 1.5 14.5 4M12 22v-4M9.5 20l2.5 2.5 2.5-2.5"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M13.5 7l3 3"/><path d="M14 20h6"/></symbol>
+    <symbol id="i-magnet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4M10 3v8a2 2 0 0 0 4 0V3"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-fit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
@@ -41,6 +43,7 @@
 
 <input class="sr-only" type="file" id="fileTake" tabindex="-1" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open my take">
 <input class="sr-only" type="file" id="fileOrig" tabindex="-1" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open reference vocal">
+<input class="sr-only" type="file" id="fileBacking" tabindex="-1" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open backing track">
 
 <header class="topbar">
   <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>VocalFix</h1></div>
@@ -56,6 +59,13 @@
         <span class="pill-text"><span class="pill-label">Reference</span><strong id="nameOrig">Add reference</strong></span>
       </button>
       <button class="icon-btn clear-orig" type="button" aria-label="Remove reference vocal" title="Remove reference vocal" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="file-pill-wrap">
+      <button class="file-pill empty" type="button" data-pick="backing" title="Add a backing track to hear fixes in the mix. It stays in this browser and is not analysed.">
+        <svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg>
+        <span class="pill-text"><span class="pill-label">Backing</span><strong id="nameBacking">Add backing</strong></span>
+      </button>
+      <button class="icon-btn" type="button" id="clearBacking" aria-label="Remove backing track" title="Remove backing track" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <button class="btn primary" id="btnReanalyze" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Analyse new files</button>
   </div>
@@ -120,6 +130,10 @@
           <button class="seg-btn" type="button" id="playFixed" title="Listen to the fixed take (3)" disabled><i class="dot fixed"></i><span id="fixedLabel">Fixed</span><kbd>3</kbd></button>
         </div>
         <label class="toggle" title="Loop the selection (L)"><input class="sr-only" type="checkbox" id="loop" aria-label="Loop playback" disabled><svg class="ico" aria-hidden="true"><use href="#i-loop"/></svg><span class="hide-md">Loop</span><span id="loopCount" hidden></span></label>
+        <div class="mix" id="mixWrap" hidden>
+          <label class="toggle" title="Play the backing track under Mine and Fixed (B)"><input class="sr-only" type="checkbox" id="mix" aria-label="Play with the backing track"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><span class="hide-md">Backing</span></label>
+          <input type="range" id="mixGain" min="0" max="1" step="0.05" value="0.6" aria-label="Backing track volume" title="Backing track volume">
+        </div>
         <div class="clock" aria-label="Playhead position"><span id="clockNow">0:00.00</span><span class="clock-dur" id="clockDur">/ 0:00.00</span></div>
       </div>
 
@@ -127,7 +141,9 @@
         <div class="seg" role="group" aria-label="Editing tool">
           <button class="seg-btn tool active" type="button" data-tool="select" title="Select: drag across the editor to choose a region (S)" aria-pressed="true" disabled><svg class="ico" aria-hidden="true"><use href="#i-select"/></svg>Select<kbd>S</kbd></button>
           <button class="seg-btn tool" type="button" data-tool="notes" title="Move notes: drag a note up or down. Shift for fine steps, double-click to reset (N)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>Move notes<kbd>N</kbd></button>
+          <button class="seg-btn tool" type="button" data-tool="draw" title="Draw pitch: drag across the roll to sketch the pitch you want, then drag its points to refine it (G)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>Draw<kbd>G</kbd></button>
         </div>
+        <label class="toggle" id="snapWrap" title="Pull drawn points to semitones in your take's tuning. Hold Shift to place a point freely." hidden><input class="sr-only" type="checkbox" id="snap" aria-label="Snap drawn points to notes"><svg class="ico" aria-hidden="true"><use href="#i-magnet"/></svg><span class="hide-md">Snap</span></label>
         <div class="seg zoom" role="group" aria-label="Timeline zoom">
           <button class="seg-btn icon" type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out (−)" disabled><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
           <button class="seg-btn icon" type="button" id="zoomFit" aria-label="Fit full take" title="Fit full take (F)" disabled><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
@@ -149,7 +165,9 @@
         <button class="layer" type="button" data-layer="reference" aria-pressed="true" id="legendReference" hidden><i class="swatch reference"></i>Reference</button>
         <button class="layer" type="button" data-layer="flags" aria-pressed="true"><i class="swatch flag"></i>Issues</button>
         <button class="layer" type="button" data-layer="marks" aria-pressed="true"><i class="swatch mark"></i>My marks</button>
-        <span class="layer static"><i class="swatch fixed"></i>Fixed pitch</span>
+        <span class="layer static" title="Lines you drew with the Draw tool"><i class="swatch drawn"></i>Drawn</span>
+        <span class="layer static" title="The pitch the fix aims for"><i class="swatch fixed"></i>Target pitch</span>
+        <button class="layer" type="button" data-layer="measured" aria-pressed="false" title="Pitch tracked from the rendered preview, for checking what the renderer actually produced"><i class="swatch measured"></i>Rendered pitch</button>
         <span class="legend-tip hide-md">Scroll to pan · ⌘/Ctrl + scroll to zoom</span>
       </div>
     </div>
@@ -173,6 +191,7 @@
           <label title="Pull each note to the nearest note of the song's key"><input type="radio" name="method" value="auto" checked><span><svg class="ico" aria-hidden="true"><use href="#i-key"/></svg>Song key</span></label>
           <label id="mOrigLabel" title="Match the reference vocal's pitch"><input type="radio" name="method" value="original" id="mOrig" disabled><span><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg>Reference</span></label>
           <label title="Use the notes you moved with the Move notes tool"><input type="radio" name="method" value="manual"><span><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>My notes</span></label>
+          <label title="Follow the pitch line you drew with the Draw tool"><input type="radio" name="method" value="curve"><span><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>Drawn line</span></label>
         </div>
         <p class="method-help" id="methodHelp"></p>
         <div class="field-row" id="coverModeWrap" hidden><label for="kCoverMode">Match</label>
@@ -191,6 +210,10 @@
         <details class="subpanel" id="pitchOptions">
           <summary>Expression &amp; glide</summary>
           <label class="knob" for="kHumanize" title="How much of your natural pitch movement (vibrato, wobble) to keep"><span>Humanize</span><input type="range" id="kHumanize" min="0" max="1.5" step="0.05" value="1"><output for="kHumanize">100%</output></label>
+          <label class="knob" for="kVibrato" title="Scale your own vibrato: 0% removes it, 150% deepens it. The note centre is set by the target."><span>Vibrato</span><input type="range" id="kVibrato" min="0" max="1.5" step="0.05" value="1"><output for="kVibrato">100%</output></label>
+          <label class="knob" for="kDrift" title="Keep the slow drift in the body of each note. 0% holds the note steady and keeps your vibrato."><span>Drift</span><input type="range" id="kDrift" min="0" max="1" step="0.05" value="1"><output for="kDrift">100%</output></label>
+          <label class="knob" for="kEntry" title="Keep the scoop into each note. 0% lands straight on the note."><span>Entry</span><input type="range" id="kEntry" min="0" max="1" step="0.05" value="1"><output for="kEntry">100%</output></label>
+          <label class="knob" for="kExit" title="Keep the fall or slide at the end of each note. 0% holds the note to its end."><span>Exit</span><input type="range" id="kExit" min="0" max="1" step="0.05" value="1"><output for="kExit">100%</output></label>
           <label class="knob" for="kTransition" title="How quickly the pitch glides between notes"><span>Glide</span><input type="range" id="kTransition" min="10" max="250" step="5" value="60"><output for="kTransition">60 ms</output></label>
           <label class="chk"><input type="checkbox" id="kLanding" checked> Shorten slow scoops into notes</label>
         </details>
@@ -202,9 +225,24 @@
         <div class="review-copy"><div class="review-head"><span class="pulse" aria-hidden="true"></span><strong id="reviewTitle" aria-live="polite"></strong></div>
         <div id="reviewDetail" class="hint"></div></div>
         <div class="ab" role="group" aria-label="Compare before and after">
-          <button class="ab-btn" type="button" id="abBefore" title="Play your original singing for this range"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>Before</button>
-          <button class="ab-btn" type="button" id="abAfter" title="Play the fixed version for this range"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg>After</button>
-
+          <button class="ab-btn" type="button" id="abBefore" title="Play your original singing for this range"><i class="dot mine"></i>Before</button>
+          <button class="ab-btn" type="button" id="abAfter" title="Play the fixed version for this range"><i class="dot fixed"></i>After</button>
+        </div>
+        <div class="live" id="live">
+          <div class="live-top">
+            <label for="kLive">Strength</label>
+            <span class="live-scope" id="liveScope"></span>
+            <output id="kLiveOut" for="kLive">80%</output>
+          </div>
+          <input type="range" id="kLive" min="0" max="1" step="0.05" value="0.8" aria-describedby="heardStatus">
+          <div class="live-foot">
+            <div class="presets" role="group" aria-label="Strength presets">
+              <button class="chip" type="button" data-strength="0.6">60%</button>
+              <button class="chip" type="button" data-strength="0.8">80%</button>
+              <button class="chip" type="button" data-strength="1">100%</button>
+            </div>
+            <span class="heard" id="heardStatus" aria-live="polite"></span>
+          </div>
         </div>
         <div class="renderer-chips" id="reviewRenderers" role="group" aria-label="Try another renderer" hidden>
           <span class="chips-label">Renderer</span>
@@ -215,6 +253,14 @@
         <div class="review-actions">
           <button class="btn" type="button" id="btnDiscard" disabled>Discard<kbd>D</kbd></button>
           <button class="btn success" type="button" id="btnAccept" disabled><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span class="lbl">Accept</span><kbd>↵</kbd></button>
+        </div>
+        <div class="batch" id="batch" hidden>
+          <div class="batch-head"><span id="batchSummary"></span><button class="inline-link" type="button" id="batchAll" hidden>Back to all phrases</button></div>
+          <div class="batch-list" id="batchList" role="list" aria-label="Fixes in this preview"></div>
+        </div>
+        <div class="checks" id="reviewChecks" hidden>
+          <div class="checks-head"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg><strong id="checksTitle">Worth a listen</strong><span class="hint">Suggestions only: a deliberate scoop or run can look sharp and sound right.</span></div>
+          <div class="check-list" id="checkList" role="list"></div>
         </div>
         <div class="review-foot"><button class="inline-link" type="button" id="btnAdjust" aria-expanded="false">Adjust settings</button></div>
       </div>
@@ -232,6 +278,7 @@
       </div>
 
       </details>
+      <button class="inline-link protect-link" type="button" id="btnProtect" title="Preview All and future batch passes will leave this phrase as you sang it"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg>Protect this phrase</button>
       <details class="subpanel mark-panel" id="markOptions">
         <summary>Mark a problem in this selection</summary>
         <div class="mark-row">
@@ -285,9 +332,9 @@
   </div>
   <section><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><div><h3>Start with an isolated vocal</h3><p>Choose a solo recording without backing music. For a cover, add the original vocal as a reference and VocalFix will line it up with your take.</p></div></section>
   <section><svg class="ico" aria-hidden="true"><use href="#i-select"/></svg><div><h3>Listen to a phrase</h3><p>Choose an issue or drag across the timeline. Press Space to play, L to loop and Z to zoom in. The spectrum follows the sound. Click it to reduce motion.</p></div></section>
-  <section><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><div><h3>Shape the pitch</h3><p>Follow the song key, match the reference, or drag notes yourself. Strength sets how far notes move. Humanize keeps more of your natural vibrato.</p></div></section>
-  <section><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><div><h3>Compare the sound</h3><p>Preview a fix and press C to compare before and after. HiFiGAN rebuilds the sound, TD-PSOLA shifts your recording directly, and optional SoulX re-sings the phrase using your voice.</p></div></section>
-  <section><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><div><h3>Export your take</h3><p>Accept the fixes you like. Export saves the complete take as a 24-bit WAV, ready to line up with your project.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><div><h3>Shape the pitch</h3><p>Follow the song key, match the reference, drag notes yourself, or draw the pitch line you want with Draw (G) and refine its points. Strength sets how far notes move. Humanize keeps more of your natural vibrato.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><div><h3>Compare the sound</h3><p>Preview a fix and press C to compare before and after. Ease Strength down until your own slides come back: the audio updates without losing your place. Add a backing track to judge a phrase in the mix. After each preview, VocalFix points out sharp joins, renderer slips and clipping worth a listen.</p></div></section>
+  <section><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><div><h3>Export your take</h3><p>Accept the fixes you like. In a batch, keep most fixes and skip or adjust the exceptions. Protect a slide or ad-lib you love so batch passes leave it alone. Export saves the complete take as a 24-bit WAV, ready to line up with your project.</p></div></section>
 </dialog>
 <dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
   <div class="shortcut-heading">
@@ -299,6 +346,6 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

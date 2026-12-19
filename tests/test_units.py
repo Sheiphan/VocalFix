@@ -57,6 +57,7 @@ def test_key_detection_c_major():
 
 def test_target_curve_moves_centre_keeps_vibrato_and_leaves_outside_alone():
     cfg = core.load_config()
+    cfg["repair"]["strength"] = 1.0
     t = np.arange(300) / FS
     cents = np.full(300, 5700.0)
     cents[100:200] = 5740 + 30 * np.sin(2 * np.pi * 5.5 * t[100:200])   # note 2 sung 40 c sharp, with vibrato
