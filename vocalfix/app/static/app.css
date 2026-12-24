@@ -947,8 +947,8 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 .field-pair input { flex: 1; min-width: 0; }
 .key-button { padding: 2px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
 .key-button:hover kbd, .key-button:focus-visible kbd, .shortcut-row.custom kbd { border-color: var(--accent, #ab7aff); color: #fff; }
-.note-dialog input[type=number], #songChart, #songRange, #songChanges { background: #0b0b13; border: 1px solid var(--line); color: inherit; padding: 6px 9px; border-radius: 2px; }
-.note-dialog input[type=number], #songRange, #songChanges { font: inherit; }
+.note-dialog input[type=number], #songChart, #songRange, #songChanges, #keyCents { background: #0b0b13; border: 1px solid var(--line); color: inherit; padding: 6px 9px; border-radius: 2px; }
+.note-dialog input[type=number], #songRange, #songChanges, #keyCents { font: inherit; }
 .guide #guideText { flex: 1 1 260px; min-width: 0; }
 #pExport details label.chk { display: flex; }
 @media (max-height: 920px) and (min-width: 1081px) { .desk .guide:not(:has(.inline-link:not([hidden]))) { flex-wrap: nowrap; } }

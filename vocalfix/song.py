@@ -53,17 +53,39 @@ def chord_at(chords, t):
     return next((c for c in chords if c["start"] <= t < c["end"]), None)
 
 
+def tempo_at(song, beat):
+    """BPM of a beat counted from bar 1. A ramp speeds up or slows down evenly from the change before it."""
+    turns = {round((c["bar"] - 1) * song["meter"]): c for c in song.get("changes") or ()}
+    now, at = song["tempo"], 0
+    for k in sorted(turns):
+        if k <= max(beat, 0):
+            now, at = turns[k]["tempo"], k
+        elif turns[k].get("ramp") and beat >= 0:
+            return now + (turns[k]["tempo"] - now) * (beat + 0.5 - at) / (k - at)
+        else:
+            break
+    return now
+
+
+def position(grid, t):
+    """Beats from bar 1 to a time, and the time of such a position, by carrying the outer beats' tempo on."""
+    beats, k = np.asarray(grid["beats"], dtype=float), np.arange(len(grid["beats"])) - grid["bar"]
+    if t < beats[0]:
+        return float(k[0] + (t - beats[0]) / (beats[1] - beats[0]))
+    if t > beats[-1]:
+        return float(k[-1] + (t - beats[-1]) / (beats[-1] - beats[-2]))
+    return float(np.interp(t, beats, k))
+
+
 def grid(song, backing, duration):
     """{"tempo", "beats", "bar"}: beat times, and the index of the beat bar 1 starts on. None without a grid."""
     if song["source"] == "tempo":
-        beat = 60 / song["tempo"]
+        beat = 60 / tempo_at(song, -1)
         before = int(song["first"] / beat + 1e-9)
-        turns = {round((c["bar"] - 1) * song["meter"]): 60 / c["tempo"] for c in song.get("changes") or ()}
-        beat = turns.get(0, beat)
         beats = [song["first"] - beat * k for k in range(before, 0, -1)] + [song["first"]]
         k = 0
         while beats[-1] < duration + beat or k < 1:
-            beat = turns.get(k, beat)
+            beat = 60 / tempo_at(song, k)
             beats.append(beats[-1] + beat)
             k += 1
         return {"tempo": song["tempo"], "beats": [round(float(b), 6) for b in beats], "bar": before}

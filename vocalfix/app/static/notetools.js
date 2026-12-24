@@ -305,7 +305,7 @@ $('#keyTonic').onchange = $('#keyScale').onchange = () => {
   if (steps) showScale(steps.map(step => (step + +$('#keyTonic').value) % 12));
 };
 function updateTools() {
-  const kind = $('#toolKind').value, key = kind === 'key', direct = key || kind === 'detect', grid = $('#quantGrid').value;
+  const kind = $('#toolKind').value, key = kind === 'key', arranging = kind === 'arrange', direct = key || arranging || kind === 'detect', grid = $('#quantGrid').value;
   for (const panel of $$('[data-tool-panel]')) panel.hidden = panel.dataset.toolPanel !== kind;
   for (const button of $$('[data-mark]')) button.disabled = !hasSelection();
   $('#markHint').textContent = hasSelection() ? `Mark ${rangeLabel(S.sel.a, S.sel.b)} as:` : 'To correct the detection, select the sound in the editor first, then mark it here.';
@@ -319,9 +319,13 @@ function updateTools() {
   }
   const chosen = selectedNotes().length;
   $('#toolsInfo').textContent = key ? 'Sets the scale and tuning for issues, snapping and Song key fixes.'
+    : arranging ? 'Makes the take longer or shorter. Notes, fixes and chords move with it.'
     : direct ? 'Decides what counts as an issue in this session. Your audio and fixes stay the same.'
     : `Applies to ${chosen ? plural(chosen, 'selected note') : `the whole take (${plural(scopeNotes().length, 'note')})`}. The result is a preview you can compare and undo.`;
   $('#toolsReset').textContent = key ? 'Use detected' : direct ? 'Use defaults' : 'Reset these settings';
+  $('#toolsReset').hidden = arranging;
+  $('#keyCentsRow').hidden = $('#keyTemperament').value !== 'custom';
+  if (arranging) showArrange();
   $('#toolsApply').textContent = direct ? 'Apply' : 'Preview';
 }
 $('#btnNoteTools').onclick = () => {
@@ -361,10 +365,16 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
     const tonic = +$('#keyTonic').value, scale = $('#keyScale').value, hz = +$('#keyReference').value;
     const steps = $$('#keySteps .chip[aria-pressed=true]').map(chip => (+chip.dataset.pc - tonic + 12) % 12);
     if (!steps.length) return toast('Choose at least one note for the scale.');
+    const temperament = $('#keyTemperament').value, cents = temperament === 'custom' ? readCents() : null;
+    if (temperament === 'custom' && !cents) return toast('Write 12 numbers from -100 to 100, one for each step above the tonic.', 5000);
     const same = Math.abs(hz - 440 * 2 ** ((S.sess.key.offset || 0) / 1200)) < 0.06;
     toolsDialog.close();
-    return setKey({ tonic, scale, steps: scale === 'custom' ? steps : null, reference_hz: same ? null : hz, temperament: $('#keyTemperament').value,
+    return setKey({ tonic, scale, steps: scale === 'custom' ? steps : null, reference_hz: same ? null : hz, temperament, cents,
       at: $('#keyWhere').value === 'here' ? playheadT() : null });
+  }
+  if (kind === 'arrange') {
+    toolsDialog.close();
+    return applyArrange();
   }
   if (kind === 'detect') {
     toolsDialog.close();

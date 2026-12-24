@@ -94,9 +94,9 @@ TEMPERAMENTS = {
 }
 
 
-def bend(temperament, tonic):
-    """The temperament's cents by pitch class, for a tonic."""
-    steps = TEMPERAMENTS[temperament]
+def bend(temperament, tonic, cents=None):
+    """The temperament's cents by pitch class, for a tonic. A custom one brings its own cents for each step."""
+    steps = cents if temperament == "custom" else TEMPERAMENTS[temperament]
     return [steps[(pc - (tonic or 0)) % 12] for pc in range(12)]
 
 
@@ -126,6 +126,30 @@ def options(key, limit=4):
         if scale in ("major", "minor"):
             out.append({"name": name, "tonic": NAMES.index(tonic), "scale": scale})
     return out[:limit]
+
+
+def scale_ideas(notes, key, scales, limit=2):
+    """Scales besides plain major and minor that suit what was sung, on the likely tonics."""
+    if key.get("tonic") is None:
+        return []
+    hist = _hist(notes, key["offset"])
+    if hist.sum() == 0 or np.count_nonzero(hist > 0.02 * hist.sum()) < 4:
+        return []
+    hist = hist / hist.sum()
+    tonics = {key["tonic"], *(o["tonic"] for o in options(key))}
+    found = []
+    for tonic in tonics:
+        plain = max(hist[[(tonic + s) % 12 for s in steps]].sum() for steps in (MAJOR_STEPS, MINOR_STEPS))
+        for scale, steps in scales.items():
+            if scale in ("major", "minor", "chromatic"):
+                continue
+            fit = hist[[(tonic + s) % 12 for s in steps]].sum()
+            # A mode shares its notes with some major key, so it only counts on the tonic the melody rests on, and has to
+            # explain more than major and minor do there. A smaller scale has to do nearly as well with fewer notes.
+            if (tonic == key["tonic"] and fit >= plain + 0.03) or (len(steps) < 7 and fit >= max(0.95, plain - 0.02)):
+                found.append((fit - 0.02 * len(steps) + 0.5 * hist[tonic] + 0.05 * (tonic == key["tonic"]), tonic, scale))
+    found.sort(key=lambda x: -x[0])
+    return [{"name": f"{NAMES[t]} {scale}", "tonic": t, "scale": scale} for _, t, scale in found[:limit]]
 
 
 def nearest_scale_cents(cents, scale_pcs, offset=0.0, bend=None):

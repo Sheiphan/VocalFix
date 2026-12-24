@@ -59,7 +59,7 @@ Click **Record a take instead** on the start screen. Choose a microphone, set a 
 
 ### Reopen earlier sessions
 
-Click **Sessions** at the top to search, rename or reopen earlier work. Accepted fixes are saved as you go. **Save file** puts a whole session in one file, to back up or move to another computer; **Open a session file** brings it back. **Replace this take's audio** swaps in another version of the same recording, such as a cleaned one of the same length, and keeps your notes and fixes. Sessions made in the browser before this version aren't listed.
+Click **Sessions** at the top to search, rename or reopen earlier work. Accepted fixes are saved as you go. **Save file** puts a whole session in one file, with every track if the song has several, to back up or move to another computer; **Open a session file** brings it back. **Replace this take's audio** swaps in another version of the same recording, such as a cleaned one of the same length, and keeps your notes and fixes. Sessions made in the browser before this version aren't listed.
 
 ## A tour of the studio
 
@@ -206,7 +206,8 @@ Each changed setting has its own reset. With several notes selected, only the se
 | Quantize timing | Moves notes toward the song's beats, another tempo, or the reference vocal |
 | Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants**. To correct the detection, select the sound first, then mark it as a sibilant, a breath or neither |
 | Vary for a double | Adds small random pitch and timing changes |
-| Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key. It suggests likely keys, using your chords if you entered them. Choose **From the playhead on** for a key change, or a just or Pythagorean tuning |
+| Length and arrangement | Adds time at the playhead, takes out the selection, or adds room at the end. See [Make the take longer or shorter](#make-the-take-longer-or-shorter) |
+| Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key. It suggests likely keys and scales, using your chords if you entered them. Choose **From the playhead on** for a key change, or a just, Pythagorean or custom tuning. A custom tuning is 12 numbers in cents, one for each semitone up from the tonic |
 | Detection settings | Sets how far off a note must be to become an issue, and how readily sibilants and breaths are found |
 
 Under **Export → What to export, name and folder** you can also export only the selected range, or the notes as MIDI.
@@ -380,10 +381,23 @@ The backing doesn't play under **Reference**, which runs on its own time-stretch
 Click **Song setup** (Shift+T).
 
 - **Beats from:** the backing track, or a tempo you type or tap. Say where bar 1 starts and how many beats a bar has. The ruler then counts bars, and the click, snapping, quantizing and MIDI export follow them.
-- **Tempo changes:** with a set tempo, write `bar: BPM`, such as `9: 98, 17: 105`, or read them **From MIDI**. **Export → Export tempo map** gives your DAW the same tempo and bars.
+- **Tempo changes:** with a set tempo, write `bar: BPM`, such as `9: 98, 17: 105`, or read them **From MIDI**. Put `~` before the BPM, such as `17: ~105`, to get there gradually from the change before. **Export → Export tempo map** gives your DAW the same tempo and bars.
 - **Chords:** type one bar between each `|`, such as `Fm | G# | C#maj7 | A#m`. Two chords in a cell share the bar, a dot holds the last chord, and `N` means no chord. To set a chord for an exact range, select the range first.
 - **Find in backing** suggests major, minor and seventh chords. It needs a backing track with instruments; a solo vocal doesn't contain chords. Check the result by ear.
 - **Play the chords under the take** (J) gives you a guide while you edit. Click a chord above the roll to hear it.
+- **Stretch the vocals to this tempo** appears when you change the tempo. Tick it and every vocal track is stretched to match: notes land on the new beats, vowels and pauses take up the difference, and pitch stays the same. Chords and fixes move too. Without it, only the bars change. Small changes sound best.
+
+### Make the take longer or shorter
+
+Choose **Note tools → Length and arrangement**.
+
+- **Add time at the playhead** puts in bars, beats or seconds of silence. Everything after it moves later.
+- **Take out the selection** removes it and moves everything after it earlier.
+- **Add room at the end** gives you space to paste or move notes past the old ending.
+
+Notes, fixes, chords, tempo changes and the song's other tracks move along, or choose **This track only**. A note near the cut stays whole and keeps the consonant that leads into it. Accept or discard a preview first. Your recording isn't changed, and **Undo** takes each step back until you close the session.
+
+The backing track is never stretched, cut or moved, so after these changes it may no longer line up.
 
 ## Doubles and harmonies: several tracks
 
@@ -397,7 +411,7 @@ Click a track's name above the toolbar to edit it. The others' notes stay visibl
 
 **Note tools** can follow another track: **Quantize timing → Another track** tightens a double to the lead, and **Harmony from another track** sets selected notes to an interval from it.
 
-Under **Tracks → Export**, save the **Vocal mix** in stereo as you set it, or **Each track as a file**, all starting together. Both use accepted fixes only. A saved session file holds one track, not the whole song.
+Under **Tracks → Export**, save the **Vocal mix** in stereo as you set it, or **Each track as a file**, all starting together. Both use accepted fixes only.
 
 ## Match a reference vocal (covers)
 
