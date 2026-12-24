@@ -73,5 +73,52 @@ def test_parts_without_a_reference_and_wrong_notes_are_found():
     notes = [Note(a, b, 0, centre=float(np.nanmedian(mine[int(a * 100):int(b * 100)])), uid=i) for i, (a, b) in enumerate(spans)]
     s = SimpleNamespace(source="vocal", take=np.zeros(441000, np.float32), raw_f0=f0, orig=True, sync=np.arange(1000.), tr_or=SimpleNamespace(cents=guide), steps=[], events=[],
                         shifted={}, an=SimpleNamespace(track=track, notes=notes, key={"offset": 0.0, "tonic": 5, "scale_pcs": [0, 1, 3, 5, 7, 8, 10]}))
-    alone, apart = commands._parts(SimpleNamespace(s=s, notes=notetools.by_uid(notes)))
-    assert alone == [(3, 5.5)] and apart == [6]
+    t = np.arange(441000) / 44100
+    s.orig = np.where((t < 3) | (t > 6), .2 * np.sin(2 * np.pi * 200 * t), 0).astype(np.float32)
+    w = SimpleNamespace(s=s, notes=notetools.by_uid(notes))
+    assert commands._parts(w) == ([(3, 5.5)], [], [6])                       # clear and steady: another melody
+    s.orig[int(9 * 44100):] *= .01
+    assert commands._parts(w) == ([(3, 5.5)], [6], [])                       # hardly there: a leftover
+
+
+def test_a_slipped_octave_in_the_reference_is_not_copied():
+    line = np.full(200, 5600.)
+    line[90:95] -= 1200
+    line[150:] += 1200                                                      # a real change of octave stays
+    out = transfer._steady_octaves(line)
+    assert (out[:150] == 5600).all() and (out[150:] == 6800).all()
+
+
+def test_the_timing_path_does_not_wander_on_held_notes():
+    from vocalfix.cover import align
+    sr, seconds = 44100, 24
+    rng, t = np.random.default_rng(4), np.arange(sr * seconds) / sr
+    starts = np.cumsum(rng.uniform(.5, 1.1, 24))
+    starts = starts[starts < seconds - 2]
+
+    def voice(shift, hz):
+        y = np.zeros(sr * seconds, np.float32)
+        for k, a in enumerate(starts + shift):
+            i, n = int(a * sr), int(.45 * sr)
+            y[i:i + n] += (.1 * sum(np.sin(2 * np.pi * hz * h * t[:n]) / (1 + abs(h - 3)) for h in range(1, 12)) * np.minimum(1, t[:n] / .004)).astype(np.float32)
+        return y + 1e-4 * rng.standard_normal(len(y)).astype(np.float32)
+    path = align.syllables(voice(.05, 220), voice(0, 247), 0, 100 * seconds)
+    late = np.array([a + .05 - align.counterpart(path, a + .05) for a in starts])
+    assert np.abs(late - .05).max() < .025
+
+
+def test_breaths_are_not_levelled_up():
+    sr = 44100
+    y = np.r_[np.full(sr, .1), np.full(sr, .05), np.full(sr, .002)]
+    gains = notetools.leveling(y, [Note(k, k + 1, 60, centre=6000., uid=k) for k in range(3)], {0, 1, 2}, 1, 1)
+    assert set(gains) == {0, 1}
+
+
+def test_scraps_of_the_guide_are_ignored_and_short_silences_bridged():
+    my = np.full(300, 5300.)
+    line = np.r_[np.full(100, 5310.), np.full(20, np.nan), np.full(80, 5400.), np.full(90, np.nan), np.full(10, 5800.)]
+    kept = transfer._without_scraps(line, my)
+    assert np.isnan(kept[290:]).all() and np.isfinite(kept[:100]).all()
+    whole = transfer._bridge(kept, 30)
+    assert np.isfinite(whole[:200]).all() and 5310 < whole[110] < 5400 and np.isnan(whole[200:]).all()
+    assert np.isnan(transfer._bridge(np.r_[np.full(10, 5000.), np.full(5, np.nan), np.full(10, 5500.)], 30)[10:15]).all()

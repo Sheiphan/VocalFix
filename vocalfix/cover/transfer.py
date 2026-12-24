@@ -52,6 +52,39 @@ def _note_indices(orig_notes, n_orig):
     return indices
 
 
+def _steady_octaves(cents, longest=12):
+    """Undo short jumps of an octave in a pitch line: the tracker slipping, not the singer."""
+    out, sung = cents.copy(), np.flatnonzero(np.isfinite(cents))
+    for run in np.split(sung, np.flatnonzero(np.abs(np.diff(cents[sung])) > 900) + 1):
+        if not 0 < len(run) <= longest:
+            continue
+        around = cents[max(0, run[0] - 15):run[-1] + 16]
+        around = around[np.isfinite(around)]
+        off = np.median(cents[run]) - np.median(around)
+        if len(around) > 2 * len(run) and abs(abs(off) - 1200) < 200:
+            out[run] -= 1200 * np.sign(off)
+    return out
+
+
+def _without_scraps(line, my, longest=15, far=300):
+    """Leave out moments where the guide touches my singing only briefly and far from it, such as the start of its next
+    phrase, or reverb that song separation left behind, under the end of a note I hold."""
+    out, both = line.copy(), np.flatnonzero(np.isfinite(line) & np.isfinite(my))
+    for run in np.split(both, np.flatnonzero(np.diff(both) > 1) + 1):
+        if 0 < len(run) <= longest and np.median(np.abs(line[run] - my[run])) > far:
+            out[run] = np.nan
+    return out
+
+
+def _bridge(line, longest, near=300):
+    """Carry the guide over a short silence between two similar pitches, as a singer would."""
+    out, sung = line.copy(), np.flatnonzero(np.isfinite(line))
+    for a, b in zip(sung, sung[1:]):
+        if 1 < b - a <= longest and abs(line[b] - line[a]) <= near:
+            out[a:b + 1] = np.linspace(line[a], line[b], b - a + 1)
+    return out
+
+
 def _fill_nearby(x, max_gap):
     """Hold the nearest note value across gaps up to max_gap frames (timing slop between singers)."""
     out = x.copy()
@@ -75,7 +108,11 @@ def build(my_track, orig_track, orig_notes, mapping, cfg, mode="notes", transpos
     orig_curve_w = warp(orig_track.cents, mapping)
     shift = octave_shifts(my, orig_curve_w) + 100 * transpose
     if mode == "curve":
-        tgt = _fill_nearby(orig_curve_w, gap) + shift
+        line = _bridge(_without_scraps(_steady_octaves(orig_curve_w) + shift, my), 2 * gap)
+        tgt = _fill_nearby(line, gap)
+        # Where the original is silent, its last pitch is only held if that is about what I sing there.
+        with np.errstate(invalid="ignore"):
+            tgt[~np.isfinite(line) & (np.abs(tgt - my) > 250)] = np.nan
         new = tgt
     else:
         ids = warp(_note_indices(orig_notes, len(orig_track.cents)), mapping)

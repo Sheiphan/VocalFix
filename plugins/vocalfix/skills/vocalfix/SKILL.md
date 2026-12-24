@@ -117,6 +117,10 @@ Read `result` and `warnings`:
 
 "Worth a listen" marks spots, not mistakes.
 
+"Quick moves that were asked for" counts fast slides copied from the reference or made by the robotic style. They are fine.
+
+**Look at it.** `vocalfix picture ID pitch.png --range 57-93` draws the take, the reference and the result. If you can view images, this shows in seconds what the averages hide: a jump to a pitch nobody sings, a dip in a held note, a stretch that misses the reference.
+
 Then scan `vocalfix notes ID`: does `now` agree with `reference` (or with `key note`, without one)? Fix a note that went to a wrong pitch with `--set`. `octave_misread?` marks a creaky note that was read an octave off; pitch fixes allow for it.
 
 Make at most two or three passes of your own, and only for a reason you can name. Then hand over. Don't chase numbers past the point where the singer can judge better than you.
@@ -132,7 +136,7 @@ When they answer:
 | "add a harmony" | see [workflows](references/workflows.md#harmonies-and-doubles) |
 | "that was worse" | `vocalfix undo ID`, as many times as needed, newest first |
 
-Change only what they mentioned. **After any change the old files are out of date.** Write a fresh set with `vocalfix deliver ID FOLDER`: the vocal, mixes before and after at the same loudness, and the report. The after mix has every track in it; the before mix is their raw vocal alone with the backing. Use a new folder each time, and only hand over files from the newest.
+Change only what they mentioned. **After any change the old files are out of date.** Write a fresh set with `vocalfix deliver ID FOLDER`: the vocal, the untouched take at the same loudness, mixes before and after if there is a backing, and the report. Vocals are always mono. The after mix has every track in it; the before mix is their raw vocal alone with the backing. Use a new folder each time, and only hand over files from the newest.
 
 ## 7. Hand over
 
@@ -149,6 +153,7 @@ If they settle on a taste ("always this natural", "never touch my timing"), offe
 Every tool in the editor has a command, working on a saved session (its id, its title, or `last`). Read [references/workflows.md](references/workflows.md) for step-by-step jobs: fixing by hand, single notes, harmonies and doubles, tone, breaths, drums, song length, lyrics.
 
 - `vocalfix COMMAND --help` lists the options. `--json` gives exact values.
+- `vocalfix tune ... --trial --out FOLDER` compares settings without leaving sessions behind.
 - `--try file.wav` writes what a change would sound like and saves nothing.
 - `vocalfix undo SESSION` takes back the newest change in the song, whichever track it was on. Exports never replace a file.
 - To show the result in the editor, or to look at something by eye, see [In the app's window](references/workflows.md#in-the-apps-window). Do the editing here: it is faster, exact and can be undone.

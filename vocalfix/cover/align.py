@@ -33,8 +33,9 @@ def _xcorr_lag(va, vb, maxlag=200):
 
 
 @njit(cache=True)
-def _band_path(a, b, ma, mb, lag, band, w_pitch, w_voice, w_mfcc, step_penalty):
-    """Return per-frame sums and counts using two cost rows and band-local backpointers."""
+def _band_path(a, b, ma, mb, lag, band, w_pitch, w_voice, w_mfcc, step_penalty, pull=0.0):
+    """Return per-frame sums and counts using two cost rows and band-local backpointers. pull: what it costs to be at
+    the edge of the band instead of in the middle."""
     n, m = len(a), len(b)
     width = min(m, 2 * band + 1)
     first = max(0, 1 + lag - band)
@@ -61,7 +62,7 @@ def _band_path(a, b, ma, mb, lag, band, w_pitch, w_voice, w_mfcc, step_penalty):
             similarity = 0.0
             for feature in range(ma.shape[1]):
                 similarity += ma[i, feature] * mb[j - 1, feature]
-            cost = w_pitch * pitch + w_voice * (voiced_a != voiced_b) + w_mfcc * (1 - similarity)
+            cost = w_pitch * pitch + w_voice * (voiced_a != voiced_b) + w_mfcc * (1 - similarity) + pull * abs(j - 1 - centre) / band
 
             diag = np.inf
             up = np.inf
@@ -133,16 +134,54 @@ def _sound(audio, sr, hop):
     return (both / (np.linalg.norm(both, axis=0, keepdims=True) + 1e-9)).T.astype(float)
 
 
-def syllables(my_audio, orig_audio, lag, n_frames, sr=44100, band_s=0.30):
+def rises(audio, sr=44100, hop=110):
+    """How fast each band gets louder, per 5 ms: where sounds begin, whoever sings them and at whatever pitch."""
+    y = librosa.resample(np.asarray(audio, dtype=np.float32), orig_sr=sr, target_sr=22050)
+    mel = librosa.feature.melspectrogram(y=y, sr=22050, n_fft=512, hop_length=hop, n_mels=32, fmin=150, fmax=9000)
+    return np.maximum(np.diff(np.log(mel + 1e-5 * mel.max() + 1e-12), axis=1), 0)
+
+
+def _local_lags(mine, theirs, lag, half, reach, every, least=0.25):
+    """The lag of each stretch of about two seconds, in frames, for every frame of mine. Many syllables at once say
+    this far more surely than one, so it keeps the fine alignment from slipping to a neighbouring syllable."""
+    at, found = [], []
+    for c in range(half, mine.shape[1] - half, every):
+        here = mine[:, c - half:c + half]
+        energy = np.sqrt((here ** 2).sum())
+        likeness = np.zeros(2 * reach + 1)
+        for k in range(-reach, reach + 1):
+            a = c - half - lag - k
+            if energy < 1e-6 or a < 0 or a + 2 * half > theirs.shape[1]:
+                continue
+            there = theirs[:, a:a + 2 * half]
+            likeness[k + reach] = (here * there).sum() / (energy * np.sqrt((there ** 2).sum()) + 1e-9)
+        best = int(np.argmax(likeness))
+        if likeness[best] > least:
+            at.append(c)
+            found.append(lag + best - reach)
+    if len(at) < 3:
+        return np.full(mine.shape[1] + 1, float(lag))
+    return np.interp(np.arange(mine.shape[1] + 1), at, median_filter(np.asarray(found, dtype=float), 3, mode="nearest"))
+
+
+def syllables(my_audio, orig_audio, lag, n_frames, sr=44100, reach_s=0.30, band_s=0.12, pull=0.05):
     """Like align, but by sound alone and in 5 ms steps. A note sung at another pitch still lands on its own
-    syllable, which is what timing needs. Returns the original's frame for each 10 ms frame of my take."""
+    syllable, which is what timing needs. First how far apart the two are around each moment, then the fine path
+    within band_s of that. Leaving the middle costs something (pull): on a held vowel every frame looks like the next, and
+    a free path wanders. Returns the original's frame for each 10 ms frame of my take."""
     hop = 110
     step = hop / 22050
     ma, mb = _sound(my_audio, sr, hop), _sound(orig_audio, sr, hop)
-    same = np.zeros(len(ma)), np.zeros(len(mb))         # no pitch: only the sound counts
-    sums, counts = _band_path(*same, ma, mb, round(lag * core.FRAME_S / step), max(1, int(band_s / step)), 0.0, 0.0, 1.0, 0.05)
+    local = _local_lags(rises(my_audio, sr, hop), rises(orig_audio, sr, hop), round(lag * core.FRAME_S / step),
+                        round(1.0 / step), round(reach_s / step), round(0.4 / step))
+    frames = np.arange(len(ma))
+    rough = np.maximum.accumulate(frames - np.interp(frames, np.arange(len(local)), local))      # their frame, roughly
+    near = np.clip(np.round(rough).astype(int), 0, len(mb) - 1)
+    same = np.zeros(len(ma)), np.zeros(len(ma))         # no pitch: only the sound counts
+    sums, counts = _band_path(*same, ma, mb[near], 0, max(1, int(band_s / step)), 0.0, 0.0, 1.0, 0.1, pull)
     matched = np.flatnonzero(counts)
-    path = median_filter(np.interp(np.arange(len(ma)), matched, sums[matched] / counts[matched]), 9)
+    path = np.interp(np.arange(len(ma)), matched, sums[matched] / counts[matched])
+    path = median_filter(np.interp(path, frames, rough), 9)
     return np.interp(np.arange(n_frames) * core.FRAME_S, np.arange(len(ma)) * step, path * step) / core.FRAME_S
 
 

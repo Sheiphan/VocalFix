@@ -376,9 +376,13 @@ def _reference_pitch(s, n):
 
 
 def _parts(w):
-    """Where the reference can be followed. (alone, apart): stretches where it doesn't sing, as (start, end), and notes
-    where it sings something else, such as another melody or what song separation left behind."""
-    s, alone, apart, run = w.s, [], [], []
+    """Where the reference can be followed. (alone, apart, far): stretches where it doesn't sing, as (start, end); notes
+    where it can't be trusted, because it is far from the take and either shaky or faint there, as what song separation
+    leaves behind is; and notes where it clearly sings something else, which are followed but worth a listen."""
+    s, alone, apart, far, run = w.s, [], [], [], []
+    loud = 20 * np.log10(server.librosa.feature.rms(y=s.orig, frame_length=2048, hop_length=441)[0] + 1e-6)
+    sung = loud[:len(s.tr_or.cents)][np.isfinite(s.tr_or.cents[:len(loud)])]
+    usual = float(np.median(sung)) if len(sung) else 0.0
     still, _ = server._plan(s, [])
 
     def close():
@@ -393,15 +397,23 @@ def _parts(w):
         close()
         off = abs(server._note_pitch(s, still, n) - there) if np.isfinite(n.centre) else 0
         if off > 300 and abs(off - 1200) > 250:
-            apart.append(i)
+            i0, i1 = round(n.start * 100), round(n.end * 100)
+            here = _reference_line(s)[i0:i1]
+            at = np.clip(np.round(s.sync[i0:i1]).astype(int), 0, len(loud) - 1)
+            shaky = np.subtract(*np.nanpercentile(here, [80, 20])) > 200 or np.isfinite(here).mean() < 0.5
+            (apart if shaky or np.median(loud[at]) < usual - 15 else far).append(i)
     close()
-    return alone, apart
+    return alone, apart, far
+
+
+def _times(w, ids, most=12):
+    return ", ".join(f"{w.notes[i].start:.1f}" for i in ids[:most]) + (" and more" if len(ids) > most else "")
 
 
 def _sections(w):
     """The song as the two singers share it: who sings where, and in which octave."""
     s, out = w.s, []
-    alone, apart = _parts(w)
+    alone, apart, far = _parts(w)
     there = align.warp(s.tr_or.cents, s.sync)
     octave = transfer.octave_shifts(s.an.track.cents, there) / 1200
     for i, n in w.notes.items():
@@ -418,7 +430,7 @@ def _sections(w):
         inside = sum(n.end - n.start for n in clear if abs(n.centre - n.target) <= 50 and round((n.centre - s.an.key["offset"]) / 100) % 12 in s.an.key["scale_pcs"])
         rows.append({"from": round(notes[0].start, 1), "to": round(notes[-1].end, 1), "singing": what, "octaves_above_reference": up, "notes": len(notes),
                      "fits_the_key": f"{inside / max(1e-6, sum(n.end - n.start for n in clear)):.0%}", "key_by_itself": found["name"],
-                     "sings_something_else_on": sum(i in apart for i, _ in part["notes"])})
+                     "sings_something_else_on": sum(i in apart or i in far for i, _ in part["notes"])})
     return rows
 
 
@@ -447,8 +459,9 @@ def do_notes(args):
                 row["reference"] = _pitch_text(there)
                 if there is not None and was and abs(abs(was["cents"] - there) - 1200) < 150:
                     n["flags"] = [*n["flags"], "octave_misread?"]
-                at = align.counterpart(s.sync, n["onset"])
-                at = at if shared else server._reference_time(s, at)
+                close = _reference_line(s)[max(0, round(n["onset"] * 100) - 10):round(n["onset"] * 100) + 15]
+                at = align.counterpart(s.sync, n["onset"]) if np.isfinite(close).any() else None
+                at = at if shared or at is None else server._reference_time(s, at)
                 row["late_ms"] = round(1000 * ((now["onset"] if now else n["onset"]) - at)) if at is not None else None
         elif "rings" in n:
             row["rings_at"] = _pitch_text(n["rings"])
@@ -491,6 +504,54 @@ def do_review(args):
         before, after = measure.Heard(w.s.take), measure.Heard(r["out"])
         out["compared_with_the_take"] = _comparison(measure.compare(before, after, _reference(w)))
     return out
+
+
+def do_picture(args):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    w = _open(args)
+    w.needs_voice()
+    s = w.s
+    a, b = w.clip(*(args.range or (0, w.duration)))
+    if args.out.suffix.lower() != ".png":
+        raise Problem("Name the picture with .png at the end.")
+    heard = measure.Heard(server._render_full(s, w.edits)["out"]) if w.edits else None
+    lines = [("take", s.an.track.cents, "#4a90d9", 1.2)]
+    if s.orig is not None and not s.steps:
+        up = transfer.octave_shifts(s.an.track.cents, align.warp(s.tr_or.cents, s.sync))         # as sung, only its octave moved
+        n = min(len(up), len(s.tr_or.cents))
+        lines.append(("reference", s.tr_or.cents[:n] + up[:n], "#e0457b", 1.6))
+    if heard:
+        lines.append(("result", heard.track.cents, "#2a9d3a", 1.6))
+    rows = max(1, int(np.ceil((b - a) / 12)))
+    if rows > 12:
+        raise Problem("That is too long for one picture. Use --range with up to 144 seconds.")
+    fig, axes = plt.subplots(rows, 1, figsize=(18, 3.4 * rows), squeeze=False)
+    each = (b - a) / rows
+    for k, ax in enumerate(axes[:, 0]):
+        x, y = a + k * each, a + (k + 1) * each
+        seen = []
+        for name, cents, colour, width in lines:
+            part = cents[int(x * 100):int(y * 100)] / 100
+            ax.plot(np.arange(len(part)) / 100 + x, part, color=colour, lw=width, label=name)
+            seen.append(part[np.isfinite(part)])
+        seen = np.concatenate(seen)
+        if len(seen):
+            low, high = np.floor(np.percentile(seen, 1)) - 1, np.ceil(np.percentile(seen, 99)) + 1
+            ax.set_ylim(low, high)
+            ax.set_yticks(np.arange(low, high + 1), [server._note_name(100 * t) for t in np.arange(low, high + 1)], fontsize=7)
+        ax.set_xlim(x, y)
+        ax.grid(alpha=0.3)
+    axes[0, 0].legend(loc="upper right")
+    axes[-1, 0].set_xlabel("seconds")
+    fig.tight_layout()
+    out = _free(args.out.expanduser())
+    if not out.parent.is_dir():
+        raise Problem(f"There is no folder at {out.parent}")
+    fig.savefig(out, dpi=70)
+    plt.close(fig)
+    return {"wrote": str(out), "lines": [name for name, *_ in lines]}
 
 
 def _reference(w):
@@ -1175,7 +1236,7 @@ def _load(path):
 
 def do_check(args):
     before, after = measure.Heard(_load(args.before)), measure.Heard(_load(args.after))
-    r = measure.compare(before, after, measure.Heard(_load(args.reference)) if args.reference else None)
+    r = measure.compare(before, after, measure.Heard(_load(args.reference)) if args.reference else None, within=args.range)
     return {**_comparison(r), **({"details": r} if args.json else {})}
 
 
@@ -1261,6 +1322,15 @@ def _around(spans, keep):
     return spans
 
 
+def _key_targets(w):
+    """Every note's nearest note of the key, going by what is heard: on a note that slides, the pitch it settles on can
+    be nearer to a neighbour."""
+    s = w.s
+    still, _ = server._plan(s, [])
+    return {str(i): float(server.keymod.nearest(s.an.key, server._note_pitch(s, still, n), (n.start + n.end) / 2, s.an.key["offset"]))
+            for i, n in w.notes.items() if np.isfinite(n.centre)}
+
+
 def _whole_notes(w, a, b, near=0.15):
     """A range moved to the nearest note edges, so a held note isn't tuned halfway."""
     a, b = w.clip(a, b)
@@ -1300,6 +1370,12 @@ def _tune_timing(w, wanted, strength, ids):
 
 
 def do_tune(args):
+    if args.trial:
+        args.trial = False
+        args.out = args.out or _free(args.take.parent / f"{args.take.stem} trial")
+        with _scratch():
+            done = do_tune(args)
+        return {k: v for k, v in done.items() if k != "session"}
     if args.melody and args.reference:
         raise Problem("Give a reference vocal or a melody, not both. A reference already carries the melody.")
     if args.separate_reference and not args.reference:
@@ -1309,6 +1385,8 @@ def do_tune(args):
     out = args.out.expanduser() if args.out else _free(args.take.parent / f"{stem} tuned")
     last = server.LAST_SESSION.read_text() if server.LAST_SESSION.exists() else None
     sid = _create(args.take, args.reference, args.separate_reference, backing=args.backing)
+    if args.title:
+        server.rename_session(sid, server.TitleReq(title=args.title))
     try:
         return _tune(args, Work(sid), stem, tune, out)
     except Exception:                                   # nothing half-tuned is left among the sessions
@@ -1361,7 +1439,7 @@ def _tune(args, w, stem, tune, out):
     for at, name in args.key_change or ():
         tonic, scale = _key(name)
         server.set_key(sid, server.KeyReq(tonic=tonic, scale=scale, at=_number("--key-change", at)))
-    timing, tuned_to, alone, apart, lone = style["timing"], None, [], [], []
+    timing, tuned_to, alone, apart, far, lone = style["timing"], None, [], [], [], []
     if s.orig is not None:
         alike = measure.same_song(s.an.track, s.tr_or, s.mapping)
         if alike < LIKELY_SAME and not args.force:
@@ -1373,7 +1451,7 @@ def _tune(args, w, stem, tune, out):
         def wanted(_, t):
             there = align.counterpart(s.sync, t)
             return there if shared else server._reference_time(s, there)
-        alone, apart = _parts(w)
+        alone, apart, far = _parts(w)
         lone = sorted([*alone, *((w.notes[i].start, w.notes[i].end) for i in apart)])
         inside -= {i for i, n in w.notes.items() if i in apart or any(x <= n.start < y for x, y in alone)}
         if style["match"] == "steps":
@@ -1421,7 +1499,7 @@ def _tune(args, w, stem, tune, out):
     if tuned_to is not None:
         how = {"method": "manual", "targets": {str(i): cents + s.an.key["offset"] for i, cents in tuned_to.items()}}
     else:
-        how = {"method": "original", "cover_mode": style["match"]} if s.orig is not None else {"method": "auto"}
+        how = {"method": "original", "cover_mode": style["match"]} if s.orig is not None else {"method": "manual", "targets": _key_targets(w)}
     how |= {"humanize": style["humanize"], "vibrato": style["vibrato"], "drift": style["drift"], "entry": style["entry"], "exit": style["exit"],
             "transition_ms": style["glide"]}
     if strength:
@@ -1430,13 +1508,14 @@ def _tune(args, w, stem, tune, out):
         to = "the reference's " + {"curve": "whole pitch line", "notes": "notes", "steps": "notes, each on its semitone"}[style["match"]] if s.orig is not None else "the written melody" if tune else s.an.key["name"]
         own = [(max(x, a), min(y, b)) for x, y in _around(lone, keep) if x < b and y > a]
         by_key = {k: v for k, v in how.items() if k not in ("method", "cover_mode", "targets")}
-        w.edits += [server.Edit(id=f"own-{k}", start=x, end=y, strength=STYLES[args.style]["alone"]["pitch"], engine=args.renderer, method="auto", **by_key)
+        w.edits += [server.Edit(id=f"own-{k}", start=x, end=y, strength=STYLES[args.style]["alone"]["pitch"], engine=args.renderer, method="manual", targets=_key_targets(w), **by_key)
                     for k, (x, y) in enumerate(own, 1)]
         if alone:
             did.append(f"No reference at {', '.join(f'{x:.1f}-{y:.1f} s' for x, y in alone)}: tuned to the key there, and the timing left as sung.")
         if apart:
-            did.append(f"The reference sings something else on {len(apart)} note{'s' * (len(apart) != 1)}, near {', '.join(f'{w.notes[i].start:.1f}' for i in apart[:12])}"
-                       f"{' and more' if len(apart) > 12 else ''} s: tuned to the key instead.")
+            did.append(f"The reference can't be trusted on {len(apart)} note{'s' * (len(apart) != 1)}, near {_times(w, apart)} s: tuned to the key instead.")
+        if far := [i for i in far if a <= w.notes[i].start < b and i not in kept]:
+            did.append(f"The take sings other notes than the reference near {_times(w, far)} s: moved to the reference's, by more than 3 semitones. Listen there.")
         did.append(f"Pitch: {len(spans)} phrase{'s' * (len(spans) != 1)} to {to}, at {strength:.0%}, with {args.renderer}.")
         _land(w, [e for e in w.edits if e.method == "manual"])
     w.protected = [{"start": x, "end": y} for x, y in keep]
@@ -1445,7 +1524,7 @@ def _tune(args, w, stem, tune, out):
     # results
     if tuned_to is not None:
         w.goal = ("melody" if tune else "reference", how["targets"])
-    w.keep = keep
+    w.keep, w.only = keep, args.range
     result = _deliver(w, out, offset=None if s.orig is None or shared else round(lag, 3), fit=args.fit_tempo and (args.tempo, args.fit_tempo), mixes=not args.no_mix)
     did += result.pop("did", [])
     return {"session": sid, "style": args.style, "settings": {k: v for k, v in style.items() if k != "match" or s.orig is not None}, "did": did,
@@ -1510,7 +1589,7 @@ def _deliver(w, out, offset=None, fit=None, mixes=True):
     r = server._render_full(s, w.edits)
     out.mkdir(parents=True, exist_ok=True)
     before, after = measure.Heard(s.take), measure.Heard(r["out"])
-    compared = measure.compare(before, after, reference, offset)
+    compared = measure.compare(before, after, reference, offset, getattr(w, "only", None))
     result = _comparison(compared)
     if reference is None or hasattr(w, "goal"):
         result = {**_aims(w, before, after), **result}
@@ -1525,6 +1604,10 @@ def _deliver(w, out, offset=None, fit=None, mixes=True):
             warnings.append("That is a big tempo change, so long notes may sound stretched. Listen to them.")
     files = {"vocal": _free(out / f"{stem} tuned.wav")}
     sf.write(files["vocal"], final, SR, subtype="PCM_24")
+    files["before"] = _free(out / f"{stem} before.wav")
+    loud = [measure.loudness(x) for x in (raw, final)]
+    level = 0.0 if None in loud else min(loud[1] - loud[0], -0.1 - measure.true_peak(raw))      # as loud as the result, so louder doesn't win
+    sf.write(files["before"], raw * 10 ** (level / 20), SR, subtype="PCM_24")
     if mixes and (path := server._backing_file(s)):
         backing, others = _stereo(path), []
         project = server._project_of(w.sid)

@@ -319,8 +319,10 @@ def leveling(audio, notes, ids, quiet=0.5, loud=0.5, limit_db=12.0):
         return {}
     lengths = {i: n.end - n.start for i, n in by_uid(notes).items()}
     mean = np.average(list(level.values()), weights=[lengths[i] for i in level])
+    # Far below the rest is a breath, a pause or the tail of a word: raising it would only bring up noise.
+    usual = float(np.median(list(level.values())))
     return {i: round(float(np.clip((quiet if v < mean else loud) * (mean - v), -limit_db, limit_db)), 2)
-            for i, v in level.items()}
+            for i, v in level.items() if v > usual - 20}
 
 
 def _extents(notes, duration):

@@ -26,20 +26,17 @@ def lag(track, ref_track):
 
 
 # ---------------------------------------------------------------- timing
-def _rises(audio, hop=110):
-    y = librosa.resample(np.asarray(audio, dtype=np.float32), orig_sr=SR, target_sr=22050)
-    mel = librosa.feature.melspectrogram(y=y, sr=22050, n_fft=512, hop_length=hop, n_mels=32, fmin=150, fmax=9000)
-    return np.maximum(np.diff(np.log(mel + 1e-5 * mel.max() + 1e-12), axis=1), 0)
-
-
-def timing(audio, reference, offset=0.0, reach=0.18, half=0.3, every=0.1, least=0.45):
-    """How far each moment sits from the same moment of the reference, by comparing where sounds begin. This does not
-    use the alignment that moves the notes, so it can judge it. offset: seconds the take runs behind on purpose."""
+def timing(audio, reference, offset=0.0, reach=0.18, half=0.3, every=0.1, least=0.45, within=None):
+    """How far each moment sits from the same moment of the reference, by comparing where sounds begin. This looks at
+    one moment at a time and not at the path that moves the notes, so it can judge it. offset: seconds the take runs
+    behind on purpose. within: only this part, in seconds."""
     step = 110 / 22050
-    mine, theirs = _rises(audio), _rises(reference)
+    mine, theirs = align.rises(audio), align.rises(reference)
     w, m, by = round(half / step), round(reach / step), round(offset / step)
     gaps, places = [], 0
     for c in range(w, theirs.shape[1] - w, round(every / step)):
+        if within and not within[0] <= c * step <= within[1]:
+            continue
         there = theirs[:, c - w:c + w]
         energy = np.sqrt((there ** 2).sum())
         if energy < 1e-6 or c - w + by - m < 0 or c + w + by + m > mine.shape[1]:
@@ -60,18 +57,18 @@ def timing(audio, reference, offset=0.0, reach=0.18, half=0.3, every=0.1, least=
 
 
 # ---------------------------------------------------------------- pitch
-def pitch(audio, track, reference, ref_track, ref_notes, offset=0.0):
+def pitch(audio, track, reference, ref_track, ref_notes, offset=0.0, within=None):
     """How far each of the reference's notes is from what the take sings on the same syllable, in cents."""
     path = align.syllables(reference, audio, -offset / core.FRAME_S, len(ref_track.f0), SR)
     mine, off = track.cents, []
     for n in ref_notes:
         a, b = int(n.start * 100) + 3, int(n.end * 100) - 2
-        if n.end - n.start < 0.1 or not np.isfinite(n.centre) or b <= a:
+        if n.end - n.start < 0.1 or not np.isfinite(n.centre) or b <= a or within and not (n.end > within[0] and n.start < within[1]):
             continue
         here = mine[np.clip(np.round(path[a:b]).astype(int), 0, len(mine) - 1)]
         there = ref_track.cents[a:b]
-        if np.isfinite(here).sum() > 3 and np.isfinite(there).any():
-            apart = _fold(here - there)                 # moment by moment, so a slide is compared with the same slide
+        apart = _fold(here - there)                     # moment by moment, so a slide is compared with the same slide
+        if np.isfinite(apart).sum() > 3:
             off.append((n.start, float(np.nanmedian(apart))))
     if not off:
         return {"notes": 0, "mean_cents": None, "off": 0, "worst": []}
@@ -180,7 +177,7 @@ class Heard:
         return self._notes
 
 
-def compare(before, after, reference=None, offset=None):
+def compare(before, after, reference=None, offset=None, within=None):
     """What an edit changed. before, after and reference are Heard. offset: seconds both run behind the reference on
     purpose (None works it out from before, treating small differences as lateness rather than intent)."""
     out = {"same_length": len(before.audio) == len(after.audio),
@@ -192,8 +189,8 @@ def compare(before, after, reference=None, offset=None):
         if offset is None:
             offset = shared_offset(lag(before.track, reference.track))
         out["offset_s"] = offset
-        out["timing"] = [timing(x.audio, reference.audio, offset) for x in (before, after)]
-        out["pitch"] = [pitch(x.audio, x.track, reference.audio, reference.track, reference.notes, offset) for x in (before, after)]
+        out["timing"] = [timing(x.audio, reference.audio, offset, within=within) for x in (before, after)]
+        out["pitch"] = [pitch(x.audio, x.track, reference.audio, reference.track, reference.notes, offset, within) for x in (before, after)]
     out["warnings"] = _warnings(out)
     return out
 
