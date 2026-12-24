@@ -63,25 +63,27 @@ Click **Record a take instead** on the start screen. Choose a microphone, set a 
 
 Click **Sessions** at the top to search, rename or reopen earlier work. Accepted fixes are saved as you go. **Save file** puts a whole session in one file, with every track if the song has several, to back up or move to another computer; **Open a session file** brings it back. **Replace this take's audio** swaps in another version of the same recording, such as a cleaned one of the same length, and keeps your notes and fixes. Sessions made in the browser before this version aren't listed.
 
+![The Sessions window with two saved sessions](images/44-sessions.png)
+
 ## A tour of the studio
 
 ![The studio with its main areas numbered](images/03-studio-overview.jpg)
 
-1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. **New session** starts again.
-2. **Pitch editor.** The detected key, your tuning offset (in cents from A440), the number of notes and the length. The live spectrum on the right follows whatever is playing.
+1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. Beside them, **Undo** steps back, **Sessions** reopens earlier work and **New session** starts again.
+2. **Pitch editor.** The detected key, your tuning offset (in cents from A440), the number of notes and the length. **Add track** adds [doubles and harmonies](#doubles-and-harmonies-several-tracks). The live spectrum on the right follows whatever is playing.
 3. **Transport.**
    - Play or stop.
    - Choose what you hear: **Mine** (your take), **Reference** (the lined-up reference, in a cover) and **Fixed** (the preview or your accepted fixes).
    - **Loop**, **Backing** and **Click**, and the clock.
-4. **Tools.** **Select** (S), **Move notes** (N), **Draw** (G) and **Timing** (T), plus zoom out, fit and zoom in.
+4. **Tools.** **Select** (S), **Move notes** (N), **Draw** (G) and **Timing** (T). Then the note snap menu, a speaker button for hearing notes as you drag them, and zoom out, fit and zoom in.
 5. **Timeline.** It has three lanes:
    - **Wave**: your waveform.
    - **Issues**: a coloured block for each issue VocalFix found.
    - **Piano roll**: your pitch (blue), the detected notes (purple blocks), and any target pitch (green).
-6. **Show.** Turn layers on or off: notes, reference, issues, your marks, and the measured **Rendered pitch**.
-7. **Guide bar.** A one-line hint for what to do next. It changes with the tool and the step you're on.
-8. **Pitch correction.** The selected range, the target pitch, the strength and other settings, and **Preview fix**.
-9. **Review.** Three tabs: **Issues**, **My marks** (marks and protected phrases) and **Fixes** (accepted fixes).
+6. **Show.** Turn layers on or off, such as notes, issues, your marks, the scale, beats, sibilants, the reference or other tracks, and the measured **Rendered pitch**.
+7. **Guide bar.** A one-line hint for what to do next. It changes with the tool and the step you're on. With notes selected, links such as **Shape** and **Tone** appear beside it.
+8. **Pitch correction.** The selected range, the target pitch, the strength and other settings, and **Preview fix**. **Correct Pitch**, **Note tools** and **Song setup** open from here too.
+9. **Review.** Four tabs: **Issues**, **My marks** (marks and protected phrases), **Fixes** (accepted fixes) and **Lyrics**.
 10. **Export.** Save the finished take as a WAV.
 
 ## Listen and move around
@@ -99,7 +101,7 @@ Click **Sessions** at the top to search, rename or reopen earlier work. Accepted
 
 ![The Issues list with one issue selected](images/05-issues.png)
 
-Each issue has a type, a time range and a reason, such as "unsteady by 111 c once vibrato is removed". **Likely** issues (red) are clearer than **Check** issues (amber).
+Each issue has a type, a time range and a reason, such as "unsteady by 21 c once vibrato is removed". **Likely** issues (red) are clearer than **Check** issues (amber).
 
 | Issue | What it means |
 | --- | --- |
@@ -153,6 +155,8 @@ Going back to a strength you've already heard is instant: VocalFix keeps your la
 
 ## Center pitch across the take
 
+![The Correct Pitch window, set to the song key](images/37-correct-pitch.png)
+
 1. Click **Correct Pitch** in the pitch correction panel. Choose **Whole take**, **Selected range**, or **Selected notes**. To supply a selection, drag out a time range or Shift-click the note blocks before opening Correct Pitch.
 2. Set **Pitch center** to choose how far notes move toward the nearest semitone. Choose **Song key** to target scale notes, or **Chords** to target the notes of the chord playing at that moment. Chords at 100% flattens passing notes, so use it on selected notes rather than the whole take. **A440** corrects to standard tuning. **Detected take tuning** keeps the tuning offset measured in the recording.
 3. Set **Drift reduction** independently to reduce slow pitch wander while keeping vibrato and scoops.
@@ -188,12 +192,18 @@ The note snap menu offers **Chromatic**, **Song key**, **Chords** (once you have
 - **Level:** gain, fades and their shape, nearby sibilants and breaths, and mute.
 - **Tone and time:** formant (tone without pitch), start, end and attack speed.
 
+![The Shape window with vibrato, gain and fade-in changed](images/39-shape.png)
+
 Each changed setting has its own reset. With several notes selected, only the settings you touch change. The result is a preview: compare it, then accept or discard it.
 
 **Tone.** Select notes and click **Tone** under the roll. The graph shows how they were sung, and a green line shows roughly how they will sound:
 
 - **EQ:** drag the eight points to boost or cut parts of the sound, or start from a preset such as **Warmer** or **Less nasal**. **Match the other notes** sets the EQ so a dull or harsh note sounds closer to the rest of its track.
 - **Overtones:** raise or lower each overtone of the sung pitch. 1 is the pitch itself. These follow the note as its pitch moves and leave consonants and breaths alone.
+
+![Tone: the EQ points over a note's spectrum](images/40-tone-eq.png)
+
+![Tone: a level for each overtone](images/41-tone-overtones.png)
 
 You can type values under the graph too, and double-clicking a point resets it. Tone doesn't change the pitch or timing. Percussion hits have EQ only.
 
@@ -280,7 +290,7 @@ The renderer you accept with is saved with that fix, and one export can mix rend
 
 Click **Preview fixes for N remaining issues** under the Issues list (Shift+P). Issues on the same phrase become one fix, so the list has one row per phrase.
 
-![A batch of 13 fixes: one skipped, two with checks to listen to](images/31-batch.png)
+![A batch of 14 fixes: one skipped, one with a check to listen to](images/31-batch.png)
 
 - **Listen to a phrase.** Click its name, or use **[** and **]**. It loops with a little audio either side.
 - **Keep or Skip each phrase.** **X** toggles the focused one. Skipped issues stay open for later.
@@ -295,7 +305,7 @@ Batches leave out [protected phrases](#protect-a-phrase-and-mark-problems) and *
 
 After each preview, VocalFix measures the new audio and lists spots worth a listen. These are suggestions only: a deliberate scoop or a quick run can look sharp on screen and sound right.
 
-![Worth a listen, with suggested actions for each spot](images/33-checks.png)
+![Worth a listen, with suggested actions for the spot](images/33-checks.png)
 
 | Check | What it means |
 | --- | --- |
@@ -391,6 +401,8 @@ The backing doesn't play under **Reference**, which runs on its own time-stretch
 
 Click **Song setup** (Shift+T).
 
+![Song setup with a set tempo and four chords](images/38-song-setup.png)
+
 - **Beats from:** the backing track, or a tempo you type or tap. Say where bar 1 starts and how many beats a bar has. The ruler then counts bars, and the click, snapping, quantizing and MIDI export follow them.
 - **Tempo changes:** with a set tempo, write `bar: BPM`, such as `9: 98, 17: 105`, or read them **From MIDI**. Put `~` before the BPM, such as `17: ~105`, to get there gradually from the change before. **Export → Export tempo map** gives your DAW the same tempo and bars.
 - **Chords:** type one bar between each `|`, such as `Fm | G# | C#maj7 | A#m`. Two chords in a cell share the bar, a dot holds the last chord, and `N` means no chord. To set a chord for an exact range, select the range first.
@@ -420,11 +432,15 @@ Click **Add track** at the top of the editor (Shift+V). One song can hold a lead
 
 Click a track's name above the toolbar to edit it. The others' notes stay visible behind yours, and play along unless you press **V**. In **Tracks** you set each one's volume, pan, mute and solo; double-click a slider to reset it. **Remove** takes a track out of the song but keeps it in **Sessions**.
 
+![The Tracks window with a lead, a double and a harmony](images/42-tracks.png)
+
 **Note tools** can follow another track: **Quantize timing → Another track** tightens a double to the lead, and **Harmony from another track** sets selected notes to an interval from it.
 
 ### Edit several tracks at once
 
 Click **Edit all tracks** above the toolbar (Shift+E). Every track's notes can now be selected and dragged, together or one at a time. Click a note, Shift-click to add more, drag a box around several, or use **Select notes… → All**.
+
+![Notes selected on three tracks at once, outlined in white](images/43-edit-all-tracks.png)
 
 - Drag any selected note to move them all in pitch or time, or drag an edge to change their length.
 - **Shape**, **Tone**, **Note inspector**, **Correct Pitch** and **Note tools** apply to everything selected. Leveling and quantizing work out each track separately.
@@ -436,7 +452,7 @@ Under **Tracks → Export**, save the **Vocal mix** in stereo as you set it, or 
 
 ## Match a reference vocal (covers)
 
-For a cover, add the original singer's isolated vocal before you analyse. The reference doesn't have to start at the same time: VocalFix lines it up with your take, and corrects for a whole-octave difference too.
+For a cover, add the original singer's isolated vocal before you analyse. The reference doesn't have to start at the same time: VocalFix lines it up with your take, and corrects for a whole-octave difference too. If you only have the full song, tick **Extract vocals from a full reference song**. It needs an Apple Silicon Mac and [a one-time setup](../README.md#extract-a-reference-vocal-from-a-song).
 
 ![Your take and the reference, ready to analyse](images/27-welcome-cover.png)
 
@@ -521,12 +537,17 @@ Press **?** or click **Shortcuts** to see them in the app. Click a key there to 
 
 | Key | What it does |
 | --- | --- |
+| `⌘Z` / `Ctrl` + `Z` | Undo the last editor change |
+| `⌘C` / `Ctrl` + `C` | Copy the selected notes |
+| `⌘V` / `Ctrl` + `V` | Paste at the playhead |
+| `⌘D` / `Ctrl` + `D` | Duplicate right after the selection |
+| `Shift` + `E` | Edit notes on every track, or only this one |
 | `Shift` + `T` | Song setup: tempo, bars and chords |
 | `S` | Select tool |
 | `N` | Move notes tool |
 | `G` | Draw pitch tool |
 | `T` | Timing tool |
-| `Backspace` | Delete the selected drawn line or timing pin |
+| `Backspace` | Delete the selected drawn line, timing pin or pasted notes |
 | `←` | Move cursor or focus previous note |
 | `→` | Move cursor or focus next note |
 | `Shift` + `←` | Extend selection left |
