@@ -140,13 +140,14 @@ $('#btnUndo').onclick = undoEdit;
 
 // ------------------------------------------------------------------ layout
 const cv = $('#cv'), g = cv.getContext('2d');
-const GUT = 52, WAVE_H = 72, LANE = 22, RULER = 23;
+const GUT = 52, LANE = 22, RULER = 23;
+let WAVE_H = 72;                         // slimmer when the window is short, so the piano roll keeps its room
 let W = 0, H = 0;
 function resize() {
   const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
   if (!r.width || !r.height) return;
   const wasFit = S.sess && Math.abs(S.view.pps * S.sess.duration - (W - GUT - 8)) < 1;
-  W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); draw();
+  W = r.width; H = r.height; WAVE_H = H < 300 ? 42 : 72; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); draw();
   if (wasFit) fit(); else syncScroll();
 }
 new ResizeObserver(resize).observe($('#canvasWrap'));
