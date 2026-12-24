@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=28">
+  <link rel="stylesheet" href="app.css?v=29">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -194,7 +194,7 @@
     <div class="guide" id="guide"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span id="guideText"></span><select id="selectBy" aria-label="Select notes by" title="Select notes by what they have in common">
           <option value="">Select notes…</option><option value="all">All notes</option><option value="pitch">Same pitch</option><option value="off">More than 25¢ off key</option>
           <option value="quiet">Quieter than average</option><option value="short">Shorter than 150 ms</option><option value="shaped">Shaped or split</option><option value="invert">Invert selection</option>
-        </select><button class="inline-link" id="btnSelectNotes" type="button" hidden>Select notes in range</button><button class="inline-link" id="btnNoteInspector" type="button" aria-haspopup="dialog" hidden>Note inspector</button><button class="inline-link" id="btnShapeNotes" type="button" aria-haspopup="dialog" title="Modulation, level, fades, formant and timing for the selected notes" hidden>Shape</button><button class="inline-link" id="btnSplitNote" type="button" title="Split the note at the playhead, or in the middle" hidden>Split</button><button class="inline-link" id="btnMergeNotes" type="button" title="Join the selected neighbouring notes into one" hidden>Merge</button><button class="inline-link" id="btnCopyNotes" type="button" title="Copy the selected notes (⌘C / Ctrl+C)" hidden>Copy</button><button class="inline-link" id="btnPasteNotes" type="button" title="Paste at the playhead, over what is there (⌘V / Ctrl+V)" hidden>Paste</button><button class="inline-link" id="btnDuplicateNotes" type="button" title="Repeat the selected notes right after themselves (⌘D / Ctrl+D)" hidden>Duplicate</button><button class="inline-link" id="btnRemovePin" type="button" title="Remove the selected timing pin (Backspace)" hidden>Remove pin</button></div>
+        </select><button class="inline-link" id="btnSelectNotes" type="button" hidden>Select notes in range</button><button class="inline-link" id="btnNoteInspector" type="button" aria-haspopup="dialog" hidden>Note inspector</button><button class="inline-link" id="btnShapeNotes" type="button" aria-haspopup="dialog" title="Modulation, level, fades, formant and timing for the selected notes" hidden>Shape</button><button class="inline-link" id="btnTone" type="button" aria-haspopup="dialog" title="EQ and overtone levels for the selected notes" hidden>Tone</button><button class="inline-link" id="btnSplitNote" type="button" title="Split the note at the playhead, or in the middle" hidden>Split</button><button class="inline-link" id="btnMergeNotes" type="button" title="Join the selected neighbouring notes into one" hidden>Merge</button><button class="inline-link" id="btnCopyNotes" type="button" title="Copy the selected notes (⌘C / Ctrl+C)" hidden>Copy</button><button class="inline-link" id="btnPasteNotes" type="button" title="Paste at the playhead, over what is there (⌘V / Ctrl+V)" hidden>Paste</button><button class="inline-link" id="btnDuplicateNotes" type="button" title="Repeat the selected notes right after themselves (⌘D / Ctrl+D)" hidden>Duplicate</button><button class="inline-link" id="btnRemovePin" type="button" title="Remove the selected timing pin (Backspace)" hidden>Remove pin</button></div>
     <div id="hover" aria-hidden="true"></div>
   </section>
 
@@ -474,6 +474,18 @@
     <div class="center-actions"><button class="btn sm" type="button" id="shapeReset">Reset all</button><button class="btn primary" type="submit">Preview notes</button></div>
   </form>
 </dialog>
+<dialog id="toneDialog" class="note-dialog" aria-labelledby="toneTitle">
+  <div class="shortcut-heading"><h2 id="toneTitle">Tone</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
+  <p class="hint" id="toneInfo"></p>
+  <form id="toneForm">
+    <div class="seg" id="toneModes" role="group" aria-label="What to change"><button class="seg-btn" type="button" data-tone-mode="eq" aria-pressed="true">EQ</button><button class="seg-btn" type="button" data-tone-mode="over" aria-pressed="false">Overtones</button></div>
+    <canvas id="toneGraph" aria-hidden="true"></canvas>
+    <div id="toneValues" role="group" aria-label="Change in dB"></div>
+    <p class="hint" id="toneHint"></p>
+    <div class="shape-actions"><span id="tonePresets"></span><button class="btn sm" type="button" id="toneMatch" title="Set the EQ so these notes sound closer to the other notes on their track">Match the other notes</button></div>
+    <div class="center-actions"><button class="btn sm" type="button" id="toneReset">Reset tone</button><button class="btn primary" type="submit" id="toneApply">Preview</button></div>
+  </form>
+</dialog>
 <dialog id="toolsDialog" class="note-dialog" aria-labelledby="toolsTitle">
   <div class="shortcut-heading"><h2 id="toolsTitle">Note tools</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
   <p class="hint" id="toolsInfo"></p>
@@ -607,12 +619,13 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=44"></script>
-<script src="notetools.js?v=14"></script>
+<script src="app.js?v=45"></script>
+<script src="notetools.js?v=15"></script>
 <script src="song.js?v=7"></script>
 <script src="tracks.js?v=3"></script>
 <script src="library.js?v=4"></script>
 <script src="arrange.js?v=1"></script>
 <script src="together.js?v=3"></script>
+<script src="tone.js?v=2"></script>
 </body>
 </html>
