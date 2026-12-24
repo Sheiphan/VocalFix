@@ -36,7 +36,7 @@ const S = {
   timings: [], timingFocus: null, lyricSuggestions: [], beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
   song: { audition: localStorage.getItem('vf_audition') !== '0', guide: false, buf: null },     // hear dragged notes; play the chords
-  layers: { beats: true, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
+  layers: { beats: true, details: false, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
 
 // History stores editable state, while rendered audio stays in the render cache.
@@ -44,7 +44,7 @@ const undoHistory = [];
 const EDIT_STATE = ['edits', 'preview', 'manual', 'curves', 'timings', 'marks', 'protected'];
 const EDIT_CONTEXT = ['sel', 'selItem', 'editingId', 'selectionAnchor', 'noteFocus', 'noteSelection', 'curveFocus', 'clipFocus',
   'timingFocus', 'batchFocus', 'spot', 'adjusting', 'tool'];
-const MUSICAL = ['notes', 'key', 'events', 'song'];        // what the server keeps about the take and the song
+const MUSICAL = ['notes', 'key', 'events', 'song', 'settings'];        // what the server keeps about the take and the song
 let controlUndo = null;
 function editorSnapshot() {
   if (!S.sess) return null;
@@ -457,7 +457,7 @@ function renderMeta(d) {
   const k = d.key, c = d.cover, chips = [];
   const chip = (cls, html, title) => { const e = el('span', 'meta-chip ' + cls); e.title = title; e.append(...html); chips.push(e); };
   const b = text => el('b', null, text);
-  chip('key', [b(k.name)], '"Song key" fixes pull notes toward this scale. Change it in Note tools.');
+  chip('key', [b(k.name), k.changes?.length ? ` + ${plural(k.changes.length, 'key change')}` : ''], '"Song key" fixes pull notes toward this scale. Change it in Note tools.');
   chip('', [b(`${k.offset >= 0 ? '+' : '−'}${Math.abs(k.offset).toFixed(0)}¢`), ' tuning'], 'Your overall tuning offset from A440 in cents. Note snapping follows it so fixes still fit your track.');
   chip('', [b(String(d.notes.length)), ' notes'], 'Notes detected in the take');
   chip('', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
@@ -564,6 +564,7 @@ function draw() {
     if (rh >= 10 || root) { g.fillStyle = root ? '#dfe6f0' : scale && black ? '#62607a' : '#a09eb6'; g.fillText(noteName(m * 100), 8, y + rh / 2 + 3.5); }
     g.fillStyle = pc === 0 ? '#ffffff14' : '#ffffff06'; g.fillRect(GUT, y + rh - 1, W - GUT, 1);
   }
+  if (scale) drawKeyChanges(top, bot);
   // time grid
   const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]; const st = steps.find(s => s * S.view.pps >= 70) || 60;
   if (beatsShown()) drawBeats(top, bot);
@@ -658,6 +659,7 @@ function draw() {
       g.strokeRect(x0 + 1, cy(moved ?? n.centre) - rh * 0.38, Math.max(2, x1 - x0 - 2), rh * 0.76);
     }
   }
+  if (S.layers.details) drawNoteDetails();
   drawClips();
   line(d.pitch, '#7bdfff', 1.7, 0.95);
   if (S.layers.measured && S.measured) { g.setLineDash([2, 3]); line(S.measured, '#f4fff9', 1.4, 0.85); g.setLineDash([]); }
@@ -1183,12 +1185,12 @@ noteSnap.onchange = () => localStorage.setItem('vf_note_snap', noteSnap.value);
 function nearestPitchGrid(cents, mode = noteSnap.value, t = null) {
   if (mode === 'free') return Math.round(cents);
   const offset = S.sess.key.offset || 0;
-  const midi = Math.round((cents - offset) / 100);
-  const pcs = (mode === 'chord' && chordAt(t)?.pcs) || S.sess.key.scale_pcs;       // between chords, the scale
+  const midi = Math.round((cents - offset) / 100), key = keyAt(t);
+  const pcs = (mode === 'chord' && chordAt(t)?.pcs) || key.scale_pcs;       // between chords, the scale
   if (mode === 'chromatic' || !pcs?.length) return midi * 100 + offset;
   let best, distance = Infinity;
   for (let k = midi - 6; k <= midi + 6; k++) {
-    const candidate = k * 100 + offset;
+    const candidate = k * 100 + offset + (key.bend?.[((k % 12) + 12) % 12] ?? 0);
     if (!pcs.includes(((k % 12) + 12) % 12) || Math.abs(candidate - cents) >= distance) continue;
     best = candidate;
     distance = Math.abs(candidate - cents);

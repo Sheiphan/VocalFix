@@ -15,7 +15,7 @@ ALIASES = {"maj": "", "M": "", "min": "m", "-": "m", "M7": "maj7", "min7": "m7",
 LETTERS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 CHORD = re.compile(r"([A-G])([#b♯♭]?)([^/]*)(?:/([A-G])([#b♯♭]?))?")
-DEFAULT = {"source": "backing", "tempo": 120.0, "first": 0.0, "meter": 4, "downbeat": 0, "chords": []}
+DEFAULT = {"source": "backing", "tempo": 120.0, "first": 0.0, "meter": 4, "downbeat": 0, "changes": [], "chords": []}
 
 
 def _pc(letter, accidental):
@@ -58,9 +58,15 @@ def grid(song, backing, duration):
     if song["source"] == "tempo":
         beat = 60 / song["tempo"]
         before = int(song["first"] / beat + 1e-9)
-        after = int(np.ceil((duration - song["first"]) / beat)) + 1
-        beats = song["first"] + beat * np.arange(-before, max(after, 1) + 1)
-        return {"tempo": song["tempo"], "beats": [round(float(b), 4) for b in beats], "bar": before}
+        turns = {round((c["bar"] - 1) * song["meter"]): 60 / c["tempo"] for c in song.get("changes") or ()}
+        beat = turns.get(0, beat)
+        beats = [song["first"] - beat * k for k in range(before, 0, -1)] + [song["first"]]
+        k = 0
+        while beats[-1] < duration + beat or k < 1:
+            beat = turns.get(k, beat)
+            beats.append(beats[-1] + beat)
+            k += 1
+        return {"tempo": song["tempo"], "beats": [round(float(b), 6) for b in beats], "bar": before}
     if song["source"] == "backing" and backing:
         return {**backing, "bar": song["downbeat"] % song["meter"]}
     return None
@@ -68,6 +74,24 @@ def grid(song, backing, duration):
 
 FOUND = ("", "m", "7", "maj7", "m7")                # the qualities detection tells apart
 SEVENTH = 0.25                                      # how much clearer a seventh must be than its plain triad
+
+
+def key_hint(chords):
+    """The major or minor key the chords point to: how much of them fits, and where they start and rest."""
+    if not chords:
+        return None
+    total = sum(c["end"] - c["start"] for c in chords)
+    best = None
+    for tonic in range(12):
+        for scale, steps, third in (("major", (0, 2, 4, 5, 7, 9, 11), 4), ("minor", (0, 2, 3, 5, 7, 8, 10), 3)):
+            pcs = {(tonic + s) % 12 for s in steps}
+            home = [c["root"] == tonic and (tonic + third) % 12 in c["pcs"] for c in chords]
+            fit = sum((c["end"] - c["start"]) * sum(pc in pcs for pc in c["pcs"]) / len(c["pcs"]) for c in chords) / total
+            rest = sum(c["end"] - c["start"] for c, h in zip(chords, home) if h) / total
+            score = 3 * fit + 0.5 * rest + 0.3 * home[0] + 0.15 * home[-1]
+            if best is None or score > best[0] + 1e-9:
+                best = (score, {"name": f"{NAMES[tonic]} {scale}", "tonic": tonic, "scale": scale})
+    return best[1]
 
 
 def detect(audio, sr, beats, duration):

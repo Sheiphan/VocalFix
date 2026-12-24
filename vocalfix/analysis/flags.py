@@ -49,7 +49,7 @@ def flag_take(notes, track, key_info, cfg):
     for i, n in enumerate(notes):
         if not np.isfinite(n.centre):
             continue
-        n.target = keymod.nearest_scale_cents(n.centre, key_info["scale_pcs"], offset)
+        n.target = keymod.nearest(key_info, n.centre, (n.start + n.end) / 2, offset)
         err = n.centre - n.target
         s, e = max(0.0, n.start - pad), n.end + pad
 

@@ -38,7 +38,7 @@ def position_of(notes):
 def assignment(notes):
     """What a session has to store to rebuild its notes."""
     return [{"uid": uid(n, i), "start": n.start, "end": n.end, "midi": n.midi_game, "octave": n.octave,
-             "glide": n.glide, "edited": n.edited} for i, n in enumerate(notes)]
+             "glide": n.glide, "onset": n.onset, "edited": n.edited} for i, n in enumerate(notes)]
 
 
 def retrack(raw_f0, spec):
@@ -59,13 +59,13 @@ def rebuild(spec, old, track, key, cfg, offset=0.0):
         same = was is not None and abs(was.start - s["start"]) < 1e-6 and abs(was.end - s["end"]) < 1e-6 \
             and was.octave == s.get("octave", 0)
         if same:
-            out.append(replace(was, uid=s["uid"], glide=s.get("glide"), edited=s.get("edited", False)))
+            out.append(replace(was, uid=s["uid"], glide=s.get("glide"), onset=s.get("onset"), edited=s.get("edited", False)))
             continue
         note = notesmod.Note(s["start"], s["end"], s["midi"], uid=s["uid"], octave=s.get("octave", 0),
-                             glide=s.get("glide"), edited=s.get("edited", True))
+                             glide=s.get("glide"), onset=s.get("onset"), edited=s.get("edited", True))
         notesmod.decompose(note, track, cfg)
         if np.isfinite(note.centre):
-            note.target = keymod.nearest_scale_cents(note.centre, key["scale_pcs"], offset)
+            note.target = keymod.nearest(key, note.centre, (note.start + note.end) / 2, offset)
         out.append(note)
     return out
 
@@ -110,7 +110,7 @@ def reassign(spec, op, ids, track, notes, at=None, value=None):
                     continue
                 raise ValueError("Move the playhead further inside the note to split it.")
             for cut in cuts:
-                new = {**s, "uid": fresh, "start": round(float(cut), 4), "glide": None, "edited": True}
+                new = {**s, "uid": fresh, "start": round(float(cut), 4), "glide": None, "onset": None, "edited": True}
                 fresh += 1
                 s["end"], s["edited"] = new["start"], True
                 spec.append(new)
@@ -152,9 +152,31 @@ def reassign(spec, op, ids, track, notes, at=None, value=None):
     elif op == "glide":
         for i in ids:
             spec[where[i]]["glide"] = None if value is None else float(np.clip(value, 0, 250))
+    elif op == "onset":
+        if at is not None and not first["start"] <= at < first["end"] - 0.02:
+            raise ValueError("Put the playhead inside the note, where its beat should land.")
+        first["onset"] = None if at is None else round(float(at), 4)
     else:
         raise ValueError("Unknown note change.")
     return sorted(spec, key=lambda s: s["start"])
+
+
+def musical_onset(note, f0, audio):
+    """Where the note is felt to start: its vowel, after any consonant. A singer lands the vowel on the beat."""
+    if note.onset is not None and note.start <= note.onset < note.end:
+        return note.onset
+    a, b = round(note.start * FS), min(len(f0), round(note.end * FS))
+    voiced = np.asarray(f0[a:b]) > 0
+    if len(voiced) < 5 or voiced[:3].all():
+        return note.start
+    hop = int(SR * core.FRAME_S)
+    level = np.array([np.sqrt(np.mean(np.square(audio[k * hop:(k + 1) * hop])) + 1e-12) if k * hop < len(audio) else 0 for k in range(a, b)])
+    loud = level > 0.25 * np.median(level[voiced]) if voiced.any() else voiced
+    ok = voiced & loud
+    for k in range(min(len(ok) - 2, max(3, len(ok) // 2))):
+        if ok[k:k + 3].all():
+            return round((a + k) / FS, 4)
+    return note.start
 
 
 def joins(notes):
@@ -223,8 +245,9 @@ def remap_edits(edits, before, after):
 
 
 # ---------------------------------------------------------------- sibilants, breaths, levels
-def unvoiced_events(audio, f0):
-    """Sibilants and breaths: [{"kind", "start", "end"}]. Bright and noisy is a sibilant; soft and long a breath."""
+def unvoiced_events(audio, f0, sibilants=0.5, breaths=0.5):
+    """Sibilants and breaths: [{"kind", "start", "end"}]. Bright and noisy is a sibilant; soft and long a breath.
+    Sensitivities run from 0 (only the clearest) to 1."""
     hop = int(SR * core.FRAME_S)
     n = min(len(f0), len(audio) // hop)
     if n < 3:
@@ -237,9 +260,10 @@ def unvoiced_events(audio, f0):
     bright = spec[freqs >= 4000].sum(0) / total
     db = 10 * np.log10(total / max(np.percentile(total, 98), 1e-9) + 1e-12)
     free = np.asarray(f0[:n]) <= 0
+    split = 0.65 - 0.4 * sibilants
     out = []
-    for kind, mask, shortest in (("sibilant", free & (bright > 0.45) & (db > -42), 0.03),
-                                 ("breath", free & (bright <= 0.45) & (db > -58) & (db < -14), 0.12)):
+    for kind, mask, shortest in (("sibilant", free & (bright > split) & (db > -32 - 20 * sibilants), 0.03),
+                                 ("breath", free & (bright <= split) & (db > -48 - 20 * breaths) & (db < -14), 0.2 - 0.16 * breaths)):
         edges = np.flatnonzero(np.diff(np.r_[False, mask, False].astype(int)))
         for a, b in zip(edges[::2], edges[1::2]):
             if (b - a) * core.FRAME_S >= shortest:
@@ -434,8 +458,8 @@ def timing_edits(notes, shapes, duration, amount=1.0, gap=0.03):
     return spans
 
 
-def quantize(notes, ids, grid, strength=1.0, reach=0.25):
-    """dt_start / dt_end per uid: each note's start moves toward the nearest grid time and keeps its length."""
+def quantize(notes, ids, grid, strength=1.0, reach=0.25, onsets=None):
+    """dt_start / dt_end per uid: each note moves so its musical start nears the closest grid time. Lengths stay."""
     grid = np.asarray(sorted(grid), dtype=float)
     out = {}
     if not len(grid):
@@ -444,7 +468,8 @@ def quantize(notes, ids, grid, strength=1.0, reach=0.25):
     for i, n in ordered:
         if i not in ids:
             continue
-        d = float(grid[np.argmin(np.abs(grid - n.start))] - n.start)
+        felt = (onsets or {}).get(i, n.start)
+        d = float(grid[np.argmin(np.abs(grid - felt))] - felt)
         if abs(d) <= reach:
             out[i] = {"dt_start": round(strength * d, 4), "dt_end": round(strength * d, 4)}
     for (i, a), (j, b) in zip(ordered, ordered[1:]):
@@ -510,17 +535,102 @@ def _varlen(v):
     return bytes(reversed(out))
 
 
-def midi_file(events, tempo=120.0, ppq=480):
-    """A one-track MIDI file. events: [(start_s, end_s, midi_note, velocity)]."""
-    scale = ppq * tempo / 60
+def _beat_ticks(beats, bar, meter, ppq):
+    """(times, ticks) that put bar 1 on a bar line of the file while every beat keeps its real time."""
+    beats = np.asarray(beats, dtype=float)
+    down = float(beats[bar])
+    if down < 0.005:
+        return beats[bar:], ppq * np.arange(len(beats) - bar)
+    natural = down / (beats[bar + 1] - down)
+    lead = max(1, round(natural / meter)) * meter              # the lead-in fills whole bars at its own tempo
+    if lead * 60 / down > 400:
+        lead = natural
+    return np.r_[0.0, beats[bar:]], np.r_[0, np.round(ppq * (lead + np.arange(len(beats) - bar)))]
+
+
+def midi_file(events, tempo=120.0, ppq=480, grid=None, meter=4):
+    """A one-track MIDI file. events: [(start_s, end_s, midi_note, velocity)]. With a beat grid the file carries
+    its tempo map and meter, so the notes keep their times and sit against the right bars."""
     msgs = []
+    if grid and len(grid["beats"]) > grid["bar"] + 1:
+        times, ticks = _beat_ticks(grid["beats"], grid["bar"], meter, ppq)
+        last = (ticks[-1] - ticks[-2]) / (times[-1] - times[-2])
+        tick = lambda t: round(float(np.interp(t, times, ticks) + max(0, t - times[-1]) * last))        # noqa: E731
+        msgs.append((0, 0, b"\xff\x58\x04" + bytes([meter, 2, 24, 8])))
+        was = None
+        for t0, t1, k0, k1 in zip(times, times[1:], ticks, ticks[1:]):
+            micros = round(1e6 * (t1 - t0) / ((k1 - k0) / ppq))
+            if was is None or abs(micros - was) > 100:
+                msgs.append((int(k0), 0, b"\xff\x51\x03" + min(micros, 0xFFFFFF).to_bytes(3, "big")))
+                was = micros
+    else:
+        tick = lambda t: round(t * ppq * tempo / 60)               # noqa: E731
+        msgs.append((0, 0, b"\xff\x51\x03" + round(60e6 / tempo).to_bytes(3, "big")))
     for start, end, pitch, velocity in events:
-        a = round(start * scale)
-        msgs += [(a, 1, bytes([0x90, pitch, velocity])), (max(a + 1, round(end * scale)), 0, bytes([0x80, pitch, 0]))]
-    body = b"\x00\xff\x51\x03" + round(60e6 / tempo).to_bytes(3, "big")
-    now = 0
+        a = tick(start)
+        msgs += [(a, 2, bytes([0x90, pitch, velocity])), (max(a + 1, tick(end)), 1, bytes([0x80, pitch, 0]))]
+    body, now = b"", 0
     for t, _, data in sorted(msgs, key=lambda m: m[:2]):
         body += _varlen(t - now) + data
         now = t
     body += b"\x00\xff\x2f\x00"
     return b"MThd" + struct.pack(">IHHH", 6, 0, 1, ppq) + b"MTrk" + struct.pack(">I", len(body)) + body
+
+
+def read_tempo_map(data):
+    """{"tempo", "first", "meter", "changes": [{"bar", "tempo"}]} from a MIDI file."""
+    if data[:4] != b"MThd" or len(data) < 22:
+        raise ValueError("That is not a MIDI file.")
+    size, _, tracks, ppq = struct.unpack(">IHHH", data[4:14])
+    if ppq & 0x8000 or not ppq:
+        raise ValueError("That MIDI file is timed in seconds, so it has no tempo map.")
+    tempos, meters, pos = {}, {}, 8 + size
+    try:
+        for _ in range(tracks):
+            if data[pos:pos + 4] != b"MTrk":
+                break
+            end = pos + 8 + int.from_bytes(data[pos + 4:pos + 8], "big")
+            pos, now, status = pos + 8, 0, 0
+
+            def number():
+                nonlocal pos
+                value = 0
+                while True:
+                    byte = data[pos]
+                    pos += 1
+                    value = value << 7 | byte & 0x7F
+                    if byte < 0x80:
+                        return value
+            while pos < end:
+                now += number()
+                if data[pos] >= 0x80:
+                    status = data[pos]
+                    pos += 1
+                if status == 0xFF:
+                    kind = data[pos]
+                    pos += 1
+                    length = number()
+                    body = data[pos:pos + length]
+                    if kind == 0x51 and length == 3 and any(body):
+                        tempos[now] = 60e6 / int.from_bytes(body, "big")
+                    if kind == 0x58 and length >= 2:
+                        meters[now] = max(1, round(body[0] * 4 / 2 ** body[1]))
+                    pos += length
+                elif status in (0xF0, 0xF7):
+                    length = number()
+                    pos += length
+                elif status >= 0x80:
+                    pos += 1 if 0xC0 <= status < 0xE0 else 2
+                else:
+                    raise ValueError
+            pos = end
+    except (IndexError, ValueError):
+        raise ValueError("That MIDI file is damaged.") from None
+    if not tempos:
+        raise ValueError("That MIDI file has no tempo in it.")
+    meter = meters[min(meters)] if meters else 4
+    marks = sorted(tempos.items())
+    if any(not 20 <= v <= 400 for _, v in marks):
+        raise ValueError("That tempo map goes outside 20 to 400 BPM.")
+    return {"tempo": round(marks[0][1] if marks[0][0] == 0 else 120.0, 2), "first": 0.0, "meter": min(meter, 12),
+            "changes": [{"bar": round(1 + t / ppq / meter, 4), "tempo": round(v, 3)} for t, v in marks if t > 0]}
