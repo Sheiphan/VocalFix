@@ -116,7 +116,7 @@ class Session:
         self.wide = None                    # both channels of a stereo percussion or mixed recording; take is their mono mix
         self.shifted = {}                   # retuned stretches already worked out, by what was asked for
         self.hit_pitches = {}               # (start, end) of a hit -> the note it rings at
-        self.orig = self.tr_or = self.orig_notes = self.mapping = None
+        self.orig = self.tr_or = self.orig_notes = self.mapping = self.sync = None
         self.orig_name = None
         self.cover_f0 = {}
         self.wanted = 0                     # newest render request number seen (older queued ones are skipped)
@@ -142,6 +142,7 @@ def _cover_setup(s, cfg):
     s.tr_or = pitchmod.track(s.orig, SR, cfg)
     s.orig_notes = notesmod.extract(s.orig, SR, s.tr_or, cfg)
     s.mapping, lag0 = alignmod.align(s.take, s.an.track, s.orig, s.tr_or, SR)
+    s.sync = alignmod.syllables(s.take, s.orig, lag0, len(s.an.track.f0), SR)
     my = s.an.track.cents
     orig_w = alignmod.warp(s.tr_or.cents, s.mapping)
     shift = transfer.octave_shift(my, orig_w)
@@ -296,7 +297,7 @@ def _replay(s, step):
         return
     d = s.cover_json
     s.cover_errors = [(*(arrange.longest(step, a, b) or (0.0, 0.0)), off, centre) for a, b, off, centre in s.cover_errors]
-    s.mapping = arrange.steady(step, s.mapping)
+    s.mapping, s.sync = arrange.steady(step, s.mapping), arrange.steady(step, s.sync)
     warped = arrange.frames(step, np.array([np.nan if c is None else c for c in d["pitch_warped"]], dtype=float), np.nan)
     d.update(mapping=[round(float(m), 1) for m in s.mapping], pitch_warped=_clean(warped), flags=_cover_flags(s),
              notes=[{**n, "start": part[0], "end": part[1]} for n in d["notes"] if (part := arrange.longest(step, n["start"], n["end"]))])
@@ -390,6 +391,10 @@ def _beats(path, duration):
     beats = beats[beats <= duration + 1]          # beats near the end of what was read are unreliable
     if len(beats) < 2:
         return None
+    if len(beats) >= 8:                          # the tracker only knows rough tempos: the beats it found are more exact
+        gaps = np.diff(beats)
+        steady = gaps[np.abs(gaps - np.median(gaps)) < 0.15 * np.median(gaps)]
+        tempo = 60 / steady.mean()
     return {"tempo": round(float(np.atleast_1d(tempo)[0]), 1), "beats": [round(float(b), 3) for b in beats]}
 
 
@@ -869,7 +874,7 @@ def _edit_f0_at(s, e):
     if e.method == "original":
         if s.orig is None:
             raise HTTPException(400, "Open the original vocal to match it.")
-        f0, _, _ = transfer.build(s.an.track, s.tr_or, s.orig_notes, s.mapping, cfg, mode=e.cover_mode)
+        f0, _, _ = transfer.build(s.an.track, s.tr_or, s.orig_notes, s.sync if e.cover_mode == "curve" else s.mapping, cfg, mode=e.cover_mode)
         return f0
     if e.method == "curve":
         if not any(len(c) >= 2 for c in e.curves):
@@ -1924,7 +1929,7 @@ def macro(sid: str, req: MacroReq):
         if req.grid == "reference":
             if s.orig is None:
                 raise HTTPException(400, "Add a reference vocal to follow its timing.")
-            grid = [t for n in s.orig_notes if (t := _reference_time(s, notetools.musical_onset(n, s.tr_or.f0, s.orig))) is not None]
+            grid = None                                 # each note follows its own syllable, not the nearest note
         elif req.grid == "track":
             grid = [ev["onset"] for ev in _heard_notes(*_follow(sid, req.track))]
         else:
@@ -1939,7 +1944,11 @@ def macro(sid: str, req: MacroReq):
             at = np.arange((len(beats) - 1) * req.division + 1) / req.division
             grid = np.interp(at, np.arange(len(beats)), beats)
         onsets = {i: notetools.musical_onset(n, s.raw_f0, s.take) for i, n in notetools.by_uid(notes).items() if i in ids}
-        out = notetools.quantize(notes, ids, grid, req.strength, onsets=onsets)
+        if grid is None:
+            wanted = {i: _reference_time(s, alignmod.counterpart(s.sync, t)) for i, t in onsets.items()}
+            out = notetools.follow(notes, onsets, wanted, req.strength)
+        else:
+            out = notetools.quantize(notes, ids, grid, req.strength, onsets=onsets)
     elif req.kind == "tune":
         rings, out = _hit_pitches(s), {}
         for i in ids:

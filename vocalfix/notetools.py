@@ -476,6 +476,20 @@ def quantize(notes, ids, grid, strength=1.0, reach=0.25, onsets=None):
         d = float(grid[np.argmin(np.abs(grid - felt))] - felt)
         if abs(d) <= reach:
             out[i] = {"dt_start": round(strength * d, 4), "dt_end": round(strength * d, 4)}
+    return _link_ends(ordered, out)
+
+
+def follow(notes, onsets, wanted, strength=1.0, reach=0.3):
+    """Like quantize, but each note has its own time to go to: {uid: seconds}. None or too far away stays put."""
+    out = {}
+    for i, t in onsets.items():
+        if wanted.get(i) is not None and abs(wanted[i] - t) <= reach:
+            d = round(strength * (wanted[i] - t), 4)
+            out[i] = {"dt_start": d, "dt_end": d}
+    return _link_ends([(uid(n, i), n) for i, n in enumerate(notes)], out)
+
+
+def _link_ends(ordered, out):
     for (i, a), (j, b) in zip(ordered, ordered[1:]):
         if i in out and b.start - a.end < LINK_S:             # a linked end follows the next note's start
             out[i]["dt_end"] = out.get(j, {}).get("dt_start", 0.0)

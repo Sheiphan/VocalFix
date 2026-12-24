@@ -110,13 +110,17 @@ def inverse(bp, t):
 def wsola(audio, a, b, bp, win=1024, tol=600, keep=None):
     """Re-time output samples [a, b) along bp. Each grain is taken near where the map says, nudged by up to tol
     samples to the spot whose waveform best continues the previous grain. keep=(lo, hi) limits the input to those
-    samples, so a grain before an attack can never pick up the attack early. Two channels move together: the grains
+    samples, so a grain before an attack can never pick up the attack early; near the end it repeats what came just
+    before instead of running into silence. Two channels move together: the grains
     are matched on their sum."""
     x = np.asarray(audio, dtype=np.float64)
+    first, last = -np.inf, np.inf                                # where a grain may start
     if keep is not None:
+        lo, hi = max(0, keep[0]), min(len(x), max(keep[1], keep[0] + win))
+        first, last = lo, max(lo, hi - win)
         x = x.copy()
-        x[:max(0, keep[0])] = 0
-        x[max(0, keep[1]):] = 0
+        x[:lo] = 0
+        x[hi:] = 0
     hop = win // 2
     w = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(win) / win)     # periodic Hann: overlaps sum to 1 at win/2
     off = win + tol
@@ -137,16 +141,18 @@ def wsola(audio, a, b, bp, win=1024, tol=600, keep=None):
             pos = p
         else:
             natural = prev + hop
-            tmpl = xp[natural + off: natural + off + win]
-            lo = p - tol
-            seg = xp[lo + off: lo + off + win + 2 * tol]
+            p = int(np.clip(p, first, last))
+            size = win if natural <= last else hop          # past the end, only the overlap has audio to match
+            lo, hi = int(max(p - tol, first)), int(min(p + tol, last))
+            tmpl = xp[natural + off: natural + off + size]
+            seg = xp[lo + off: hi + off + size]
             e_t = float(tmpl @ tmpl)
-            if e_t < 1e-7 * win:                            # silence: go straight back to where the map says
+            if e_t < 1e-7 * size:                           # silence: go straight back to where the map says
                 pos = p
             else:
                 corr = fftconvolve(seg, tmpl[::-1], mode="valid")
                 c2 = np.concatenate([[0.0], np.cumsum(seg ** 2)])
-                energy = np.sqrt(np.maximum(c2[win:] - c2[:-win], 1e-12))
+                energy = np.sqrt(np.maximum(c2[size:] - c2[:-size], 1e-12))
                 pos = lo + int(np.argmax(corr / energy))
         i = k * hop
         y[i:i + win] += shaped * xs[pos + off: pos + off + win]
@@ -162,7 +168,19 @@ def _attacks(stretchy, a, b, margin=0.03):
     return [float(t) for t in starts if a + margin < t < b - margin]
 
 
-def _wsola_cut(audio, a, b, bp, cuts, join=64):
+def _before_burst(audio, t, early=0.015, late=0.002):
+    """The quietest instant just before an attack. Attacks are found on a 10 ms grid, so a cut placed there could
+    slice a consonant's burst in two and play part of it twice."""
+    y = core.mono(audio)
+    a, b = max(0, int((t - early) * SR)), min(len(y), int((t + late) * SR))
+    size = int(0.002 * SR)
+    if b - a <= 2 * size:
+        return t
+    power = np.convolve(np.asarray(y[a:b], dtype=np.float64) ** 2, np.ones(size), mode="valid")
+    return (a + int(np.argmin(power)) + size / 2) / SR
+
+
+def _wsola_cut(audio, a, b, bp, cuts, join=128):
     """WSOLA over output samples [a, b), restarted at each attack: every piece reads only its own source audio
     and starts exactly where the map puts it, joined to the previous piece over a few samples."""
     if not cuts:
@@ -199,7 +217,7 @@ def warp_audio(audio, bp, spans, f0=None, pad_s=0.06, fade_s=0.02):
         a, b = max(0, int(pts[0][0] * SR) - pad), min(n, int(np.ceil(pts[-1][0] * SR)) + pad)
         if b - a < 4 * fade:
             continue
-        cuts = _attacks(stretchy, pts[0][0], pts[-1][0]) if stretchy is not None else []
+        cuts = [_before_burst(audio, t) for t in _attacks(stretchy, pts[0][0], pts[-1][0])] if stretchy is not None else []
         y = _wsola_cut(audio, a, b, bp, cuts)
         ramp = np.ones(b - a)
         ramp[:fade] = np.linspace(0, 1, fade)

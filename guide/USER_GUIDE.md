@@ -223,7 +223,7 @@ You can type values under the graph too, and double-clicking a point resets it. 
 | Tool | What it does |
 | --- | --- |
 | Level the volume | Raises quiet notes and lowers loud ones, separately |
-| Quantize timing | Moves notes toward the song's beats, another tempo, or the reference vocal |
+| Quantize timing | Moves notes toward the song's beats, another tempo, or the reference vocal, matching each syllable to the same one in the reference |
 | Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants**. To correct the detection, select the sound first, then mark it as a sibilant, a breath or neither |
 | Vary for a double | Adds small random pitch and timing changes |
 | Length and arrangement | Adds time at the playhead, takes out the selection, or adds room at the end. See [Make the take longer or shorter](#make-the-take-longer-or-shorter) |
