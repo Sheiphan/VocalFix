@@ -36,7 +36,8 @@ const S = {
   timings: [], timingFocus: null, lyricSuggestions: [], beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
   song: { audition: localStorage.getItem('vf_audition') !== '0', guide: false, buf: null },     // hear dragged notes; play the chords
-  layers: { beats: true, details: false, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
+  project: null, others: new Map(), hearAll: localStorage.getItem('vf_hear_tracks') !== '0',      // the song's other tracks
+  layers: { beats: true, tracks: true, details: false, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
 
 // History stores editable state, while rendered audio stays in the render cache.
@@ -449,6 +450,7 @@ async function loadSession(d, files = { take: null, orig: null }) {
   if (!d.backing && S.backing.file) keepBacking();         // a backing added earlier follows you into the new session
   renderMeta(d);
   updateFiles();
+  tracksLoaded(d);
   refreshAll();
   cv.focus({ preventScroll: true });
 }
@@ -632,6 +634,7 @@ function draw() {
     for (const n of d.cover.notes) { const x0 = tx(n.start), x1 = tx(n.end); if (x1 < GUT || x0 > W) continue; g.strokeStyle = 'rgba(255,129,189,.5)'; g.lineWidth = 1; noteBlock(x0, cy(n.centre) - rh * 0.42, x1 - x0, rh * 0.84); g.stroke(); }
     line(d.cover.pitch_warped, '#ff81bd', 3, 0.33);
   }
+  if (S.layers.tracks) drawOtherTracks();
   // my notes (+ moved notes, auto targets of flagged notes)
   for (const n of d.notes) {
     if (n.centre == null) continue;
@@ -1639,19 +1642,20 @@ function play(src, ta, tb, from = ta) {
   const oa = toBuf(ta), ob = toBuf(tb);
   if (ob - oa < 1 / buf.sampleRate) return toast(src === 'orig' ? 'No reference audio in this range.' : 'Select a longer range to play.');
   const os = from > ta && from < tb - 0.02 ? clamp(toBuf(from), oa, ob) : oa;
-  const node = S.ac.createBufferSource(); node.buffer = buf; node.connect(S.ac.destination);
+  const node = S.ac.createBufferSource(); node.buffer = buf; const output = trackOutput(src); node.connect(output?.input ?? S.ac.destination);
   connectSpectrum(node);
   const loop = $('#loop').checked;
   const when = S.ac.currentTime + 0.02;          // a shared start time keeps the vocal and the backing track together
   if (loop) { node.loop = true; node.loopStart = oa; node.loopEnd = ob; node.start(when, os); } else node.start(when, os, ob - os);
-  S.play = { node, src, ta, tb, oa, ob, os, t: when, loop };
+  S.play = { node, src, ta, tb, oa, ob, os, t: when, loop, output };
   S.play.backing = startBacking(S.play, when);
   S.play.click = startClick(S.play, when);
   S.play.chords = startChords(S.play, when);
-  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play.click?.node.stop(); S.play.chords?.node.stop(); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
+  S.play.tracks = startTracks(S.play, when);
+  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play.click?.node.stop(); S.play.chords?.node.stop(); stopTracks(S.play); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
   S.lastSource = src; highlightPlay(); tick(node);
 }
-function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); p.click?.node.stop(); p.chords?.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
+function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); p.click?.node.stop(); p.chords?.node.stop(); stopTracks(p); } catch (e) {} } highlightPlay(); draw(); }
 // The backing track shares the take's timeline, so it follows Mine and Fixed. The reference runs on its own
 // time-warped clock and would drift against it, so it plays alone.
 function startBacking(p, when) {
@@ -3322,6 +3326,7 @@ const shortcutGroups = [
   ['Timeline and issues', [
     ['⌘Z / Ctrl+Z', 'Undo the last editor change'],
     ['⌘C / Ctrl+C', 'Copy the selected notes'], ['⌘V / Ctrl+V', 'Paste at the playhead'], ['⌘D / Ctrl+D', 'Duplicate right after the selection'],
+    ['v', 'Hear all tracks, or only this one', () => toggleTracks()], ['Shift+v', 'Tracks and mixer', '#btnTracks'],
     ['Shift+t', 'Song setup: tempo, bars and chords', '#btnSong'],
     ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'], ['t', 'Timing tool', '[data-tool=timing]'],
     ['Backspace', 'Delete the selected drawn line, timing pin or pasted notes', editorAction('delete line or pin', deleteFocused)],

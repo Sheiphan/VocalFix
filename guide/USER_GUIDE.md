@@ -25,6 +25,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Align lyrics to word timings](#align-lyrics-to-word-timings)
 - [Move words onto the beat](#move-words-onto-the-beat)
 - [Backing track, beat grid and click](#backing-track-beat-grid-and-click)
+- [Doubles and harmonies: several tracks](#doubles-and-harmonies-several-tracks)
 - [Match a reference vocal (covers)](#match-a-reference-vocal-covers)
 - [Your fixes](#your-fixes)
 - [Export your take](#export-your-take)
@@ -384,6 +385,20 @@ Click **Song setup** (Shift+T).
 - **Find in backing** suggests major, minor and seventh chords. It needs a backing track with instruments; a solo vocal doesn't contain chords. Check the result by ear.
 - **Play the chords under the take** (J) gives you a guide while you edit. Click a chord above the roll to hear it.
 
+## Doubles and harmonies: several tracks
+
+Click **Add track** at the top of the editor (Shift+V). One song can hold a lead and any number of doubles and harmonies. They share its tempo, chords, key and backing track, and each keeps its own notes, fixes and undo steps.
+
+- **From a file** adds a recording. With **Line a file up** on, VocalFix matches its attacks to the lead's and shifts it if needed. If it isn't sure, it says so and leaves the file as it is.
+- **Record** plays the song's other tracks and the backing while you sing. Wear headphones.
+- **Make a harmony** copies the open track and moves the copy a third, fourth, fifth, sixth or octave away within the song's key. It is a preview, so accept or discard it. Moving far from the sung pitch sounds less natural.
+
+Click a track's name above the toolbar to edit it. The others' notes stay visible behind yours, and play along unless you press **V**. In **Tracks** you set each one's volume, pan, mute and solo; double-click a slider to reset it. **Remove** takes a track out of the song but keeps it in **Sessions**.
+
+**Note tools** can follow another track: **Quantize timing → Another track** tightens a double to the lead, and **Harmony from another track** sets selected notes to an interval from it.
+
+Under **Tracks → Export**, save the **Vocal mix** in stereo as you set it, or **Each track as a file**, all starting together. Both use accepted fixes only. A saved session file holds one track, not the whole song.
+
 ## Match a reference vocal (covers)
 
 For a cover, add the original singer's isolated vocal before you analyse. The reference doesn't have to start at the same time: VocalFix lines it up with your take, and corrects for a whole-octave difference too.
@@ -454,6 +469,8 @@ Press **?** or click **Shortcuts** to see them in the app. Click a key there to 
 | `B` | Play with or without the backing track |
 | `K` | Click track on the beats |
 | `J` | Play the chords under the take |
+| `V` | Hear all tracks, or only this one |
+| `Shift` + `V` | Tracks and mixer |
 | `Esc` | Stop, or clear the selection |
 
 **Files and export**

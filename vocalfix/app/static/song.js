@@ -23,6 +23,7 @@ function takeSong(song) {
 async function saveSong({ source, tempo, changes, first, meter, downbeat, chords }) {
   const song = await api(`/api/session/${S.sess.sid}/song`, { source, tempo, changes, first, meter, downbeat, chords });
   takeSong(song);
+  refreshTracks();
   if (![...S.edits, ...S.preview].some(e => e.centering?.grid === 'chord')) return false;
   S.cache.clear();
   S.heardKey = null;

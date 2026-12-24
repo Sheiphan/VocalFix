@@ -6,7 +6,7 @@ const sessionsDialog = $('#sessionsDialog');
 let sessionRows = [];
 const mayLeave = () => !S.preview.length || window.confirm('Discard the current preview and open another session?');
 async function openSession(sid) {
-  if (sid === S.sess?.sid) { sessionsDialog.close(); if (!$('#backEditor').hidden) $('#backEditor').click(); return; }
+  if (sid === S.sess?.sid || (!$('#workspace').hidden && S.project?.tracks.some(t => t.sid === sid))) { sessionsDialog.close(); if (!$('#backEditor').hidden) $('#backEditor').click(); return; }
   if (!mayLeave()) return;
   sessionsDialog.close();
   ensureAudio();
@@ -45,15 +45,16 @@ function renameSession(row, item) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
   };
 }
+const isOpen = item => item.sid === S.sess?.sid || !!S.project?.tracks.some(t => t.sid === item.sid);
 function showSessions() {
   const query = $('#sessionSearch').value.trim().toLowerCase();
   const rows = sessionRows.filter(item => [item.title, item.take_name, item.reference_name].some(text => text?.toLowerCase().includes(query)));
   $('#sessionList').replaceChildren(...rows.map(item => {
-    const row = el('div', 'session-row' + (item.sid === S.sess?.sid ? ' current' : '')), text = el('div');
+    const row = el('div', 'session-row' + (isOpen(item) ? ' current' : '')), text = el('div');
     const when = new Date(item.changed * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    text.append(el('b', null, item.title), el('span', null, [when, item.duration && fmtClock(item.duration).replace(/\.\d+$/, ''), plural(item.fixes, 'fix', 'fixes'),
+    text.append(el('b', null, item.title), el('span', null, [when, item.duration && fmtClock(item.duration).replace(/\.\d+$/, ''), item.tracks > 1 && plural(item.tracks, 'track'), plural(item.fixes, 'fix', 'fixes'),
       item.reference_name && 'reference', item.backing_name && 'backing'].filter(Boolean).join(' · ')));
-    const rename = el('button', 'btn sm ghost', 'Rename'), open = el('button', 'btn sm', item.sid === S.sess?.sid ? 'Current' : 'Open');
+    const rename = el('button', 'btn sm ghost', 'Rename'), open = el('button', 'btn sm', isOpen(item) ? 'Current' : 'Open');
     rename.type = open.type = 'button';
     const keep = el('a', 'btn sm ghost', 'Save file');
     keep.href = `/api/sessions/${item.sid}/package`;
@@ -179,7 +180,7 @@ async function startRecording() {
   const beat = 60 / clamp(+$('#recordTempo').value || 100, 30, 300), count = +$('#recordCount').value;
   const input = S.ac.createMediaStreamSource(stream), tap = new AudioWorkletNode(S.ac, 'tap', { numberOfOutputs: 0 }), out = S.ac.createGain();
   out.connect(S.ac.destination);
-  const from = S.ac.currentTime + 0.15, zero = from + count * beat;
+  const from = S.ac.currentTime + 0.15, zero = from + count * beat - (count && trackRecording ? beatPhase(beat) : 0);       // the count-in runs into the song's own beat
   // What you sing arrives late by the time sound takes to reach your ears and come back in through the microphone.
   const latency = (S.ac.outputLatency || S.ac.baseLatency || 0) + (stream.getAudioTracks()[0].getSettings?.().latency || 0);
   recorded = null;
@@ -193,6 +194,7 @@ async function startRecording() {
     node.connect(gain).connect(out);
     node.start(zero);
   }
+  if (trackRecording) playTracksInto(out, zero);
   const keepClick = $('#recordClick').checked;
   let clipped = false;
   mine.timer = setInterval(() => {
@@ -233,18 +235,24 @@ function stopRecording(keep = true) {
   player.src = URL.createObjectURL(recorded);
   showRecorder(peak < 0.01 ? 'That recording is almost silent. Check the microphone.' : `${fmtClock(length / rate)} recorded. Listen back, then analyse it or record again.`);
 }
-$('#btnRecord').onclick = () => {
+let trackRecording = false;                 // recording another track of the open song, not a new session
+$('#btnRecord').onclick = () => openRecorder(false);
+function openRecorder(asTrack) {
+  trackRecording = asTrack;
+  if (asTrack && S.beats) $('#recordTempo').value = (60 / beatGap()).toFixed(1);
+  $('#recordUse').textContent = asTrack ? 'Add this track' : 'Analyse this take';
   recorded = null;
   showRecorder('');
   if (navigator.mediaDevices?.enumerateDevices) listInputs().catch(() => {});
   recordDialog.showModal();
-};
+}
 $('#recordToggle').onclick = () => recording ? stopRecording() : startRecording();
 $('#recordBacking').onclick = () => $('#fileBacking').click();
 $('#fileBacking').addEventListener('change', () => { const timer = setInterval(() => { if (!recordDialog.open || S.backing.name) { clearInterval(timer); if (recordDialog.open && !recording) showRecorder($('#recordStatus').textContent); } }, 200); });
 $('#recordUse').onclick = () => {
   const file = recorded;
   recordDialog.close();
+  if (trackRecording) return addTrack(file, false);
   setFile('take', file);
   return analyse();
 };

@@ -309,8 +309,9 @@ function updateTools() {
   for (const panel of $$('[data-tool-panel]')) panel.hidden = panel.dataset.toolPanel !== kind;
   for (const button of $$('[data-mark]')) button.disabled = !hasSelection();
   $('#markHint').textContent = hasSelection() ? `Mark ${rangeLabel(S.sel.a, S.sel.b)} as:` : 'To correct the detection, select the sound in the editor first, then mark it here.';
+  $('#quantTrackRow').hidden = grid !== 'track';
   $('#quantTempoRow').hidden = $('#quantFirstRow').hidden = grid !== 'tempo';
-  $('#quantDivisionRow').hidden = grid === 'reference';
+  $('#quantDivisionRow').hidden = grid === 'reference' || grid === 'track';
   for (const input of $$('#toolsForm [data-unit]')) {
     const unit = input.dataset.unit;
     input.nextElementSibling.textContent = unit === '%' || unit === 'sense' ? pct(+input.value) : `${unit === 'dB' ? signed(+input.value, 1) : input.value} ${unit}`;
@@ -330,6 +331,7 @@ $('#btnNoteTools').onclick = () => {
   for (const input of $$('[data-setting]')) input.value = S.sess.settings[input.dataset.setting];
   $('#quantGrid option[value=beats]').disabled = !S.beats;
   $('#quantGrid option[value=reference]').disabled = !S.sess.cover;
+  offerTracks();
   if ($('#quantGrid').selectedOptions[0].disabled) $('#quantGrid').value = 'tempo';
   $('#keyTonic').value = key.tonic ?? 0;
   const steps = key.scale_pcs.map(pc => (pc - (key.tonic ?? 0) + 12) % 12).sort((a, b) => a - b);
@@ -340,13 +342,14 @@ $('#btnNoteTools').onclick = () => {
   toolsDialog.showModal();
 };
 $('#toolsForm').oninput = updateTools;
-const MACRO_KEYS = { level: ['gain_db'], quantize: ['dt_start', 'dt_end'], events: ['sibilant_db', 'breath_db'], vary: ['pitch', 'dt_start', 'dt_end'] };
+const MACRO_KEYS = { level: ['gain_db'], quantize: ['dt_start', 'dt_end'], events: ['sibilant_db', 'breath_db'], vary: ['pitch', 'dt_start', 'dt_end'], harmony: ['pitch'] };
 async function setKey(body) {
   try {
     takeMusical(await api(`/api/session/${S.sess.sid}/key`, body));
     await rerender(S.edits, S.preview, 'Updating the fixes…');
     refreshAll();
     toast(`Working in ${S.sess.key.name}.`);
+    refreshTracks();
   } catch (error) {
     toast('Could not change the scale. ' + error.message, 6000);
   }
@@ -378,8 +381,10 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
       kind, ids: notes.map(n => n.i), quiet: +$('#levelQuiet').value, loud: +$('#levelLoud').value,
       strength: +$('#quantStrength').value, grid: $('#quantGrid').value, division: +$('#quantDivision').value,
       tempo: +$('#quantTempo').value || 120, first_beat: +$('#quantFirst').value || 0, cents: +$('#varyCents').value, ms: +$('#varyMs').value,
+      track: $(kind === 'harmony' ? '#harmonyTrack' : '#quantTrack').value || null, steps: +$('#harmonySteps').value,
+      edits: kind === 'harmony' ? applyPreview(S.edits, kept(S.preview)).map(wire) : [],
     });
-    if (!Object.keys(shapes).length) return toast(kind === 'level' ? 'Select at least two notes to level them.' : 'No notes are close enough to the grid.');
+    if (!Object.keys(shapes).length) return toast(kind === 'level' ? 'Select at least two notes to level them.' : kind === 'harmony' ? 'No notes sound together with that track.' : 'No notes are close enough to the grid.');
     return await applyShapes(shapes);
   } catch (error) {
     toast(error.message, 6000);

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=24">
+  <link rel="stylesheet" href="app.css?v=25">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -122,9 +122,11 @@
     <div class="track-head">
       <h2><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> Pitch editor</h2>
       <div class="session-meta" id="info" aria-live="polite"></div>
+      <button class="btn sm ghost" id="btnTracks" type="button" aria-haspopup="dialog" title="Add doubles and harmonies, and mix them (Shift+V)" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span>Add track</span></button>
       <button id="motion" type="button" title="Toggle playback animations" aria-pressed="true" aria-label="Playback animations"><canvas width="228" height="56" id="spectrum" aria-hidden="true"></canvas></button>
     </div>
 
+    <div id="trackBar" role="group" aria-label="Tracks" hidden></div>
     <div class="toolbar" aria-label="Editor controls">
       <div class="transport" role="group" aria-label="Playback">
         <button class="play-btn" type="button" id="playToggle" title="Play or stop (Space)" aria-label="Play" disabled>
@@ -181,6 +183,7 @@
         <span class="layer static" title="The pitch the fix aims for"><i class="swatch fixed"></i>Target pitch</span>
         <button class="layer" type="button" data-layer="scale" aria-pressed="true" title="Shade the rows outside the song key, lined up with the session tuning"><i class="swatch scale"></i>Scale</button>
         <button class="layer" type="button" data-layer="beats" aria-pressed="true" title="Bars and beats from Song setup"><i class="swatch beats"></i>Beats</button>
+        <button class="layer" type="button" data-layer="tracks" aria-pressed="true" title="The notes of the song's other tracks" id="legendTracks" hidden><i class="swatch tracks"></i>Other tracks</button>
         <button class="layer" type="button" data-layer="details" aria-pressed="false" title="Note boundaries, musical starts (triangles), glides, and the sibilants and breaths that belong to a note"><i class="swatch notes"></i>Note details</button>
         <button class="layer" type="button" data-layer="events" aria-pressed="false" title="Sibilants (yellow) and breaths (blue) found in the take"><i class="swatch events"></i>Sibilants</button>
         <button class="layer" type="button" data-layer="measured" aria-pressed="false" title="Pitch tracked from the rendered preview, for checking what the renderer actually produced"><i class="swatch measured"></i>Rendered pitch</button>
@@ -475,17 +478,23 @@
   <p class="hint" id="toolsInfo"></p>
   <form id="toolsForm">
     <div class="field-row"><label for="toolKind">Tool</label>
-      <select id="toolKind"><option value="level">Level the volume</option><option value="quantize">Quantize timing</option><option value="events">Balance sibilants and breaths</option><option value="vary">Vary for a double</option><option value="key">Scale and tuning</option><option value="detect">Detection settings</option></select></div>
+      <select id="toolKind"><option value="level">Level the volume</option><option value="quantize">Quantize timing</option><option value="harmony">Harmony from another track</option><option value="events">Balance sibilants and breaths</option><option value="vary">Vary for a double</option><option value="key">Scale and tuning</option><option value="detect">Detection settings</option></select></div>
     <div data-tool-panel="level">
       <label class="knob"><span>Raise quiet</span><input type="range" id="levelQuiet" data-unit="%" min="0" max="1" step="0.05" value="0.5"><output></output></label>
       <label class="knob"><span>Lower loud</span><input type="range" id="levelLoud" data-unit="%" min="0" max="1" step="0.05" value="0.5"><output></output></label>
     </div>
     <div data-tool-panel="quantize">
-      <div class="field-row"><label for="quantGrid">Grid</label><select id="quantGrid"><option value="beats">Song beats</option><option value="tempo">Another tempo</option><option value="reference">Reference vocal</option></select></div>
+      <div class="field-row"><label for="quantGrid">Grid</label><select id="quantGrid"><option value="beats">Song beats</option><option value="tempo">Another tempo</option><option value="reference">Reference vocal</option><option value="track">Another track</option></select></div>
+      <div class="field-row" id="quantTrackRow"><label for="quantTrack">Track</label><select id="quantTrack"></select></div>
       <div class="field-row" id="quantTempoRow"><label for="quantTempo">Tempo (BPM)</label><input id="quantTempo" type="number" min="30" max="300" step="0.1" value="120"></div>
       <div class="field-row" id="quantFirstRow"><label for="quantFirst">First beat (s)</label><input id="quantFirst" type="number" min="0" step="0.001" value="0"></div>
       <div class="field-row" id="quantDivisionRow"><label for="quantDivision">Snap to</label><select id="quantDivision"><option value="1">Beats</option><option value="2" selected>Half beats</option><option value="3">Triplets</option><option value="4">Quarter beats</option></select></div>
       <label class="knob"><span>Strength</span><input type="range" id="quantStrength" data-unit="%" min="0" max="1" step="0.05" value="0.7"><output></output></label>
+    </div>
+    <div data-tool-panel="harmony">
+      <div class="field-row"><label for="harmonyTrack">Follow</label><select id="harmonyTrack"></select></div>
+      <div class="field-row"><label for="harmonySteps">Sing</label><select id="harmonySteps"><option value="2">A third above</option><option value="-2">A third below</option><option value="3">A fourth above</option><option value="-3">A fourth below</option><option value="4">A fifth above</option><option value="-5">A sixth below</option><option value="7">An octave above</option><option value="-7">An octave below</option><option value="0">The same notes</option></select></div>
+      <p class="hint">Moves each note to that distance from the note the other track sings at the same time, within the song's key.</p>
     </div>
     <div data-tool-panel="events">
       <label class="knob"><span>Sibilants</span><input type="range" id="eventSibilant" data-unit="dB" min="-24" max="6" step="0.5" value="-4"><output></output></label>
@@ -541,6 +550,21 @@
     <div class="center-actions"><button class="btn sm" type="button" id="songDetect">Find in backing</button><button class="btn primary" type="submit">Save</button></div>
   </form>
 </dialog>
+<dialog id="tracksDialog" class="note-dialog" aria-labelledby="tracksTitle">
+  <div class="shortcut-heading"><h2 id="tracksTitle">Tracks</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
+  <p class="hint">Doubles and harmonies for this song. They share its tempo, chords, key and backing.</p>
+  <div id="mixer"></div>
+  <h3>Add a track</h3>
+  <div class="field-row"><label for="trackName">Name</label><input id="trackName" type="text" maxlength="60" value="Double"></div>
+  <label class="chk"><input type="checkbox" id="trackLineUp" checked> Line a file up with the lead automatically</label>
+  <div class="shape-actions"><button class="btn sm" type="button" id="trackFile">From a file…</button><button class="btn sm" type="button" id="trackRecord">Record…</button></div>
+  <div class="field-row"><label for="trackCopy">Make a harmony</label><span class="field-pair"><select id="trackCopy"></select><button class="btn sm" type="button" id="trackHarmony">From this track</button></span></div>
+  <input type="file" id="fileTrack" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Choose a file for the new track" hidden>
+  <div id="tracksExport"><h3>Export</h3>
+    <label class="chk"><input type="checkbox" id="tracksBacking"> Include the backing track in the mix</label>
+    <div class="shape-actions"><button class="btn sm" type="button" id="exportMix">Vocal mix</button><button class="btn sm" type="button" id="exportTracks">Each track as a file</button></div></div>
+  <p class="hint" id="tracksStatus" role="status"></p>
+</dialog>
 <dialog id="sessionsDialog" class="note-dialog" aria-labelledby="sessionsTitle">
   <div class="shortcut-heading"><h2 id="sessionsTitle">Sessions</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
   <input id="sessionSearch" type="search" placeholder="Find a session" aria-label="Find a session">
@@ -565,9 +589,10 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=35"></script>
-<script src="notetools.js?v=7"></script>
-<script src="song.js?v=2"></script>
-<script src="library.js?v=2"></script>
+<script src="app.js?v=36"></script>
+<script src="notetools.js?v=8"></script>
+<script src="song.js?v=3"></script>
+<script src="tracks.js?v=1"></script>
+<script src="library.js?v=3"></script>
 </body>
 </html>

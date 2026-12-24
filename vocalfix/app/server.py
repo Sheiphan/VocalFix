@@ -5,6 +5,7 @@ Start:  .venv/bin/python -m vocalfix.app          (opens http://127.0.0.1:8770 i
 Everything runs on this Mac. Your files are copied into outputs/app/<session>/; the recording you open is
 never changed. An edit list (regions + how to fix each) is rendered on request; export writes a new WAV.
 """
+import hashlib
 import io
 import json
 import mimetypes
@@ -33,6 +34,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from vocalfix import core, notetools
 from vocalfix import song as songmod
+from vocalfix import tracks as trackmod
 from vocalfix.analysis import analyze, lyrics
 from vocalfix.analysis import flags as flagmod
 from vocalfix.analysis import key as keymod
@@ -58,6 +60,7 @@ RENDER_LOCK = threading.Lock()              # one render at a time: the models a
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 RENDER_NAME = re.compile(r"render-[0-9a-f]{8}\.wav")
 BACKING_NAME = re.compile(r"backing\.(wav|mp3|flac|aiff?|m4a|ogg|aac)")
+TRACK_NAME = re.compile(r"track-[0-9a-f]{12}\.wav")
 KEEP_RENDERS = 4                            # recent preview files kept so a slow client can still fetch them
 
 def _warm_up():
@@ -223,6 +226,9 @@ def _analyze_session(s, take_path, original_path=None):
             s.events = info["events"]
         if info.get("rekeyed"):
             _retarget(s, cfg)
+    if (s.dir / "key.json").exists():                   # the key this take shares with the song's other tracks
+        s.an.key = json.loads((s.dir / "key.json").read_text())
+        _retarget(s, cfg)
     if original_path is not None:
         s.orig = core.load_audio(original_path, SR)
         s.cover_json = _cover_setup(s, cfg)
@@ -338,7 +344,7 @@ async def new_session(take: UploadFile = File(...), original: UploadFile | None 
 @app.get("/api/session/{sid}/audio/{name}")
 def audio(sid: str, name: str):
     s = SESSIONS.get(sid)
-    if not s or not (name in ("take.wav", "original.wav", "render.wav") or RENDER_NAME.fullmatch(name)
+    if not s or not (name in ("take.wav", "original.wav", "render.wav") or RENDER_NAME.fullmatch(name) or TRACK_NAME.fullmatch(name)
                      or BACKING_NAME.fullmatch(name)):
         raise HTTPException(404)
     f = s.dir / name
@@ -368,6 +374,8 @@ async def set_backing(sid: str, backing: UploadFile | None = File(None)):
         info = json.loads(info_path.read_text())
         info.update(backing_name=name, backing_path=path, backing_beats=s.beats)
         _save_json(info_path, info)
+        for folder, other in _others(sid):
+            _share_backing(s.dir, info, folder, other)
     return {"saved": name is not None, "song": _song_json(s)}
 
 
@@ -504,7 +512,7 @@ def _saved(sid):
 @app.get("/api/sessions")
 def list_sessions():
     """Saved sessions, most recently changed first."""
-    out = []
+    out, projects = [], {}
     for info_path in APP_DIR.glob("*/session.json"):
         folder = info_path.parent
         if not SESSION_ID.fullmatch(folder.name):
@@ -513,10 +521,13 @@ def list_sessions():
             info = json.loads(info_path.read_text())
             accepted = folder / "accepted.json"
             fixes = len(json.loads(accepted.read_text())) if accepted.exists() else 0
+            project = info.get("project") and projects.setdefault(info["project"], _project_of(folder.name))
+            if project and project["tracks"][0]["sid"] != folder.name:
+                continue                                # a song with several tracks is listed once, by its lead
             saved = [f.stat().st_mtime for f in (info_path, accepted, folder / "assignment.json") if f.exists()]
             out.append({"sid": folder.name, "title": info.get("title") or info["take_name"], "take_name": info["take_name"],
                         "reference_name": info.get("reference_name"), "backing_name": info.get("backing_name"),
-                        "duration": info.get("duration"), "fixes": fixes, "changed": max(saved)})
+                        "duration": info.get("duration"), "fixes": fixes, "tracks": len(project["tracks"]) if project else 1, "changed": max(saved)})
         except (OSError, ValueError, KeyError):
             continue                                    # a half-written session must not hide the others
     return sorted(out, key=lambda item: -item["changed"])
@@ -534,20 +545,27 @@ def rename_session(sid: str, req: TitleReq):
     return {"title": info["title"] or info["take_name"]}
 
 
+def _load(sid):
+    """The session ready to work on. Analysis takes the render lock, because the models are shared."""
+    folder, info = _saved(sid)
+    with RENDER_LOCK:
+        s = SESSIONS.get(sid)
+        if s is None:
+            try:
+                s = Session(sid, folder, info["take_name"])
+                s.orig_name = info["reference_name"]
+                reference = folder / info["reference_path"] if info["reference_path"] else None
+                _analyze_session(s, folder / info["take_path"], reference)
+            except Exception as error:  # noqa: BLE001
+                raise HTTPException(400, f"Could not reopen the session: {error}") from error
+            SESSIONS[sid] = s
+    return s
+
+
 @app.post("/api/sessions/{sid}/open")
 def open_session(sid: str):
     folder, saved = _saved(sid)
-    s = SESSIONS.get(sid)
-    if s is None:
-        try:
-            info = json.loads((folder / "session.json").read_text())
-            s = Session(sid, folder, info["take_name"])
-            s.orig_name = info["reference_name"]
-            reference = folder / info["reference_path"] if info["reference_path"] else None
-            _analyze_session(s, folder / info["take_path"], reference)
-        except Exception as error:  # noqa: BLE001
-            raise HTTPException(400, f"Could not reopen the session: {error}") from error
-        SESSIONS[sid] = s
+    s = _load(sid)
     s.wanted = 0            # a reloaded page numbers its requests from the start again
     edits_path = folder / "accepted.json"
     edits = [Edit(**e).model_dump() for e in json.loads(edits_path.read_text())] if edits_path.exists() else []
@@ -560,10 +578,11 @@ def open_session(sid: str):
             s.beats = info.get("backing_beats") or _beats(folder / info["backing_path"], len(s.take) / SR)
         backing = {"name": info["backing_name"], "url": f"/api/session/{sid}/audio/{info['backing_path']}"}
     _save_json(LAST_SESSION, {"sid": sid, "take_name": saved["take_name"]})
-    return {**_session_json(s), "edits": edits, "protected": protected, "backing": backing}
+    return {**_session_json(s), "edits": edits, "protected": protected, "backing": backing,
+            "project": _project_of(sid)}
 
 
-PACKAGED = re.compile(r"(session|assignment|song|settings|accepted|protected)\.json|(input-take|input-reference)\.\w{1,5}"
+PACKAGED = re.compile(r"(session|key|assignment|song|settings|accepted|protected)\.json|(input-take|input-reference)\.\w{1,5}"
                       r"|reference-vocals\.wav|backing\.\w{1,5}")
 MAX_PACKAGE = 4 << 30
 
@@ -604,6 +623,7 @@ def import_session(file: UploadFile = File(...)):
             if not PACKAGED.fullmatch(str(path)) or not (folder / path).is_file():
                 raise ValueError("some of its audio is missing")
         info["take_name"] = Path(str(info["take_name"])).name
+        info.pop("project", None)                       # its other tracks are not in the file
         info.setdefault("reference_name", None)
         info.setdefault("reference_path", None)
         _save_json(folder / "session.json", info)
@@ -1312,6 +1332,11 @@ def set_key(sid: str, req: KeyReq):
                 s.an.key = {**s.an.key, "offset": offset, "changes": sorted(changes, key=lambda c: c["start"])}
         _retarget(s, _cfg(s))
         _save_assignment(s)
+        others = _others(sid)
+        if others or (s.dir / "key.json").exists():
+            _save_json(s.dir / "key.json", s.an.key)
+        for folder, other in others:
+            _share_key(s, folder, other)
     return _musical_json(s)
 
 
@@ -1407,12 +1432,16 @@ async def tempo_map(file: UploadFile = File(...)):
 def set_song(sid: str, req: SongReq):
     s = SESSIONS.get(sid) or _404()
     try:
-        chords = songmod.tidy([c.model_dump() for c in req.chords], len(s.take) / SR)
+        chords = songmod.tidy([c.model_dump() for c in req.chords], _song_length(s))
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     with RENDER_LOCK:
         s.song = {**req.model_dump(exclude={"chords"}), "chords": chords}
         _save_json(s.dir / "song.json", s.song)
+        for folder, other in _others(sid):
+            _save_json(folder / "song.json", s.song)
+            if other:
+                other.song = deepcopy(s.song)
     return _song_json(s)
 
 
@@ -1436,12 +1465,15 @@ def _backing_file(s):
 
 
 class MacroReq(BaseModel):
-    kind: Literal["level", "quantize", "vary"]
+    kind: Literal["level", "quantize", "vary", "harmony"]
     ids: list[int]
     quiet: float = Field(0.5, ge=0, le=1)
     loud: float = Field(0.5, ge=0, le=1)
     strength: float = Field(1, ge=0, le=1)
-    grid: Literal["beats", "tempo", "reference"] = "beats"
+    grid: Literal["beats", "tempo", "reference", "track"] = "beats"
+    track: str | None = None                            # grid=track and harmony: the track to follow
+    steps: int = Field(2, ge=-7, le=7)                  # harmony: scale steps above or below it
+    edits: list[Edit] = []                              # harmony: the fixes already on these notes
     division: int = Field(2, ge=1, le=8)                # grid lines per beat
     tempo: float = Field(120, ge=30, le=300)
     first_beat: float = 0.0
@@ -1462,6 +1494,8 @@ def macro(sid: str, req: MacroReq):
             if s.orig is None:
                 raise HTTPException(400, "Add a reference vocal to follow its timing.")
             grid = [t for n in s.orig_notes if (t := _reference_time(s, notetools.musical_onset(n, s.tr_or.f0, s.orig))) is not None]
+        elif req.grid == "track":
+            grid = [ev["onset"] for ev in _heard_notes(*_follow(sid, req.track))]
         else:
             if req.grid == "beats":
                 song = _grid(s)
@@ -1475,6 +1509,8 @@ def macro(sid: str, req: MacroReq):
             grid = np.interp(at, np.arange(len(beats)), beats)
         onsets = {i: notetools.musical_onset(n, s.raw_f0, s.take) for i, n in notetools.by_uid(notes).items() if i in ids}
         out = notetools.quantize(notes, ids, grid, req.strength, onsets=onsets)
+    elif req.kind == "harmony":
+        out = _harmony(s, ids, _heard_notes(*_follow(sid, req.track)), req)
     else:
         rng = np.random.default_rng()
         out = {i: {"pitch": round(float(rng.uniform(-req.cents, req.cents)), 1)} for i in ids}
@@ -1515,32 +1551,36 @@ def export_midi(sid: str, req: MidiReq):
     return {"download": f"/api/session/{sid}/download/{quote(name, safe='')}"}
 
 
-def _midi(s, req):
-    """The edited notes as MIDI: pitch and timing as they sound after every accepted fix."""
-    plan, bp = _plan(s, req.edits)
-    muted = {i for e in req.edits if e.method == "notes" for i, shape in e.shapes.items() if shape.mute}
+def _heard_notes(s, edits):
+    """The notes as they sound after these edits: [{"start", "end", "onset", "cents", "level"}] in order of time."""
+    plan, bp = _plan(s, edits)
+    muted = {i for e in edits if e.method == "notes" for i, shape in e.shapes.items() if shape.mute}
     level = notetools.levels(s.take, s.an.notes)
-    loudest = max(level.values(), default=0)
+    heard = (lambda t: float(stretch.forward(bp, t))) if bp is not None else float
     events = []
     for i, n in notetools.by_uid(s.an.notes).items():
         if not np.isfinite(n.centre) or str(i) in muted:
             continue
         a, b = round(n.start / core.FRAME_S), round(n.end / core.FRAME_S)
         shift = plan[a:b][np.isfinite(plan[a:b])]
-        cents = n.centre + (float(np.median(shift)) if len(shift) else 0)
-        start, end = (n.start, n.end) if bp is None else (float(stretch.forward(bp, t)) for t in (n.start, n.end))
-        pitch = round((cents - s.an.key["offset"]) / 100)
-        events.append((start, end, int(np.clip(pitch, 0, 127)),
-                       int(np.clip(round(110 + 2.2 * (level.get(i, loudest) - loudest)), 20, 127))))
+        events.append({"start": heard(n.start), "end": heard(n.end), "onset": heard(notetools.musical_onset(n, s.raw_f0, s.take)),
+                       "cents": float(n.centre + (np.median(shift) if len(shift) else 0)), "level": level.get(i)})
     copied, original = [], list(events)
-    for clip, a, b, at, end in _clip_spans(req.edits, bp, len(s.take) / SR):
-        shift = round(clip.pitch / 100)
-        inside = lambda ev, x, y: x <= (ev[0] + ev[1]) / 2 < y       # noqa: E731
-        fresh = [(max(at, x - a + at), min(end, y - a + at), int(np.clip(p + shift, 0, 127)), v)
-                 for x, y, p, v in original if inside((x, y), a, b)]
+    inside = lambda ev, x, y: x <= (ev["start"] + ev["end"]) / 2 < y       # noqa: E731
+    for clip, a, b, at, end in _clip_spans(edits, bp, len(s.take) / SR):
+        fresh = [{**ev, "start": max(at, ev["start"] - a + at), "end": min(end, ev["end"] - a + at),
+                  "onset": max(at, ev["onset"] - a + at), "cents": ev["cents"] + clip.pitch} for ev in original if inside(ev, a, b)]
         copied = [ev for ev in copied if not inside(ev, at, end)] + fresh
         events = [ev for ev in events if not inside(ev, at, end)]
-    events += copied
+    return sorted(events + copied, key=lambda ev: ev["start"])
+
+
+def _midi(s, req):
+    """The edited notes as MIDI: pitch and timing as they sound after every accepted fix."""
+    notes = _heard_notes(s, req.edits)
+    loudest = max((n["level"] for n in notes if n["level"] is not None), default=0)
+    events = [(n["start"], n["end"], int(np.clip(round((n["cents"] - s.an.key["offset"]) / 100), 0, 127)),
+               int(np.clip(round(110 + 2.2 * ((n["level"] if n["level"] is not None else loudest) - loudest)), 20, 127))) for n in notes]
     if req.tempo:
         return notetools.midi_file(events, req.tempo)
     grid = _grid(s)
@@ -1649,6 +1689,270 @@ def download(sid: str, name: str):
         raise HTTPException(404)
     media = {".mid": "audio/midi", ".zip": "application/zip"}.get(f.suffix, "audio/wav")
     return FileResponse(f, media_type=media, filename=f.name)
+
+
+# ---------------------------------------------------------------- several tracks of one song
+# Each track is a session of its own. A project file lists them, lead first, with their place in the mix. The song
+# (tempo, chords), the key and the backing are copied to every track whenever one of them changes.
+class Track(BaseModel):
+    sid: str
+    name: str = Field(max_length=60)
+    gain_db: float = Field(0, ge=-40, le=12)
+    pan: float = Field(0, ge=-1, le=1)
+    mute: bool = False
+    solo: bool = False
+
+
+class MixReq(BaseModel):
+    tracks: list[Track] = Field(min_length=1, max_length=32)
+
+
+def _project_path(pid):
+    if not re.fullmatch(r"[0-9a-f]{12}", str(pid)):
+        raise HTTPException(404, "That song is no longer on this device.")
+    return APP_DIR / "projects" / f"{pid}.json"
+
+
+def _project_of(sid):
+    """{"id", "tracks"} of the song this session belongs to, or None. Tracks whose folder is gone are left out."""
+    try:
+        pid = json.loads((APP_DIR / sid / "session.json").read_text()).get("project")
+        if not pid:
+            return None
+        tracks = [Track(**t).model_dump() for t in json.loads(_project_path(pid).read_text())["tracks"]]
+    except (OSError, ValueError, KeyError, HTTPException):
+        return None
+    tracks = [t for t in tracks if SESSION_ID.fullmatch(t["sid"]) and (APP_DIR / t["sid"] / "session.json").is_file()]
+    return {"id": pid, "tracks": tracks} if any(t["sid"] == sid for t in tracks) else None
+
+
+def _save_project(project):
+    path = _project_path(project["id"])
+    path.parent.mkdir(exist_ok=True)
+    _save_json(path, project)
+
+
+def _others(sid):
+    """(folder, open session or None) of every other track in the song."""
+    project = _project_of(sid)
+    return [(APP_DIR / t["sid"], SESSIONS.get(t["sid"])) for t in project["tracks"] if t["sid"] != sid] if project else []
+
+
+def _song_length(s):
+    """Chords reach to the end of the longest track, so saving them from a short one doesn't cut them."""
+    lengths = [json.loads((folder / "session.json").read_text()).get("duration") or 0 for folder, _ in _others(s.sid)]
+    return max([len(s.take) / SR, *lengths])
+
+
+def _share_key(s, folder, other):
+    _save_json(folder / "key.json", s.an.key)
+    if other:
+        other.an.key = deepcopy(s.an.key)
+        _retarget(other, _cfg(other))
+        _save_assignment(other)
+
+
+def _share_backing(source, info, folder, other):
+    for old in folder.glob("backing.*"):
+        old.unlink(missing_ok=True)
+    if info.get("backing_path"):
+        shutil.copyfile(source / info["backing_path"], folder / info["backing_path"])
+    own = json.loads((folder / "session.json").read_text())
+    own.update(backing_name=info.get("backing_name"), backing_path=info.get("backing_path"), backing_beats=None)
+    _save_json(folder / "session.json", own)
+    if other:
+        other.beats = None                              # found again for this take's length when it opens
+
+
+def _accepted(folder):
+    path = folder / "accepted.json"
+    return [Edit(**e) for e in json.loads(path.read_text())] if path.exists() else []
+
+
+def _follow(sid, track):
+    """The (session, edits) of another track in the same song."""
+    project = _project_of(sid)
+    if not project or track == sid or not any(t["sid"] == track for t in project["tracks"]):
+        raise HTTPException(400, "Choose another track of this song to follow.")
+    return _load(track), _accepted(APP_DIR / track)
+
+
+def _harmony(s, ids, lead, req):
+    """Pitch settings that put each note a scale interval from the lead note sounding with it."""
+    plain = [e.model_copy(update={"shapes": {i: shape.model_copy(update={"pitch": 0}) for i, shape in e.shapes.items()}})
+             if e.method == "notes" else e for e in req.edits]
+    plan, bp = _plan(s, plain)
+    heard = (lambda t: float(stretch.forward(bp, t))) if bp is not None else float
+    out = {}
+    for i, n in notetools.by_uid(s.an.notes).items():
+        if i not in ids or not np.isfinite(n.centre):
+            continue
+        start, end = heard(n.start), heard(n.end)
+        overlap = lambda ev: min(end, ev["end"]) - max(start, ev["start"])       # noqa: E731
+        with_lead = max(lead, key=overlap, default=None)
+        if with_lead is None or overlap(with_lead) <= 0:
+            continue
+        key = keymod.at(s.an.key, (n.start + n.end) / 2)
+        target = trackmod.interval(with_lead["cents"], req.steps, key["scale_pcs"], s.an.key["offset"], key.get("bend"))
+        part = plan[round(n.start / core.FRAME_S):round(n.end / core.FRAME_S)]
+        part = part[np.isfinite(part)]
+        now = n.centre + (float(np.median(part)) if len(part) else 0)
+        if abs(target - now) <= 2400:
+            out[i] = {"pitch": round(target - now, 1)}
+    return out
+
+
+def _track_audio(s):
+    """The track with its accepted fixes, rendered once and kept until something about it changes."""
+    state = hashlib.sha1(str((s.dir / "take.wav").stat().st_mtime_ns).encode())
+    for name in ("accepted", "assignment", "key", "song"):
+        path = s.dir / f"{name}.json"
+        state.update(name.encode() + (path.read_bytes() if path.exists() else b""))
+    path = s.dir / f"track-{state.hexdigest()[:12]}.wav"
+    if not path.exists():
+        with RENDER_LOCK:
+            out = _render_full(s, _accepted(s.dir))["out"]
+        part = path.with_suffix(".part")
+        sf.write(part, out, SR, format="WAV", subtype="FLOAT")
+        for old in s.dir.glob("track-*.wav"):
+            old.unlink(missing_ok=True)
+        part.replace(path)
+    return path
+
+
+@app.post("/api/session/{sid}/tracks")
+async def add_track(sid: str, take: UploadFile | None = File(None), name: str = Form("Track", max_length=60), line_up: bool = Form(False)):
+    """Add a take of the same song. Without a file, copy this track with its fixes, as the start of a harmony."""
+    s = SESSIONS.get(sid) or _404()
+    folder, info = _saved(sid)
+    fresh = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+    target = APP_DIR / fresh
+    target.mkdir(parents=True)
+    note = None
+    try:
+        own = {"reference_name": None, "reference_path": None}
+        if take is not None and take.filename:
+            path = "input-take" + Path(take.filename).suffix.lower()
+            if not PACKAGED.fullmatch(path):
+                raise HTTPException(400, "Use a WAV, MP3, FLAC, AIFF or M4A file.")
+            (target / path).write_bytes(await take.read())
+            try:
+                audio = core.load_audio(target / path, SR)
+            except Exception as error:  # noqa: BLE001
+                raise HTTPException(400, "That file is not audio VocalFix can read.") from error
+            if line_up:
+                project = _project_of(sid)
+                lead = _load(project["tracks"][0]["sid"]) if project else s
+                lag = trackmod.find_lag(audio, lead.take, SR)
+                if lag is None:
+                    note = "It could not be lined up with the lead automatically, so it starts where the file starts."
+                elif abs(lag) >= 0.15:                  # closer than that is the singer's timing, not the file's
+                    audio = trackmod.shift_start(audio, SR, lag)
+                    (target / path).unlink()
+                    path = "input-take.wav"
+                    sf.write(target / path, audio, SR, subtype="PCM_24")
+                    note = f"Moved {abs(lag):.2f} s {'earlier' if lag > 0 else 'later'} to line up with the lead."
+            own.update(take_name=Path(take.filename).name, take_path=path, duration=round(len(audio) / SR, 2))
+        else:
+            _save_assignment(s)
+            for f in folder.iterdir():
+                if re.fullmatch(r"(assignment|accepted|protected|settings)\.json", f.name) or f.name == info["take_path"]:
+                    shutil.copyfile(f, target / f.name)
+            own.update(take_name=info["take_name"], take_path=info["take_path"], duration=round(len(s.take) / SR, 2))
+        _save_json(target / "session.json", own)
+        _share_backing(folder, info, target, None)
+        _save_json(target / "song.json", s.song)
+        _save_json(target / "key.json", s.an.key)
+        _load(fresh)
+    except Exception as error:
+        shutil.rmtree(target, ignore_errors=True)
+        SESSIONS.pop(fresh, None)
+        if isinstance(error, HTTPException):
+            raise
+        raise HTTPException(400, f"Could not add the track: {error}") from error
+    project = _project_of(sid) or {"id": uuid.uuid4().hex[:12], "tracks": [Track(sid=sid, name="Lead").model_dump()]}
+    project["tracks"].append(Track(sid=fresh, name=name.strip() or "Track").model_dump())
+    _save_project(project)
+    for member in (folder, target):
+        own = json.loads((member / "session.json").read_text())
+        _save_json(member / "session.json", {**own, "project": project["id"]})
+    return {"project": project, "sid": fresh, "note": note}
+
+
+@app.post("/api/session/{sid}/mix")
+def set_mix(sid: str, req: MixReq):
+    """Names, order and mixer settings. A track left out leaves the song but stays as a session of its own."""
+    project = _project_of(sid)
+    if not project:
+        raise HTTPException(404, "This session has no other tracks.")
+    known = {t["sid"] for t in project["tracks"]}
+    wanted = [t.model_dump() for t in req.tracks]
+    if len({t["sid"] for t in wanted}) != len(wanted) or not {t["sid"] for t in wanted} <= known:
+        raise HTTPException(400, "That track is not part of this song.")
+    leaving = known - {t["sid"] for t in wanted}
+    if len(wanted) == 1:
+        leaving = known
+    for member in leaving:
+        path = APP_DIR / member / "session.json"
+        own = json.loads(path.read_text())
+        own.pop("project", None)
+        _save_json(path, own)
+    project["tracks"] = wanted
+    if len(wanted) == 1:
+        _project_path(project["id"]).unlink(missing_ok=True)
+    else:
+        _save_project(project)
+    return _project_of(sid)
+
+
+@app.get("/api/session/{sid}/tracks/{track}")
+def track_info(sid: str, track: str):
+    """What the editor shows and plays of another track: its notes as they sound, and its audio with its fixes."""
+    s, edits = _follow(sid, track)
+    name = _track_audio(s).name
+    return {"sid": track, "version": name, "url": f"/api/session/{track}/audio/{name}",
+            "notes": [{k: round(n[k], 3) for k in ("start", "end", "cents")} for n in _heard_notes(s, edits)]}
+
+
+class TracksExportReq(BaseModel):
+    parts: Literal["mix", "tracks"] = "mix"
+    backing: bool = False
+    backing_gain: float = Field(0.6, ge=0, le=2)
+
+
+@app.post("/api/session/{sid}/tracks/export")
+def export_tracks(sid: str, req: TracksExportReq):
+    """The vocal mix as you set it, or every track as its own file, all starting together. Accepted fixes only."""
+    project = _project_of(sid)
+    if not project:
+        raise HTTPException(400, "Add another track first.")
+    chosen = trackmod.audible(project["tracks"]) if req.parts == "mix" else project["tracks"]
+    if not chosen:
+        raise HTTPException(400, "Every track is muted.")
+    exports = APP_DIR / sid / "exports"
+    exports.mkdir(exist_ok=True)
+    title = Path(json.loads((APP_DIR / project["tracks"][0]["sid"] / "session.json").read_text())["take_name"]).stem
+    audio = [(t, sf.read(_track_audio(_load(t["sid"])), dtype="float64")[0]) for t in chosen]
+    if req.parts == "mix":
+        parts = [trackmod.place(y, t["gain_db"], t["pan"]) for t, y in audio]
+        if req.backing:
+            path = _backing_file(_load(sid))
+            if path is None:
+                raise HTTPException(400, "Add a backing track first.")
+            y = np.atleast_2d(librosa.load(path, sr=SR, mono=False)[0])[:2]
+            parts.append(req.backing_gain * (np.repeat(y, 2, 0) if len(y) == 1 else y).T)
+        name = f"{title} ({'full' if req.backing else 'vocal'} mix).wav"
+        sf.write(exports / name, trackmod.add(parts), SR, subtype="PCM_24")
+    else:
+        name = f"{title} (tracks).zip"
+        longest = max(len(y) for _, y in audio)
+        with zipfile.ZipFile(exports / name, "w") as z:
+            for k, (t, y) in enumerate(audio, 1):
+                label = re.sub(r'[/:\\]', "-", t["name"])
+                body = io.BytesIO()
+                sf.write(body, np.r_[y, np.zeros(longest - len(y))], SR, format="WAV", subtype="PCM_24")
+                z.writestr(f"{k} {label}.wav", body.getvalue())
+    return {"download": f"/api/session/{sid}/download/{quote(name, safe='')}"}
 
 
 # ---------------------------------------------------------------- feedback
