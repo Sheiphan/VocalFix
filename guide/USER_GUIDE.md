@@ -26,6 +26,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Move words onto the beat](#move-words-onto-the-beat)
 - [Backing track, beat grid and click](#backing-track-beat-grid-and-click)
 - [Doubles and harmonies: several tracks](#doubles-and-harmonies-several-tracks)
+- [Percussion and mixed recordings](#percussion-and-mixed-recordings)
 - [Match a reference vocal (covers)](#match-a-reference-vocal-covers)
 - [Your fixes](#your-fixes)
 - [Export your take](#export-your-take)
@@ -47,7 +48,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 2. Optional: for a cover, add the original singer's isolated vocal under **Add reference vocal**. VocalFix lines it up with your take (see [Match a reference vocal](#match-a-reference-vocal-covers)).
 3. Click **Analyse take**. VocalFix finds the pitch, the notes, the key and your tuning offset, then lists the spots worth checking.
 
-Use **Analyse as → Percussion** to edit rhythmic hits. Drag a hit sideways or resize it from an edge. **Shape** lets you adjust level, fades and timing, and **Note tools → Quantize timing** moves hits toward the beat. Use **Analyse as → Mixed audio (mono timing)** to retime a whole recording with the **Timing** tool and length controls. Both modes work on a mono copy of your audio.
+For anything other than a voice, choose **Analyse as → Percussion** or **Mixed audio** first. See [Percussion and mixed recordings](#percussion-and-mixed-recordings).
 
 ![A take chosen and ready to analyse](images/02-welcome-ready.png)
 
@@ -450,6 +451,20 @@ Splitting, merging, copying, drawing and timing pins still work on the open trac
 
 Under **Tracks → Export**, save the **Vocal mix** in stereo as you set it, or **Each track as a file**, all starting together. Both use accepted fixes only.
 
+## Percussion and mixed recordings
+
+Choose what the file is under **Analyse as** before you analyse it. Stereo files stay stereo in both modes: you hear, edit and export both channels together. Vocals are always edited in mono.
+
+**Percussion** finds each hit.
+
+- Drag a hit sideways to move it, or drag an edge to change its length. **Note tools → Quantize timing** moves hits toward the beat.
+- Press **↑** or **↓** to move the selected hits a semitone, or add **Shift** for one cent. **Shape** has a **Pitch** slider too, next to level, fades and timing. A hit keeps its length and attack.
+- **Note tools → Tune hits** moves toms, kicks and 808s to their nearest semitone, or to one note such as the song's root. Point at a hit to see the note it rings at. Hits without a clear note, such as most snares and cymbals, stay as they are.
+
+**Mixed audio** works on the whole recording. Move sounds with the **Timing** tool, and use **Note tools → Length and arrangement** to add or take out time.
+
+**Note tools → Transpose** works in both modes. It moves the selected range, or the whole recording if nothing is selected, by semitones and cents without changing its speed. Small moves sound best: beyond a few semitones, voices and instruments start to sound unnatural.
+
 ## Match a reference vocal (covers)
 
 For a cover, add the original singer's isolated vocal before you analyse. The reference doesn't have to start at the same time: VocalFix lines it up with your take, and corrects for a whole-octave difference too. If you only have the full song, tick **Extract vocals from a full reference song**. It needs an Apple Silicon Mac and [a one-time setup](../README.md#extract-a-reference-vocal-from-a-song).
@@ -491,7 +506,7 @@ Accepted fixes are listed under **Fixes**. Each one shows its target, renderer, 
 
 ![After export: the file name and Download again](images/24-exported.png)
 
-The standard export is the whole take with every accepted fix, as a mono 44.1 kHz 24-bit WAV. It starts at the same point as your original take, so it lines up when you drop it into your DAW. A preview you haven't accepted is not included.
+The standard export is the whole take with every accepted fix, as a 44.1 kHz 24-bit WAV: mono for a vocal, stereo for a stereo percussion or mixed recording. It starts at the same point as your original take, so it lines up when you drop it into your DAW. A preview you haven't accepted is not included.
 
 ## Feedback, sessions and the Mac app
 

@@ -11,7 +11,7 @@ from vocalfix.app import server
 def session_of(cents, notes):
     track = SimpleNamespace(cents=cents, f0=core.cents_to_hz(cents), times=np.arange(len(cents)) * core.FRAME_S)
     duration = len(cents) * core.FRAME_S
-    return SimpleNamespace(take=np.full(round(duration * server.SR), 0.25),
+    return SimpleNamespace(source="vocal", take=np.full(round(duration * server.SR), 0.25),
                            an=SimpleNamespace(track=track, notes=notes, key={"offset": 25, "scale_pcs": [11]}))
 
 

@@ -46,6 +46,7 @@ from vocalfix.cover import transfer
 from vocalfix.cover import separate
 from vocalfix.curve import target as targetmod
 from vocalfix.render import hifigan_engine, splice, stretch, td_psola
+from vocalfix.render import shift as shiftmod
 
 warnings.filterwarnings("ignore")
 SR = 44100
@@ -112,6 +113,9 @@ class Session:
         self.sid, self.dir, self.take_name = sid, folder, take_name
         self.source = source
         self.take = self.an = None
+        self.wide = None                    # both channels of a stereo percussion or mixed recording; take is their mono mix
+        self.shifted = {}                   # retuned stretches already worked out, by what was asked for
+        self.hit_pitches = {}               # (start, end) of a hit -> the note it rings at
         self.orig = self.tr_or = self.orig_notes = self.mapping = None
         self.orig_name = None
         self.cover_f0 = {}
@@ -126,6 +130,11 @@ class Session:
         self.song = deepcopy(songmod.DEFAULT)       # tempo, meter and chords as the singer set them
         self.steps = []                     # what lengthened, shortened or stretched the take since it was recorded
         self.raw_length = 0.0               # seconds of the recording itself
+
+    @property
+    def sound(self):
+        """What edits work on: both channels when there are two."""
+        return self.take if self.wide is None else self.wide
 
 
 # ---------------------------------------------------------------- analysis
@@ -178,6 +187,7 @@ def _cover_flags(s):
 
 def _notes_json(s):
     level = notetools.levels(s.take, s.an.notes)
+    rings = _hit_pitches(s) if s.source == "percussive" else {}
     out = []
     for k, n in enumerate(s.an.notes):
         i = notetools.uid(n, k)
@@ -185,7 +195,18 @@ def _notes_json(s):
                     "target": n.target if np.isfinite(n.target) else None, "flags": n.flags,
                     "has_vibrato": bool(n.has_vibrato), "level": level.get(i), "glide": n.glide,
                     "onset": notetools.musical_onset(n, s.raw_f0, s.take), "onset_set": n.onset is not None,
-                    "octave": n.octave, "edited": n.edited, "midi": n.midi_game})
+                    "octave": n.octave, "edited": n.edited, "midi": n.midi_game, **({"rings": rings[i]} if rings else {})})
+    return out
+
+
+def _hit_pitches(s):
+    """The note each hit rings at, in cents, by uid. None for hits without a clear pitch."""
+    out = {}
+    for i, n in notetools.by_uid(s.an.notes).items():
+        at = (round(n.start, 4), round(n.end, 4))
+        if at not in s.hit_pitches:
+            s.hit_pitches[at] = shiftmod.hit_pitch(s.take, n.start, n.end)
+        out[i] = s.hit_pitches[at]
     return out
 
 
@@ -193,6 +214,7 @@ def _session_json(s):
     an = s.an
     mn, mx = _peaks(s.take, int(SR * 0.01))
     d = {"sid": s.sid, "take_name": s.take_name, "source": s.source, "duration": len(s.take) / SR, "sr": SR,
+         "channels": 1 if s.wide is None else 2,
          "peaks": {"hop_s": 0.01, "min": mn, "max": mx},
          "pitch": _clean(an.track.cents), "uncertain": [int(i) for i in np.where(an.track.uncertain)[0]],
          "key": {k: v for k, v in an.key.items() if k != "candidates"},
@@ -211,6 +233,8 @@ def _session_json(s):
 
 def _analyze_session(s, take_path, original_path=None):
     s.take = core.load_audio(take_path, SR)
+    if s.source != "vocal" and (wide := core.load_stereo(take_path, SR)) is not None:
+        s.wide = np.pad(wide, ((0, max(0, len(s.take) - len(wide))), (0, 0)))[:len(s.take)]
     s.raw_length = len(s.take) / SR
     if (s.dir / "settings.json").exists():
         s.settings = json.loads((s.dir / "settings.json").read_text())
@@ -245,8 +269,9 @@ def _analyze_session(s, take_path, original_path=None):
     if original_path is not None and s.orig is None:
         s.orig = core.load_audio(original_path, SR)
         s.cover_json = _cover_setup(s, cfg)
-    if not (s.dir / "take.wav").exists():
-        sf.write(s.dir / "take.wav", s.take, SR)
+    heard = s.dir / "take.wav"
+    if not heard.exists() or sf.info(heard).channels != s.sound.ndim:       # older sessions saved a mono copy
+        sf.write(heard, s.sound, SR)
     if s.orig is not None and not (s.dir / "original.wav").exists():
         sf.write(s.dir / "original.wav", s.orig, SR)
 
@@ -254,7 +279,10 @@ def _analyze_session(s, take_path, original_path=None):
 def _replay(s, step):
     """Take the whole analysis through one arrangement step."""
     tr = s.an.track
+    if s.wide is not None:
+        s.wide = arrange.audio(step, s.wide, s.raw_f0)
     s.take = arrange.audio(step, s.take, s.raw_f0)
+    s.shifted, s.hit_pitches = {}, {}
     s.raw_f0 = arrange.frames(step, s.raw_f0, 0.0)
     s.an.track = replace(tr, times=np.arange(len(s.raw_f0)) * core.FRAME_S, f0=s.raw_f0.copy(), conf=arrange.frames(step, tr.conf, 0.0),
                          f0_swift=arrange.frames(step, tr.f0_swift, 0.0), uncertain=arrange.frames(step, tr.uncertain, False))
@@ -562,6 +590,7 @@ class Edit(BaseModel):
     covers: list[str] = []          # other issue ids this fix also handles (a batch merges overlapping issues)
     spots: list[Spot] = []          # short stretches with their own strength ("Lower strength here")
     anchors: list[tuple[float, float]] = []   # timing: (sung time, wanted time) pairs; start and end hold still
+    transpose: float = Field(0, ge=-2400, le=2400)      # transpose: cents to move everything in the range (percussion and mixes)
     timing: float = 1.0             # timing strength: how far each anchor moves toward its wanted time (0..1)
 
     @field_validator("engine", mode="before")
@@ -1087,7 +1116,7 @@ def _corrections(s, edits):
     tr = s.an.track
     sung = core.hz_to_cents(tr.f0)
     duration = len(s.take) / SR
-    local = [e for e in edits if e.method not in ("center", "timing", "notes", "paste")]
+    local = [e for e in edits if e.method not in ("center", "timing", "notes", "paste", "transpose")]
     shaped = [e for e in edits if e.method == "notes" and e.shapes]
     centers = [e for e in edits if e.method == "center"]
     correction, owner, applied = _pitch_layer(s, local, sung, duration)
@@ -1126,6 +1155,62 @@ def _plan(s, edits):
     return np.where(np.isfinite(core.hz_to_cents(s.an.track.f0)), correction, np.nan), bp
 
 
+def _retune(s, edits):
+    """The take with its transposed stretches and retuned hits, before any timing moves, and the spans that changed.
+    For percussion and mixed recordings, which have no voice for the renderers to follow."""
+    audio, spans = s.take, []
+    if s.source == "vocal":
+        return audio, spans
+    audio = s.sound
+    duration, used = len(s.take) / SR, {}
+
+    def moved(source, key, *args, **kw):
+        used[key] = s.shifted[key] if key in s.shifted else shiftmod.shift_part(source, *args, **kw)
+        return used[key]
+
+    layers = [(max(0.0, e.start), min(duration, e.end), e.transpose) for e in edits if e.method == "transpose"]
+    layers = [x for x in layers if x[1] - x[0] > 0.02]
+    done = ()
+    for k, (a, b, _) in enumerate(layers):             # the newest one wins where two overlap
+        parts = [(a, b)]
+        for c, d, _ in layers[k + 1:]:
+            parts = [p for x, y in parts for p in ((x, min(y, c)), (max(x, d), y)) if p[1] - p[0] > 0.02]
+        for x, y in parts:
+            if abs(layers[k][2]) >= 0.5:
+                done += ((x, y, layers[k][2]),)
+                audio = moved(audio, done, x, y, layers[k][2], [shiftmod.attack(s.take, t, duration) for t in s.onsets])
+                spans.append((x, y))
+    under = lambda t: next((c for a, b, c in reversed(layers) if a <= t < b), 0.0)       # noqa: E731
+    notes, own = s.an.notes, False
+    for e in edits:
+        for k, n in enumerate(notes) if e.method == "notes" else ():
+            shape = e.shapes.get(str(notetools.uid(n, k)))
+            by = float(np.clip(e.strength, 0, 1)) * shape.pitch if shape else 0.0
+            if abs(by) < 0.5:
+                continue
+            end = min(notes[k + 1].start if k + 1 < len(notes) else duration, n.end + 0.05)
+            begin = shiftmod.attack(s.take, n.start, end)
+            total = under(begin) + by                   # from the recording itself, so nothing is shifted twice
+            key = ("hit", begin, end, total)
+            if key not in s.shifted:
+                i, j = max(0, int(begin * SR) - SR // 10), min(len(s.take), int(end * SR) + SR // 10)
+                s.shifted[key] = (i, shiftmod.shift_part(s.sound[i:j], begin - i / SR, end - i / SR, total,
+                                                         [begin - i / SR], sharp=True, n_fft=2048))
+            used[key] = i, part = s.shifted[key]
+            a, b = max(0, int(round(begin * SR)) - int(0.002 * SR)), min(len(audio), int(round(end * SR)) + int(0.01 * SR))
+            fade_in, fade_out = min(int(0.002 * SR), b - a), min(int(0.01 * SR), b - a)
+            ramp = np.ones(b - a)
+            ramp[:fade_in] = np.linspace(0, 1, fade_in)
+            ramp[-fade_out:] = np.minimum(ramp[-fade_out:], np.linspace(1, 0, fade_out))
+            ramp = core.across(ramp, audio)
+            if not own:                                 # never write into the take or a kept result
+                audio, own = np.array(audio, copy=True), True
+            audio[a:b] = audio[a:b] * (1 - ramp) + part[a - i:b - i] * ramp
+            spans.append((begin, end))
+    s.shifted = used                                    # only what these edits need
+    return audio, spans
+
+
 def _render_full(s, edits):
     """Build pitch targets in source time, then warp both the take and those targets before rendering."""
     tr = s.an.track
@@ -1135,12 +1220,13 @@ def _render_full(s, edits):
     f0 = np.where(correction != 0, core.cents_to_hz(sung + correction), tr.f0)
     exact_ranges = any(e.method in ("center", "notes") or e.note_scope is not None or e.curve_bounds for e in edits)
     sections = _engine_sections(applied, gap=0.0 if exact_ranges else 0.02)
-    base, track, timed = s.take, tr, []
+    base, retuned = _retune(s, edits)
+    track, timed = tr, []
     bp = None
     spans = _timing_spans([*edits, *_note_timing(s, shaped, duration)], duration)
     if spans:
         bp = stretch.time_map(spans, s.take, tr.f0, duration)
-        base = stretch.warp_audio(s.take, bp, spans, f0=tr.f0)
+        base = stretch.warp_audio(base, bp, spans, f0=tr.f0)
         track = replace(tr, f0=stretch.warp_frames(tr.f0, bp), conf=np.zeros_like(tr.conf),
                         f0_swift=np.zeros_like(tr.f0_swift), uncertain=np.zeros_like(tr.uncertain))
         f0 = stretch.warp_frames(f0, bp)
@@ -1151,12 +1237,15 @@ def _render_full(s, edits):
     regions = [(a, b) for a, b, _ in sections]
     result = {"base": base, "track": track, "f0": f0, "rendered": regions, "timed": timed, "pitch_edits": applied, "bp": bp,
               "regions": _merge_spans(regions + timed) if timed else regions}
+    if retuned:
+        heard = (lambda t: float(stretch.forward(bp, t))) if bp is not None else float
+        result["regions"] = _merge_spans([*result["regions"], *((round(heard(a), 3), round(heard(b), 3)) for a, b in retuned)])
     if not regions:
         result["out"] = base.copy()
-        return _paste(_finish(s, shaped, result, bp, duration), edits, bp)
+        return _paste(_finish(s, shaped, result, bp, duration), edits, bp, s.source)
     windows = [(a, b, RENDERERS[engine]) for a, b, engine in sections]
     result["out"], _ = splice.repair(base, track, f0, windows, core.load_config())
-    return _paste(_finish(s, shaped, result, bp, duration), edits, bp)
+    return _paste(_finish(s, shaped, result, bp, duration), edits, bp, s.source)
 
 
 def _clip_spans(edits, bp, duration):
@@ -1170,7 +1259,7 @@ def _clip_spans(edits, bp, duration):
                 yield clip, a, a + length, clip.at, clip.at + length
 
 
-def _paste(result, edits, bp, fade_s=0.012):
+def _paste(result, edits, bp, kind="vocal", fade_s=0.012):
     """Lay copied notes over the finished take. Every clip is cut from the take before any pasting."""
     source = result["out"]
     spans = list(_clip_spans(edits, bp, len(source) / SR))
@@ -1182,7 +1271,9 @@ def _paste(result, edits, bp, fade_s=0.012):
         i0, j0 = int(round(a * SR)), int(round(at * SR))
         n = min(int(round((b - a) * SR)), len(out) - j0, len(source) - i0)
         ratio = 2 ** (clip.pitch / 1200)
-        if clip.pitch:
+        if clip.pitch and kind != "vocal":
+            piece = shiftmod.shift(source[i0:i0 + n], clip.pitch, [0.0], 2048)
+        elif clip.pitch:
             pad = min(i0, int(0.1 * SR)), min(len(source) - i0 - n, int(0.1 * SR))
             x0 = i0 - pad[0]
             piece = td_psola.render_window(source, times, from_f0 * ratio, x0, i0 + n + pad[1])[pad[0]:pad[0] + n]
@@ -1192,6 +1283,7 @@ def _paste(result, edits, bp, fade_s=0.012):
         w = np.ones(n)
         w[:k] = np.linspace(0, 1, k)
         w[n - k:] = np.minimum(w[n - k:], np.linspace(1, 0, k))
+        w = core.across(w, out)
         out[j0:j0 + n] = out[j0:j0 + n] * (1 - w) + piece * w
         base[j0:j0 + n] = out[j0:j0 + n]
         p, q, m = round(a / core.FRAME_S), round(at / core.FRAME_S), round(n / SR / core.FRAME_S)
@@ -1316,7 +1408,7 @@ def _review(s, edits, out, f0, regions, measured=None, track=None, take=None):
         take_db = 20 * np.log10(max(float(sung_audio.max()), 1e-9))
         levels.append({"start": round(a, 2), "end": round(b, 2), "peak_db": round(peak_db, 1),
                        "take_peak_db": round(take_db, 1)})
-        at = int((i0 + int(np.argmax(rendered))) / SR * fs)
+        at = int((i0 + int(np.argmax(rendered)) // rendered[0].size) / SR * fs)
         if peak_db > rv["clip_dbfs"]:
             add("clip", "likely", at - 5, at + 5, f"peaks at {peak_db:+.1f} dBFS, which clips in the exported WAV")
         elif peak_db - take_db >= rv["peak_rise_db"]:
@@ -1803,7 +1895,8 @@ def _backing_file(s):
 
 
 class MacroReq(BaseModel):
-    kind: Literal["level", "quantize", "vary", "harmony"]
+    kind: Literal["level", "quantize", "vary", "harmony", "tune"]
+    note: int | None = Field(None, ge=0, le=11)         # tune: the note every hit goes to, or None for its nearest semitone
     ids: list[int]
     quiet: float = Field(0.5, ge=0, le=1)
     loud: float = Field(0.5, ge=0, le=1)
@@ -1847,6 +1940,12 @@ def macro(sid: str, req: MacroReq):
             grid = np.interp(at, np.arange(len(beats)), beats)
         onsets = {i: notetools.musical_onset(n, s.raw_f0, s.take) for i, n in notetools.by_uid(notes).items() if i in ids}
         out = notetools.quantize(notes, ids, grid, req.strength, onsets=onsets)
+    elif req.kind == "tune":
+        rings, out = _hit_pitches(s), {}
+        for i in ids:
+            if rings.get(i) is not None:
+                near = round(rings[i] / 100) if req.note is None else req.note + 12 * round((rings[i] / 100 - req.note) / 12)
+                out[i] = {"pitch": round(100 * near - rings[i], 1)}
     elif req.kind == "harmony":
         out = _harmony(s, ids, _heard_notes(*_follow(sid, req.track)), req)
     else:
@@ -1968,7 +2067,7 @@ def _mix(s, vocal, gain):
     y = np.repeat(y, 2, 0) if len(y) == 1 else y
     out = np.zeros((max(len(vocal), y.shape[1]), 2))
     out[:y.shape[1]] += gain * y.T
-    out[:len(vocal)] += vocal[:, None]
+    out[:len(vocal)] += vocal if vocal.ndim == 2 else vocal[:, None]
     peak = float(np.abs(out).max(initial=0))
     return out * min(1.0, 0.98 / peak) if peak > 0 else out
 
@@ -1984,6 +2083,8 @@ def export(sid: str, req: ExportReq):
     if req.parts == "mix":
         out = _mix(s, out, req.backing_gain)
     elif req.parts == "stems":
+        if s.source != "vocal":
+            raise HTTPException(400, "Separate voice and breath files need Vocal analysis.")
         out = np.stack([out * (1 - mask), out * mask], 1)
     if req.start is not None and req.end is not None:
         out = out[max(0, int(req.start * SR)):max(0, int(req.end * SR))]
@@ -2450,7 +2551,7 @@ def export_tracks(sid: str, req: TracksExportReq):
             for k, (t, y) in enumerate(audio, 1):
                 label = re.sub(r'[/:\\]', "-", t["name"])
                 body = io.BytesIO()
-                sf.write(body, np.r_[y, np.zeros(longest - len(y))], SR, format="WAV", subtype="PCM_24")
+                sf.write(body, np.r_[y, np.zeros((longest - len(y), *y.shape[1:]))], SR, format="WAV", subtype="PCM_24")
                 z.writestr(f"{k} {label}.wav", body.getvalue())
     return {"download": f"/api/session/{sid}/download/{quote(name, safe='')}"}
 

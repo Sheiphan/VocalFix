@@ -32,7 +32,7 @@ def test_engine_routing_keeps_the_same_target_and_preserves_outer_audio(monkeypa
     track = SimpleNamespace(f0=np.full_like(times, 220), times=times)
     t = np.arange(sr, dtype=np.float64) / sr
     take = np.sin(2 * np.pi * 220 * t).astype(np.float32) / 2
-    session = SimpleNamespace(take=take, an=SimpleNamespace(track=track, notes=[]))
+    session = SimpleNamespace(source="vocal", take=take, an=SimpleNamespace(track=track, notes=[]))
     calls = []
 
     def renderer(name, phase):

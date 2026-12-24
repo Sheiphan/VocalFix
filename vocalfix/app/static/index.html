@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=30">
+  <link rel="stylesheet" href="app.css?v=33">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -98,7 +98,7 @@
       <button class="icon-btn" id="clearTake" aria-label="Remove take" title="Remove take" hidden><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <button class="btn" type="button" id="btnRecord" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> Record a take instead</button>
-    <div class="field-row"><label for="takeSource">Analyse as</label><select id="takeSource"><option value="vocal">Vocal</option><option value="percussive">Percussion</option><option value="complex">Mixed audio (mono timing)</option></select></div>
+    <div class="field-row"><label for="takeSource">Analyse as</label><select id="takeSource"><option value="vocal">Vocal</option><option value="percussive">Percussion</option><option value="complex">Mixed audio (timing and pitch)</option></select></div>
     <div class="reference-wrap">
       <button class="drop" type="button" id="dropOrig" data-pick="orig">
         <span class="ref-icon"><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg></span>
@@ -453,6 +453,7 @@
     <div class="shape-row"><label class="knob" title="Slow pitch movement through the note"><span>Drift</span><input type="range" data-shape="drift" min="-1" max="2" step="0.05" value="1"><output></output></label><button type="button" class="icon-btn" data-reset="drift" aria-label="Reset drift" title="Reset drift"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
     <div class="shape-row"><label class="knob" title="The scoop into the note"><span>Entry</span><input type="range" data-shape="entry" min="0" max="1.5" step="0.05" value="1"><output></output></label><button type="button" class="icon-btn" data-reset="entry" aria-label="Reset entry" title="Reset entry"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
     <div class="shape-row"><label class="knob" title="The fall at the end of the note"><span>Exit</span><input type="range" data-shape="exit" min="0" max="1.5" step="0.05" value="1"><output></output></label><button type="button" class="icon-btn" data-reset="exit" aria-label="Reset exit" title="Reset exit"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
+    <div class="shape-row" data-hits-only><label class="knob" title="Higher or lower. The hit keeps its length and attack."><span>Pitch</span><input type="range" data-shape="pitch" min="-1200" max="1200" step="1" value="0"><output></output></label><button type="button" class="icon-btn" data-reset="pitch" aria-label="Reset pitch" title="Reset pitch"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
     <h3>Level</h3>
     <div class="shape-row"><label class="knob" title="Louder or quieter"><span>Gain</span><input type="range" data-shape="gain_db" min="-24" max="12" step="0.5" value="0"><output></output></label><button type="button" class="icon-btn" data-reset="gain_db" aria-label="Reset gain" title="Reset gain"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
     <div class="shape-row"><label class="knob" title="Length of the fade-in"><span>Fade in</span><input type="range" data-shape="fade_in" min="0" max="1.5" step="0.01" value="0"><output></output></label><button type="button" class="icon-btn" data-reset="fade_in" aria-label="Reset fade in" title="Reset fade in"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
@@ -491,7 +492,7 @@
   <p class="hint" id="toolsInfo"></p>
   <form id="toolsForm">
     <div class="field-row"><label for="toolKind">Tool</label>
-      <select id="toolKind"><option value="level">Level the volume</option><option value="quantize">Quantize timing</option><option value="harmony">Harmony from another track</option><option value="events">Balance sibilants and breaths</option><option value="vary">Vary for a double</option><option value="arrange">Length and arrangement</option><option value="key">Scale and tuning</option><option value="detect">Detection settings</option></select></div>
+      <select id="toolKind"><option value="level">Level the volume</option><option value="quantize">Quantize timing</option><option value="harmony">Harmony from another track</option><option value="events">Balance sibilants and breaths</option><option value="vary">Vary for a double</option><option value="tune">Tune hits</option><option value="transpose">Transpose</option><option value="arrange">Length and arrangement</option><option value="key">Scale and tuning</option><option value="detect">Detection settings</option></select></div>
     <div data-tool-panel="level">
       <label class="knob"><span>Raise quiet</span><input type="range" id="levelQuiet" data-unit="%" min="0" max="1" step="0.05" value="0.5"><output></output></label>
       <label class="knob"><span>Lower loud</span><input type="range" id="levelLoud" data-unit="%" min="0" max="1" step="0.05" value="0.5"><output></output></label>
@@ -518,6 +519,14 @@
     <div data-tool-panel="vary">
       <label class="knob"><span>Pitch</span><input type="range" id="varyCents" data-unit="¢" min="0" max="30" step="1" value="8"><output></output></label>
       <label class="knob"><span>Timing</span><input type="range" id="varyMs" data-unit="ms" min="0" max="40" step="1" value="12"><output></output></label>
+    </div>
+    <div data-tool-panel="tune">
+      <div class="field-row"><label for="tuneNote">Move each hit to</label><select id="tuneNote"><option value="">Its nearest semitone</option></select></div>
+      <p class="hint" id="tuneHint"></p>
+    </div>
+    <div data-tool-panel="transpose">
+      <div class="field-row"><label for="transposeSteps">Semitones</label><input id="transposeSteps" type="number" min="-24" max="24" step="1" value="0"></div>
+      <div class="field-row"><label for="transposeCents">Cents</label><input id="transposeCents" type="number" min="-99" max="99" step="1" value="0"></div>
     </div>
     <div data-tool-panel="arrange">
       <div class="field-row"><label for="arrangeKind">Change</label><select id="arrangeKind"><option value="insert">Add time at the playhead</option><option value="remove">Take out the selection</option><option value="room">Add room at the end</option></select></div>
@@ -619,10 +628,10 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=45"></script>
-<script src="notetools.js?v=15"></script>
-<script src="song.js?v=7"></script>
-<script src="tracks.js?v=3"></script>
+<script src="app.js?v=47"></script>
+<script src="notetools.js?v=16"></script>
+<script src="song.js?v=8"></script>
+<script src="tracks.js?v=4"></script>
 <script src="library.js?v=4"></script>
 <script src="arrange.js?v=1"></script>
 <script src="together.js?v=3"></script>

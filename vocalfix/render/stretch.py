@@ -38,7 +38,7 @@ def frame_kinds(audio, f0, onset_s=0.02, quiet_db=-45.0):
     """Per 10 ms frame: True where the audio may stretch (voiced or quiet), False for consonants and attacks."""
     n = len(f0)
     hop = int(SR * FRAME)
-    pad = np.pad(np.asarray(audio, dtype=np.float64), (0, max(0, n * hop - len(audio))))[: n * hop]
+    pad = np.pad(core.mono(np.asarray(audio, dtype=np.float64)), (0, max(0, n * hop - len(audio))))[: n * hop]
     rms = np.sqrt(np.mean(pad.reshape(n, hop) ** 2, axis=1) + 1e-12)
     ref = max(float(np.percentile(rms, 99)), 1e-6)
     quiet = 20 * np.log10(rms / ref) < quiet_db
@@ -110,7 +110,8 @@ def inverse(bp, t):
 def wsola(audio, a, b, bp, win=1024, tol=600, keep=None):
     """Re-time output samples [a, b) along bp. Each grain is taken near where the map says, nudged by up to tol
     samples to the spot whose waveform best continues the previous grain. keep=(lo, hi) limits the input to those
-    samples, so a grain before an attack can never pick up the attack early."""
+    samples, so a grain before an attack can never pick up the attack early. Two channels move together: the grains
+    are matched on their sum."""
     x = np.asarray(audio, dtype=np.float64)
     if keep is not None:
         x = x.copy()
@@ -119,11 +120,14 @@ def wsola(audio, a, b, bp, win=1024, tol=600, keep=None):
     hop = win // 2
     w = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(win) / win)     # periodic Hann: overlaps sum to 1 at win/2
     off = win + tol
-    xp = np.pad(x, (off, off + win))
+    wide = x.ndim == 2
+    xp = np.pad(core.mono(x), (off, off + win))
+    xs = np.pad(x, ((off, off + win), (0, 0))) if wide else xp
     n_out = b - a
     frames = n_out // hop + 2
-    y = np.zeros(frames * hop + win)
-    norm = np.zeros_like(y)
+    norm = np.zeros(frames * hop + win)
+    y = np.zeros((len(norm), x.shape[1])) if wide else np.zeros_like(norm)
+    shaped = core.across(w, xs)
     prev = None
     for k in range(frames):
         o = a + k * hop - hop                               # grain start in output samples (one hop before a)
@@ -145,10 +149,10 @@ def wsola(audio, a, b, bp, win=1024, tol=600, keep=None):
                 energy = np.sqrt(np.maximum(c2[win:] - c2[:-win], 1e-12))
                 pos = lo + int(np.argmax(corr / energy))
         i = k * hop
-        y[i:i + win] += w * xp[pos + off: pos + off + win]
+        y[i:i + win] += shaped * xs[pos + off: pos + off + win]
         norm[i:i + win] += w
         prev = pos
-    y = y[hop: hop + n_out] / np.maximum(norm[hop: hop + n_out], 1e-3)
+    y = y[hop: hop + n_out] / core.across(np.maximum(norm[hop: hop + n_out], 1e-3), y)
     return y
 
 
@@ -165,7 +169,7 @@ def _wsola_cut(audio, a, b, bp, cuts, join=64):
         return wsola(audio, a, b, bp)
     src = [None, *[int(round(c * SR)) for c in cuts], None]
     edges = [a, *[int(round(forward(bp, c) * SR)) for c in cuts], b]
-    out = np.zeros(b - a)
+    out = np.zeros((b - a, *np.shape(audio)[1:]))
     for k in range(len(edges) - 1):
         o0, o1 = edges[k], edges[k + 1]
         if o1 <= o0:
@@ -175,7 +179,7 @@ def _wsola_cut(audio, a, b, bp, cuts, join=64):
         y = wsola(audio, o0, min(b, o1 + join), bp, keep=(lo, hi))
         piece = y[: o1 - o0]
         if k and o0 - a >= join:
-            ramp = np.linspace(0, 1, join)
+            ramp = core.across(np.linspace(0, 1, join), out)
             piece[:join] = out[o0 - a: o0 - a + join] * (1 - ramp) + piece[:join] * ramp
         out[o0 - a: o1 - a] = piece
         if o1 < b and len(y) > o1 - o0:
@@ -200,6 +204,7 @@ def warp_audio(audio, bp, spans, f0=None, pad_s=0.06, fade_s=0.02):
         ramp = np.ones(b - a)
         ramp[:fade] = np.linspace(0, 1, fade)
         ramp[-fade:] = np.linspace(1, 0, fade)
+        ramp = core.across(ramp, out)
         out[a:b] = out[a:b] * (1 - ramp) + y * ramp
     return out.astype(np.asarray(audio).dtype, copy=False)
 

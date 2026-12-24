@@ -388,6 +388,7 @@ def apply_gain(audio, env, to_source=None):
     """Multiply by the envelope. to_source maps output seconds to source seconds after a timing edit."""
     t = np.arange(len(audio)) / SR
     gain = np.interp(to_source(t) if to_source else t, np.arange(len(env)) / ENV_HZ, env)
+    gain = core.across(gain, audio)
     touched = np.abs(gain - 1) > 1e-6
     return np.where(touched, audio * gain, audio).astype(np.asarray(audio).dtype, copy=False)
 
@@ -499,6 +500,8 @@ def formant_curve(notes, shapes, duration, amount=1.0, glide_ms=60):
 
 def shift_formants(audio, cents_at, f0_at=None, n_fft=2048):
     """Move the spectral envelope and leave the harmonics where they are. cents_at(seconds) gives the shift."""
+    if np.ndim(audio) == 2:
+        return np.stack([shift_formants(c, cents_at, f0_at, n_fft) for c in audio.T], 1)
     x = np.asarray(audio, dtype=np.float32)
     hop = n_fft // 4
     spec = librosa.stft(x, n_fft=n_fft, hop_length=hop)
@@ -560,6 +563,8 @@ def tone_curves(notes, shapes, duration, amount=1.0, glide_ms=60):
 
 def shape_tone(audio, eq_at, over_at, f0_at, n_fft=2048):
     """Filter the sound over time without touching its pitch or phase. eq_at and over_at give dB per band at seconds."""
+    if np.ndim(audio) == 2:
+        return np.stack([shape_tone(c, eq_at, over_at, f0_at, n_fft) for c in audio.T], 1)
     x = np.asarray(audio, dtype=np.float32)
     hop = n_fft // 4
     times = np.arange(len(x) // hop + 1) * hop / SR

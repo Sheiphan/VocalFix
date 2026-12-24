@@ -104,7 +104,7 @@ def test_curve_edits_need_a_line():
 
 def test_note_bound_curve_keeps_pitch_and_waveform_outside_its_note(monkeypatch):
     sung = np.full(200, 5700.0)
-    take = SimpleNamespace(an=SimpleNamespace(track=track_of(sung), notes=[]), take=np.full(server.SR * 2, 0.25))
+    take = SimpleNamespace(source="vocal", an=SimpleNamespace(track=track_of(sung), notes=[]), take=np.full(server.SR * 2, 0.25))
     monkeypatch.setattr(server, "RENDERERS", {"hifigan": lambda audio, times, f0, a, b: audio[a:b] * 0.7})
     edit = server.Edit(id="within-note", start=0, end=2, method="curve", strength=1, humanize=0,
                        curves=[[[0.2, 5800], [1.7, 5800]]], curve_bounds=[(0.5, 1.1)])

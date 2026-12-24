@@ -150,7 +150,7 @@ def longest(step, start, end, least=0.03):
 # ---------------------------------------------------------------- the take
 def audio(step, y, f0, fade_s=0.005):
     n = int(round(step["length"] * SR))
-    out = np.zeros(n, dtype=np.float64)
+    out = np.zeros((n, *y.shape[1:]), dtype=np.float64)
     if step["kind"] == "fit" and step["pieces"]:
         bp = tuple(np.asarray(p) for p in step["pieces"][0])
         cuts = stretch._attacks(stretch.frame_kinds(y, f0), 0.0, step["was"])
@@ -161,9 +161,9 @@ def audio(step, y, f0, fade_s=0.005):
         part = np.array(y[i:int(round(src[-1] * SR))], dtype=np.float64)[: max(0, n - j)]
         k = min(int(fade_s * SR), len(part) // 2)
         if k and src[0] > 0:
-            part[:k] *= np.linspace(0, 1, k)
+            part[:k] *= core.across(np.linspace(0, 1, k), part)
         if k and src[-1] < step["was"] - 1e-6:
-            part[-k:] *= np.linspace(1, 0, k)
+            part[-k:] *= core.across(np.linspace(1, 0, k), part)
         out[j:j + len(part)] += part
     return out.astype(y.dtype, copy=False)
 

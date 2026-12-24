@@ -43,7 +43,7 @@ def test_large_change_in_note_correction_glides_and_keeps_note_centres():
 
 def test_touching_edits_share_a_join_and_outer_edges_return_to_sung_pitch(monkeypatch):
     take, _ = legato()
-    s = SimpleNamespace(an=SimpleNamespace(track=take, notes=[]), take=np.full(server.SR * 2, 0.25, dtype=np.float32))
+    s = SimpleNamespace(source="vocal", an=SimpleNamespace(track=take, notes=[]), take=np.full(server.SR * 2, 0.25, dtype=np.float32))
     monkeypatch.setattr(server, "_edit_f0", lambda s, e: core.cents_to_hz(take.cents + (100 if e.id == "a" else 130)))
     monkeypatch.setattr(server, "RENDERERS", {"hifigan": lambda audio, times, f0, a, b: audio[a:b]})
     a = server.Edit(id="a", start=.3, end=1)
@@ -65,7 +65,7 @@ def test_manual_group_moves_only_its_selected_notes(monkeypatch):
     cents = np.repeat([5709.0, 5814.0, 5932.0], 100)
     track = SimpleNamespace(cents=cents, f0=core.cents_to_hz(cents), times=np.arange(300) / 100)
     notes = [Note(i, i + 1, 57 + i, centre=cents[i * 100]) for i in range(3)]
-    take = SimpleNamespace(an=SimpleNamespace(track=track, notes=notes), take=np.full(server.SR * 3, 0.25))
+    take = SimpleNamespace(source="vocal", an=SimpleNamespace(track=track, notes=notes), take=np.full(server.SR * 3, 0.25))
     monkeypatch.setattr(server, "RENDERERS", {"hifigan": lambda audio, times, f0, a, b: audio[a:b]})
     prior = server.Edit(id="prior", start=0.25, end=0.85, method="manual", strength=1, targets={"0": 5750})
     group = server.Edit(id="group", start=0, end=3, method="manual", strength=1, note_scope=[0, 2],
