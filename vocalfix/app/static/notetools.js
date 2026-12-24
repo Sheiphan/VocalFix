@@ -445,7 +445,7 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
       strength: +$('#quantStrength').value, grid: $('#quantGrid').value, division: +$('#quantDivision').value,
       tempo: +$('#quantTempo').value || 120, first_beat: +$('#quantFirst').value || 0, cents: +$('#varyCents').value, ms: +$('#varyMs').value,
       track: kind === 'harmony' ? $('#harmonyTrack').value : kind === 'quantize' && $('#quantGrid').value === 'track' ? $('#quantTrack').value : null, steps: +$('#harmonySteps').value,
-      edits: kind === 'harmony' ? applyPreview(S.edits, kept(S.preview)).map(wire) : [],
+      edits: ['harmony', 'vary'].includes(kind) ? applyPreview(S.edits, kept(S.preview)).map(wire) : [],
     };
     if (S.busy || joining) return;
     if (away.length) busy(true, 'Updating the tracks…');              // no gap before the other tracks change

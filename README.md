@@ -4,7 +4,7 @@
 
 VocalFix is a local vocal editor for singers who want to tune a performance without losing the details that make it theirs. Correct pitch and timing, follow the melody of a reference vocal, and listen to every change before you commit to it.
 
-[Get started](#get-started) · [Features](#features) · [User guide](guide/USER_GUIDE.md) · [Development](#development) · [Model licenses](#model-sources-and-licenses)
+[Get started](#get-started) · [Features](#features) · [User guide](guide/USER_GUIDE.md) · [Development](#development) · [Licenses](#licenses-and-model-sources)
 
 ![VocalFix pitch editor showing a vocal waveform, reference and corrected pitch curves, and the review panel](assets/vocalfix-editor.png)
 
@@ -61,6 +61,28 @@ Model setup verifies downloaded files against pinned hashes. To check installed 
 
 For a detailed walkthrough, screenshots, keyboard shortcuts, and explanations of the editing tools, see the **[user guide](guide/USER_GUIDE.md)**.
 
+## Use it from the command line
+
+Everything the editor does to a recording also works without a window:
+
+```sh
+uv run --locked vocalfix inspect take.wav --reference singer.wav        # what it needs
+uv run --locked vocalfix tune take.wav --reference singer.wav           # timing, levels, pitch, export and a before/after check
+uv run --locked vocalfix tune take.wav --key "F minor" --style natural  # no reference
+uv run --locked vocalfix --help                                         # single steps: open, issues, fix, shape, undo, ...
+```
+
+`tune` saves a normal session, so you can open the result in the browser editor and go on by hand (add `--mac-app` to use the Mac app's sessions instead). Close a session in the app while you change it from the command line.
+
+### Let an agent do it
+
+The [VocalFix skill](plugins/vocalfix/skills/vocalfix/SKILL.md) teaches Claude Code and Codex how to tune a vocal the way you ask for it: how natural or tight, how close to a reference, to a key, chords or a beat.
+
+- **Claude Code:** `/plugin marketplace add Sheiphan/VocalFix`, then `/plugin install vocalfix@vocalfix`.
+- **Codex:** `codex plugin marketplace add Sheiphan/VocalFix`, then `codex plugin add vocalfix@vocalfix`. Inside a clone of this repository, Codex finds the skill by itself.
+
+Then ask in your own words, such as "tune my_take.wav to singer.wav, but keep it sounding like me".
+
 ## Optional models
 
 ### Extract a reference vocal from a song
@@ -112,11 +134,11 @@ uv run --locked python scripts/repair.py /path/to/vocal.wav --region 1.0-1.8
 uv run --locked python scripts/cover.py /path/to/mine.wav /path/to/reference.wav --mode both
 ```
 
-The scripts write audio, reports, and plots under `outputs/`. They are individual development scripts; a unified agent-oriented CLI and skill are not yet provided.
+The scripts write audio, reports, and plots under `outputs/`.
 
 The synthetic tests run after `uv sync --locked`. The repair integration test also requires the base models and five local WAV clips from [GTSinger](https://huggingface.co/datasets/GTSinger/GTSinger): `tenor1/0003.wav`, `tenor1/0005.wav`, `alto2/0002.wav`, `alto2/0004.wav`, and `alto2/0005.wav`, placed under `test_audio/gtsinger/`. Pytest skips that test when the inputs are missing.
 
-## Model sources and licenses
+## Licenses and model sources
 
 VocalFix builds on work from the following projects:
 
@@ -128,4 +150,7 @@ VocalFix builds on work from the following projects:
 
 **Model weights and dependencies have their own terms, separate from the licenses for their source code.** The downloaded [OpenVPI vocoder checkpoint](https://github.com/openvpi/vocoders/releases/tag/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02) includes notices describing CC BY-NC-SA 4.0 terms; see `NOTICE.txt` in its model directory. Review all applicable terms for your intended use, especially before commercial use or redistribution.
 
-This repository does not currently include a license for the VocalFix project itself. The third-party license files above do not grant a license to the project as a whole.
+VocalFix's own code is under the [MIT license](LICENSE). That does not cover the models and libraries it uses. Two matter most:
+
+- **The HiFiGAN voice model is for non-commercial use** (CC BY-NC-SA 4.0). It is the default renderer, so check its terms before you use VocalFix for paid work.
+- **[Parselmouth](https://github.com/YannickJadoul/Parselmouth), which the TD-PSOLA renderer uses, is GPLv3 or later.** This matters if you give others a built app that contains it.

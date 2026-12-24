@@ -11,6 +11,29 @@ import numpy as np
 import onnxruntime as ort
 
 
+PIECE_S = (8.0, 16.0)               # a long recording is read in pieces about this long
+WHOLE_S = 30.0                      # up to this, in one go
+
+
+def cut_points(audio, sr, shortest=PIECE_S[0], longest=PIECE_S[1], whole=WHOLE_S):
+    """Sample positions that split a long recording, each at the quietest moment around. The model compares every
+    moment with every other, so a whole song at once would take minutes and more memory than most computers have."""
+    n, at, out = len(audio), 0, []
+    if n <= whole * sr:
+        return out
+    hop = max(1, int(0.02 * sr))
+    power = np.add.reduceat(np.asarray(audio, dtype=np.float64) ** 2, np.arange(0, n, hop))
+    power = np.convolve(power, np.ones(11), mode="same")            # quiet for about 0.2 s, not just between two waves
+    while n - at > longest * sr:
+        a, b = int((at + shortest * sr) / hop), int((at + longest * sr) / hop)
+        b = max(a + 1, min(b, int((n - 0.25 * shortest * sr) / hop)))
+        near = power[a:b]
+        quiet = np.flatnonzero(near <= near.min() * 1.01 + 1e-12)
+        at = (a + int(quiet[len(quiet) // 2])) * hop                # the middle of a silence
+        out.append(at)
+    return out
+
+
 class GameNotes:
     def __init__(self, model_dir, providers=("CPUExecutionProvider",)):
         model_dir = Path(model_dir)
@@ -75,6 +98,16 @@ class GameNotes:
 
     def extract(self, audio, language="en", seg_threshold=0.2, seg_radius_frames=2,
                 est_threshold=0.2, t0=0.0, nsteps=8, runs=7):
+        cuts = cut_points(audio, self.sr)
+        if cuts:
+            notes, how = [], (language, seg_threshold, seg_radius_frames, est_threshold, t0, nsteps, runs)
+            for a, b in zip([0, *cuts], [*cuts, len(audio)]):
+                piece = [(s + a / self.sr, e + a / self.sr, m) for s, e, m in self.extract(audio[a:b], *how)]
+                if notes and piece and piece[0][0] - notes[-1][1] < 0.02 and abs(piece[0][2] - notes[-1][2]) < 0.5:
+                    s, _, m = notes.pop()                           # a held note that was cut in two
+                    piece[0] = (s, piece[0][1], m)
+                notes += piece
+            return notes
         wav = np.asarray(audio, dtype=np.float32)[None]
         duration = np.array([wav.shape[1] / self.sr], dtype=np.float32)
         x_seg, x_est, mask_t = self.encoder.run(None, {"waveform": wav, "duration": duration})

@@ -520,7 +520,7 @@ function renderMeta(d) {
   if (d.channels === 2) chip('', [b('Stereo')], 'Both channels are edited together and exported in stereo');
   chip('', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
   if (c) {
-    const oct = c.octave_shift_c ? `, ${c.octave_shift_c > 0 ? '+' : ''}${c.octave_shift_c / 1200} octave` : '';
+    const oct = c.octave_shift_c ? `, ${c.octave_shift_c > 0 ? '+' : ''}${c.octave_shift_c / 1200} octave` : c.octave_changes ? ', an octave apart in places' : '';
     chip('ref', [el('i'), 'Reference lined up ', b(`${c.lag_ms} ms${oct}`)], `The reference vocal${c.name ? ` (${c.name})` : ''} is time-aligned to your take. Offset ${c.lag_ms} ms${oct}.`);
   }
   $('#info').replaceChildren(...chips);

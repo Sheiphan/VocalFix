@@ -1,0 +1,8 @@
+{
+  "name": "vocalfix",
+  "owner": { "name": "Sheiphan Joseph" },
+  "description": "Tune, time and shape vocals with VocalFix",
+  "plugins": [
+    { "name": "vocalfix", "source": "./plugins/vocalfix", "description": "Tune a vocal to a reference, a melody, a key or a beat, as natural or as tight as you like" }
+  ]
+}

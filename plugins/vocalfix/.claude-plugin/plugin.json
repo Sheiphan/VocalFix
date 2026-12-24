@@ -1,0 +1,8 @@
+{
+  "name": "vocalfix",
+  "version": "0.1.0",
+  "description": "Tune, time and shape vocal recordings with VocalFix, on your own computer",
+  "author": { "name": "Sheiphan Joseph" },
+  "license": "MIT",
+  "repository": "https://github.com/Sheiphan/VocalFix"
+}
