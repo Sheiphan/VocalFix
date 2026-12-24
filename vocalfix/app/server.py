@@ -145,7 +145,7 @@ def _cover_setup(s, cfg):
     s.sync = alignmod.syllables(s.take, s.orig, lag0, len(s.an.track.f0), SR)
     my = s.an.track.cents
     orig_w = alignmod.warp(s.tr_or.cents, s.mapping)
-    shift = transfer.octave_shift(my, orig_w)
+    shift, shifts = transfer.octave_shift(my, orig_w), transfer.octave_shifts(my, orig_w)
     # original's notes in MY time, and how far I am from each
     notes_mine, s.cover_errors = [], []
     for nt in s.orig_notes:
@@ -155,7 +155,8 @@ def _cover_setup(s, cfg):
         b = int(np.searchsorted(s.mapping, nt.end * 100))
         if b <= a:
             continue
-        notes_mine.append({"start": a / 100, "end": b / 100, "centre": nt.centre + shift})
+        here = float(np.median(shifts[a:b])) if a < len(shifts) else shift
+        notes_mine.append({"start": a / 100, "end": b / 100, "centre": nt.centre + here})
         if nt.end - nt.start < 0.12:
             continue
         fr = np.arange(a + 4, max(a + 5, b - 3))
@@ -163,11 +164,11 @@ def _cover_setup(s, cfg):
         c = c[np.isfinite(c)]
         if len(c) < 5:
             continue
-        d = _dwell_centre(c) - (nt.centre + shift)
+        d = _dwell_centre(c) - (nt.centre + here)
         d = ((d + 600) % 1200) - 600      # a pitch-tracker octave slip is not a wrong note
-        s.cover_errors.append((a / 100, b / 100, float(d), nt.centre + shift))
+        s.cover_errors.append((a / 100, b / 100, float(d), nt.centre + here))
     return {"name": s.orig_name, "duration": len(s.orig) / SR, "lag_ms": int(lag0 * 10), "octave_shift_c": int(shift),
-            "pitch_warped": _clean(orig_w + shift), "mapping": [round(float(m), 1) for m in s.mapping],
+            "octave_changes": bool((shifts != shift).any()), "pitch_warped": _clean(orig_w + shifts), "mapping": [round(float(m), 1) for m in s.mapping],
             "notes": notes_mine, "flags": _cover_flags(s)}
 
 

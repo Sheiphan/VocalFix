@@ -3,6 +3,7 @@
 `S` is a session: its id, its title, or `last` (the one opened or changed most recently, so prefer the id). Add `--try file.wav` to changes of pitch, timing or sound to hear them without saving, and use `vocalfix undo S` to take one back.
 
 - [The order that works](#the-order-that-works)
+- [A whole song](#a-whole-song)
 - [Fix a take by hand](#fix-a-take-by-hand)
 - [Fix only certain spots](#fix-only-certain-spots)
 - [Keep one spot as sung](#keep-one-spot-as-sung)
@@ -15,6 +16,7 @@
 - [Lyrics](#lyrics)
 - [Drums and full mixes](#drums-and-full-mixes)
 - [Move work around](#move-work-around)
+- [In the app's window](#in-the-apps-window)
 
 ## The order that works
 
@@ -27,6 +29,19 @@
 7. **Listen in the mix.** Small faults that show alone often vanish there, and the other way round.
 
 `tune` does steps 2, 4 and the export. The rest of this page is for doing it by hand, or going on from there.
+
+## A whole song
+
+Analysing a few minutes of audio takes under a minute per file the first time, and is remembered after that.
+
+1. `vocalfix inspect take.wav --reference singer.wav` and read `sections`:
+   - **with the reference:** tuned to it. The octave can change from section to section, and `tune` handles that: a verse sung an octave above stays there.
+   - **alone:** there is nothing to follow, so `tune` uses the key and leaves the timing as sung. Check `fits the key`. Under about 85%, that part is probably in another key, common in mashups: look at `key by itself`, ask the singer, and add `--key-change 39.2="C minor"` (and another one where the song returns).
+   - **sings something else on:** notes more than 3 semitones from the reference. `tune` sends them to the key. A few are normal. Many in one section means another melody there: use `--range` for the rest, or treat that part as alone.
+2. **A reference pulled out of a full song** by a stem separator carries leftovers: backing singers, reverb, bits of synth. Its pitch line can jump where it isn't the singer. Prefer the reference's *notes* over its whole line: `--match steps` with `--humanize 1 --drift 0.6`, or `--style natural`. Then compare with the default on the same passage and keep the one with fewer clicks, warnings and wrong notes.
+3. Try one section first: `vocalfix tune take.wav --reference singer.wav --range 57-90 --out try`. When it is right, run the whole song with the same settings.
+4. After the full run, walk through it in stretches of 15 to 20 seconds with `vocalfix notes S --range 57-75`. Look for `now` that disagrees with `reference`, for `late ms` over about 60, and for large jumps from `sung` to `now`. Fix those with `fix --set`, `timing` or `remove`, and undo what doesn't help.
+5. Hand over with the section map, what was tuned to what, and the times you are least sure of.
 
 ## Fix a take by hand
 
@@ -157,3 +172,12 @@ vocalfix transpose S -2                                 # semitones; small moves
 - `vocalfix midi S notes.mid` writes the tuned notes, and `--tempo-only` the tempo map for a DAW.
 - `vocalfix replace-take S cleaned.wav` swaps in a cleaned copy of the same recording and keeps every fix.
 - `vocalfix check before.wav after.wav --reference singer.wav` compares any two files, `vocalfix mix vocal.wav beat.wav mix.wav` makes a quick mix, and `deliver` makes the same kind. `export --parts mix` is a plain sum without any polish, so don't compare it with those.
+
+## In the app's window
+
+Only when the singer wants to see or hear it in the editor, or a picture would settle a question. Edits belong on the command line.
+
+- **Browser version:** `uv run --locked --project "$VOCALFIX_HOME" python -m vocalfix.app`, then open http://127.0.0.1:8770. **Sessions** lists what you made here, and `last` is under **Reopen last session**.
+- **Mac app** (`dist/VocalFix.app` in the repository, if it was built): it has its own sessions, so make them with `--mac-app`. Quit the app before you change its sessions.
+- **With computer-use tools:** ask for control of VocalFix only. The window must be on a normal desktop, not full screen or behind a full-screen app, or clicks don't arrive. Clicks and drags on the page work in the background. Key presses, menus and the macOS open and save windows may not, so open files and export from the command line. The browser version can be driven with browser tools instead.
+- **What to look at:** the reference is the pink line, the take blue, the result green. Zoom to the phrase in question. A green line that leaves the pink one, or jumps between two notes, is worth a listen.

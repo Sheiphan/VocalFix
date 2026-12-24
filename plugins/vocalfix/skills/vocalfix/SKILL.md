@@ -50,6 +50,8 @@ A reference must be the **same part of the same song**, as a vocal without the b
 vocalfix inspect take.wav --reference singer.wav --backing beat.wav
 ```
 
+With a reference, `sections` maps the song: where the take follows it, in which octave, and where it sings **alone** (an intro, an ad-lib, a mashup part the reference doesn't have). Tell the singer what you see before you tune, and see [A whole song](references/workflows.md#a-whole-song).
+
 Read `advice` and tell the singer anything that matters. Stop and ask if:
 - `same_melody` is under 0.55: probably the wrong reference.
 - the recording is clipped, noisy or has music in it: tuning can't repair that.
@@ -149,4 +151,5 @@ Every tool in the editor has a command, working on a saved session (its id, its 
 - `vocalfix COMMAND --help` lists the options. `--json` gives exact values.
 - `--try file.wav` writes what a change would sound like and saves nothing.
 - `vocalfix undo SESSION` takes back the newest change in the song, whichever track it was on. Exports never replace a file.
+- To show the result in the editor, or to look at something by eye, see [In the app's window](references/workflows.md#in-the-apps-window). Do the editing here: it is faster, exact and can be undone.
 - The app and the command line share sessions. Have the singer quit VocalFix, or at least that session, before you change it here. Sessions of the Mac app need `--mac-app`.

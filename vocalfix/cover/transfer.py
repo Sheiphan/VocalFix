@@ -4,7 +4,7 @@ modes:
   notes  (default) move the centre of each sung note toward the guide's note centre.
          Keep the sung contour, blending changes in the correction across note joins.
   curve  the original's full pitch line (its slides and vibrato too), mapped onto my timing.
-Both: shifted by whole octaves if I sing in another octave (and `transpose` semitones if asked);
+Both: shifted by whole octaves where I sing in another octave, phrase by phrase (and `transpose` semitones if asked);
 frames where I'm voiced but the original has no note nearby keep my own pitch.
 """
 import numpy as np
@@ -21,6 +21,27 @@ def octave_shift(my_cents, orig_cents_warped):
     if m.sum() < 20:
         return 0
     return int(1200 * np.round(np.median(my_cents[m] - orig_cents_warped[m]) / 1200))
+
+
+def octave_shifts(my_cents, orig_cents_warped, pause_s=0.35):
+    """The octave between the two singers at every frame, phrase by phrase: a verse can be sung an octave above the
+    guide and the chorus with it. A phrase that says too little goes with the nearest one that says enough."""
+    base = octave_shift(my_cents, orig_cents_warped)
+    out, sung = np.full(len(my_cents), float(base)), np.flatnonzero(np.isfinite(my_cents))
+    if not len(sung):
+        return out
+    phrases = np.split(sung, np.flatnonzero(np.diff(sung) > pause_s / core.FRAME_S) + 1)
+    found = []
+    for frames in phrases:
+        apart = my_cents[frames] - orig_cents_warped[frames]
+        apart = apart[np.isfinite(apart)]
+        if len(apart) >= 20:
+            middle = float(np.median(apart))            # well past halfway, so a harmony isn't taken for an octave
+            found.append((frames[0], frames[-1], base if abs(middle - base) < 900 else 1200.0 * round(middle / 1200)))
+    for k, (start, _, shift) in enumerate(found):
+        since = 0 if k == 0 else (found[k - 1][1] + start) // 2
+        out[since:] = shift
+    return out
 
 
 def _note_indices(orig_notes, n_orig):
@@ -52,7 +73,7 @@ def build(my_track, orig_track, orig_notes, mapping, cfg, mode="notes", transpos
     n = len(my)
     gap = int(max_gap_s / core.FRAME_S)
     orig_curve_w = warp(orig_track.cents, mapping)
-    shift = octave_shift(my, orig_curve_w) + 100 * transpose
+    shift = octave_shifts(my, orig_curve_w) + 100 * transpose
     if mode == "curve":
         tgt = _fill_nearby(orig_curve_w, gap) + shift
         new = tgt
@@ -60,7 +81,7 @@ def build(my_track, orig_track, orig_notes, mapping, cfg, mode="notes", transpos
         ids = warp(_note_indices(orig_notes, len(orig_track.cents)), mapping)
         nearby = _fill_nearby(ids, gap)
         voiced = np.isfinite(my)
-        centres = np.asarray([note.centre + shift for note in orig_notes])
+        centres = np.asarray([note.centre for note in orig_notes])
         corrections = np.full(len(centres), np.nan)
         tgt = np.full(n, np.nan)
         offsets = np.zeros(n)
@@ -77,12 +98,12 @@ def build(my_track, orig_track, orig_notes, mapping, cfg, mode="notes", transpos
             body = body[np.isfinite(body)]
             if len(body) < 4:
                 continue
-            corrections[index] = centres[index] - _dwell_centre(body)
+            corrections[index] = centres[index] + np.median(shift[a:b]) - _dwell_centre(body)
         matched = np.flatnonzero(np.isfinite(nearby))
         matches = nearby[matched].astype(int)
         valid = np.isfinite(corrections[matches])
         matched, matches = matched[valid], matches[valid]
-        tgt[matched] = centres[matches]
+        tgt[matched] = centres[matches] + shift[matched]
         offsets[matched] = corrections[matches]
         offsets = glide_joins(offsets, voiced, offsets, rc["transition_ms"])
         keep = rc["humanize"] * rc.get("vibrato", 1.0)
@@ -102,6 +123,6 @@ def build(my_track, orig_track, orig_notes, mapping, cfg, mode="notes", transpos
     # strength: how far toward the original (1 = all the way)
     out[sel] = my[sel] + rc["strength"] * (new[sel] - my[sel])
     retargeted = sel & (np.isfinite(tgt) | (out != my))
-    info = {"octave_shift_c": shift - 100 * transpose, "transpose": transpose,
+    info = {"octave_shift_c": octave_shift(my, orig_curve_w), "transpose": transpose,
             "frames_retargeted": float(retargeted.sum() / max(1, np.isfinite(my).sum()))}
     return core.cents_to_hz(out), tgt, info

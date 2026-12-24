@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from vocalfix import core, measure, melody, mixdown, notetools
 from vocalfix.app import server
 from vocalfix.cli import STYLES, TONES, Problem
-from vocalfix.cover import align
+from vocalfix.cover import align, transfer
 
 SR = server.SR
 STATE = ("accepted", "protected", "assignment", "key", "song", "settings", "arrange")   # what undo puts back, by file
@@ -359,12 +359,67 @@ def do_backing(args):
     return {"backing": args.file.name if args.file else None, "tempo_found": d["song"]["found_tempo"]}
 
 
+def _reference_line(s):
+    """The reference's pitch on the take's clock and in the singer's octave, syllable by syllable."""
+    if getattr(s, "their_line", (None,))[0] is not s.sync:
+        there = align.warp(s.tr_or.cents, s.sync)
+        s.their_line = s.sync, there + transfer.octave_shifts(s.an.track.cents, there)
+    return s.their_line[1]
+
+
 def _reference_pitch(s, n):
     """What the reference sings on this note's own syllable, in cents and in the singer's octave. None if nothing clear."""
     i, j = round(n.start * 100), round(n.end * 100)
     k = max(1, (j - i) // 5)
-    there = align.warp(s.tr_or.cents, s.sync[i + k:j - k]) if j - k > i + k else np.array([])
-    return float(np.nanmedian(there)) + s.cover_json["octave_shift_c"] if np.isfinite(there).sum() > 3 else None
+    there = _reference_line(s)[i + k:j - k]
+    return float(np.nanmedian(there)) if np.isfinite(there).sum() > 3 else None
+
+
+def _parts(w):
+    """Where the reference can be followed. (alone, apart): stretches where it doesn't sing, as (start, end), and notes
+    where it sings something else, such as another melody or what song separation left behind."""
+    s, alone, apart, run = w.s, [], [], []
+    still, _ = server._plan(s, [])
+
+    def close():
+        if run and run[-1].end - run[0].start >= 1.5:
+            alone.append((run[0].start, run[-1].end))
+        run.clear()
+    for i, n in w.notes.items():
+        there = _reference_pitch(s, n)
+        if there is None:                               # a lone consonant or breath is too short a run to count
+            run.append(n)
+            continue
+        close()
+        off = abs(server._note_pitch(s, still, n) - there) if np.isfinite(n.centre) else 0
+        if off > 300 and abs(off - 1200) > 250:
+            apart.append(i)
+    close()
+    return alone, apart
+
+
+def _sections(w):
+    """The song as the two singers share it: who sings where, and in which octave."""
+    s, out = w.s, []
+    alone, apart = _parts(w)
+    there = align.warp(s.tr_or.cents, s.sync)
+    octave = transfer.octave_shifts(s.an.track.cents, there) / 1200
+    for i, n in w.notes.items():
+        lone = any(a <= n.start < b for a, b in alone)
+        what = ("alone", None) if lone else ("with the reference", int(octave[min(len(octave) - 1, round(n.start * 100))]))
+        if not out or out[-1]["what"] != what:
+            out.append({"what": what, "notes": []})
+        out[-1]["notes"].append((i, n))
+    rows = []
+    for part in out:
+        notes, (what, up) = [n for _, n in part["notes"]], part["what"]
+        found = server.keymod.detect(notes)
+        clear = [n for n in notes if np.isfinite(n.centre)]
+        inside = sum(n.end - n.start for n in clear if abs(n.centre - n.target) <= 50 and round((n.centre - s.an.key["offset"]) / 100) % 12 in s.an.key["scale_pcs"])
+        rows.append({"from": round(notes[0].start, 1), "to": round(notes[-1].end, 1), "singing": what, "octaves_above_reference": up, "notes": len(notes),
+                     "fits_the_key": f"{inside / max(1e-6, sum(n.end - n.start for n in clear)):.0%}", "key_by_itself": found["name"],
+                     "sings_something_else_on": sum(i in apart for i, _ in part["notes"])})
+    return rows
 
 
 def _semitone(cents):
@@ -1161,10 +1216,13 @@ def _look(w):
         advice.append("Many notes sit far from this key. Confirm the key before tuning to it.")
     if s.orig is not None:
         lag = s.cover_json["lag_ms"] / 1000
+        out["sections"] = _sections(w)
+        if any(x["singing"] == "alone" for x in out["sections"]):
+            advice.append("The take sings where the reference doesn't. Those parts can only follow the key, so check it fits them.")
         offset, ref = measure.shared_offset(lag), _reference(w)
         me = measure.Heard.__new__(measure.Heard)
         me.audio, me.track = s.take, s.an.track
-        out["reference_match"] = {"same_melody": measure.same_song(s.an.track, s.tr_or, s.mapping), "octaves_apart": s.cover_json["octave_shift_c"] // 1200,
+        out["reference_match"] = {"same_melody": measure.same_song(s.an.track, s.tr_or, s.mapping), 
                                   "starts_apart_s": lag, "timing": measure.timing(s.take, s.orig, offset),
                                   "pitch": measure.pitch(s.take, s.an.track, s.orig, s.tr_or, ref.notes, offset)}
         if out["reference_match"]["same_melody"] < LIKELY_SAME:
@@ -1300,7 +1358,10 @@ def _tune(args, w, stem, tune, out):
         warnings.append(f"The key was detected as {s.an.key['name']}. If that is wrong, notes were moved to the wrong place: run again with --key.")
 
     # timing
-    timing, tuned_to = style["timing"], None
+    for at, name in args.key_change or ():
+        tonic, scale = _key(name)
+        server.set_key(sid, server.KeyReq(tonic=tonic, scale=scale, at=_number("--key-change", at)))
+    timing, tuned_to, alone, apart, lone = style["timing"], None, [], [], []
     if s.orig is not None:
         alike = measure.same_song(s.an.track, s.tr_or, s.mapping)
         if alike < LIKELY_SAME and not args.force:
@@ -1312,8 +1373,11 @@ def _tune(args, w, stem, tune, out):
         def wanted(_, t):
             there = align.counterpart(s.sync, t)
             return there if shared else server._reference_time(s, there)
+        alone, apart = _parts(w)
+        lone = sorted([*alone, *((w.notes[i].start, w.notes[i].end) for i in apart)])
+        inside -= {i for i, n in w.notes.items() if i in apart or any(x <= n.start < y for x, y in alone)}
         if style["match"] == "steps":
-            tuned_to = {i: _semitone(cents) for i, n in w.notes.items() if (cents := _reference_pitch(s, n)) is not None and np.isfinite(n.centre)}
+            tuned_to = {i: _semitone(cents) for i, n in w.notes.items() if i not in apart and (cents := _reference_pitch(s, n)) is not None and np.isfinite(n.centre)}
         did.append(f"The take and the reference {'share a start, so lateness against it is corrected' if shared else f'start {abs(lag):.2f} s apart, and that gap is kept'}.")
     elif tune:
         order = list(w.notes)
@@ -1361,9 +1425,18 @@ def _tune(args, w, stem, tune, out):
     how |= {"humanize": style["humanize"], "vibrato": style["vibrato"], "drift": style["drift"], "entry": style["entry"], "exit": style["exit"],
             "transition_ms": style["glide"]}
     if strength:
-        spans = _around(_phrases(s.an.notes, a, b), keep)
+        spans = _around(_phrases(s.an.notes, a, b), [*keep, *lone])
         w.edits = [*w.edits, *(server.Edit(id=f"phrase-{k}", start=x, end=y, strength=strength, engine=args.renderer, **how) for k, (x, y) in enumerate(spans, 1))]
         to = "the reference's " + {"curve": "whole pitch line", "notes": "notes", "steps": "notes, each on its semitone"}[style["match"]] if s.orig is not None else "the written melody" if tune else s.an.key["name"]
+        own = [(max(x, a), min(y, b)) for x, y in _around(lone, keep) if x < b and y > a]
+        by_key = {k: v for k, v in how.items() if k not in ("method", "cover_mode", "targets")}
+        w.edits += [server.Edit(id=f"own-{k}", start=x, end=y, strength=STYLES[args.style]["alone"]["pitch"], engine=args.renderer, method="auto", **by_key)
+                    for k, (x, y) in enumerate(own, 1)]
+        if alone:
+            did.append(f"No reference at {', '.join(f'{x:.1f}-{y:.1f} s' for x, y in alone)}: tuned to the key there, and the timing left as sung.")
+        if apart:
+            did.append(f"The reference sings something else on {len(apart)} note{'s' * (len(apart) != 1)}, near {', '.join(f'{w.notes[i].start:.1f}' for i in apart[:12])}"
+                       f"{' and more' if len(apart) > 12 else ''} s: tuned to the key instead.")
         did.append(f"Pitch: {len(spans)} phrase{'s' * (len(spans) != 1)} to {to}, at {strength:.0%}, with {args.renderer}.")
         _land(w, [e for e in w.edits if e.method == "manual"])
     w.protected = [{"start": x, "end": y} for x, y in keep]

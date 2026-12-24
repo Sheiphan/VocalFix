@@ -115,6 +115,7 @@ def parser():
     p.add_argument("--melody-start", type=float, default=0.0, metavar="S", help="where the melody file's start falls in the take")
     p.add_argument("--backing", type=Path, help="for the tempo and the mix; it should start with the take")
     p.add_argument("--key", help='such as "F minor"')
+    p.add_argument("--key-change", type=pair, action="append", metavar="S=KEY", help='another key from S seconds on, such as "39.2=C minor", more than once if you like')
     p.add_argument("--tempo", type=float)
     p.add_argument("--bar1", type=float, default=0.0, metavar="S", help="where bar 1 starts")
     p.add_argument("--meter", type=int, default=4)
