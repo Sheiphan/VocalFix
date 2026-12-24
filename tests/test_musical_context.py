@@ -43,6 +43,31 @@ def test_key_change_applies_from_its_start(client):  # noqa: F811
     assert client.post(root + "/key", json={"restore": saved}).json()["key"] == saved
 
 
+def test_stretch_tuning_targets_render_and_reopen(client):  # noqa: F811
+    offsets = [-32, -20, -11, -24, 0, 4, 11, 21, 35]
+    assert keymod.grid_pitch(57, stretch=offsets) == 5676
+    assert keymod.grid_pitch(59, stretch=offsets) == 5880
+    assert keymod.grid_pitch(69, stretch=offsets) == 6900
+    root = f"/api/session/{client.sid}"
+    req = {"tonic": 0, "scale": "major", "stretch": offsets, "at": 1, "reference_hz": 440}
+    result = client.post(root + "/key", json=req).json()
+    assert result["key"]["changes"][0]["stretch"] == offsets
+    assert [n["target"] for n in result["notes"]] == [5700, 5880]
+    edit = {"id": "c", "start": 0, "end": 2, "method": "center", "strength": 1,
+            "centering": {"notes": [0, 1], "grid": "key", "tuning": "take"}}
+    plan = client.post(root + "/render", json={"edits": [edit]}).json()["plan"]
+    assert plan[150] == pytest.approx(5880, abs=.1)
+    edit["centering"]["grid"] = "chromatic"
+    plan = client.post(root + "/render", json={"edits": [edit]}).json()["plan"]
+    assert plan[150] == pytest.approx(5900, abs=.1)
+    assert client.post(root + "/key", json={**req, "stretch": [1] * 9}).status_code == 400
+    server.SESSIONS.clear()
+    resumed = client.post("/api/desktop/resume", json={}).json()
+    assert resumed["key"] == result["key"]
+    restored = client.post(root + "/key", json={"restore": resumed["key"]}).json()
+    assert restored["key"]["changes"] == result["key"]["changes"] and "stretch" not in restored["key"]
+
+
 def test_musical_onset_skips_the_consonant():
     f0 = np.r_[np.zeros(12), np.full(60, 220.0)]
     audio = .2 * np.ones(int(.72 * notetools.SR))

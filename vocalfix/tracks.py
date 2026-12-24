@@ -3,6 +3,8 @@ import librosa
 import numpy as np
 from scipy.signal import fftconvolve
 
+from .analysis.key import grid_pitch
+
 RATE = 100                          # onset envelope frames per second
 
 
@@ -35,13 +37,17 @@ def shift_start(audio, sr, lag):
     return audio[n:] if lag > 0 else np.r_[np.zeros(n, dtype=audio.dtype), audio]
 
 
-def interval(cents, steps, scale_pcs, offset=0.0, bend=None):
+def interval(cents, steps, scale_pcs, offset=0.0, bend=None, stretch=None):
     """The pitch a number of scale steps away. Seven steps is always an octave."""
     octaves, steps = (int(np.sign(steps)), 0) if abs(steps) == 7 else (0, steps)
     if not steps:
+        if octaves and stretch:
+            base = (cents - offset) / 100
+            at = min(range(round(base) - 2, round(base) + 3), key=lambda m: abs(grid_pitch(m, offset, bend, stretch) - cents))
+            return cents + grid_pitch(at + 12 * octaves, offset, bend, stretch) - grid_pitch(at, offset, bend, stretch)
         return cents + 1200 * octaves
     ladder = [m for m in range(-12, 140) if m % 12 in scale_pcs]
-    pitch = np.array([100 * m + offset + (bend[m % 12] if bend else 0) for m in ladder])
+    pitch = np.array([grid_pitch(m, offset, bend, stretch) for m in ladder])
     at = int(np.argmin(np.abs(pitch - cents)))
     return float(pitch[int(np.clip(at + steps, 0, len(pitch) - 1))])
 

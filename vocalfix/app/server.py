@@ -21,7 +21,7 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 import librosa
@@ -30,12 +30,12 @@ import soundfile as sf
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from vocalfix import arrange, core, notetools
 from vocalfix import song as songmod
 from vocalfix import tracks as trackmod
-from vocalfix.analysis import analyze, lyrics
+from vocalfix.analysis import Analysis, analyze, lyrics
 from vocalfix.analysis import flags as flagmod
 from vocalfix.analysis import key as keymod
 from vocalfix.analysis import notes as notesmod
@@ -62,6 +62,7 @@ RENDER_NAME = re.compile(r"render-[0-9a-f]{8}\.wav")
 BACKING_NAME = re.compile(r"backing\.(wav|mp3|flac|aiff?|m4a|ogg|aac)")
 TRACK_NAME = re.compile(r"track-[0-9a-f]{12}\.wav")
 KEEP_RENDERS = 4                            # recent preview files kept so a slow client can still fetch them
+SourceMode = Literal["vocal", "percussive", "complex"]
 
 def _warm_up():
     """Load every model and run each once on a second of audio, so the first Analyse and Preview
@@ -107,8 +108,9 @@ def _peaks(y, hop):
 
 
 class Session:
-    def __init__(self, sid, folder, take_name):
+    def __init__(self, sid, folder, take_name, source="vocal"):
         self.sid, self.dir, self.take_name = sid, folder, take_name
+        self.source = source
         self.take = self.an = None
         self.orig = self.tr_or = self.orig_notes = self.mapping = None
         self.orig_name = None
@@ -190,7 +192,7 @@ def _notes_json(s):
 def _session_json(s):
     an = s.an
     mn, mx = _peaks(s.take, int(SR * 0.01))
-    d = {"sid": s.sid, "take_name": s.take_name, "duration": len(s.take) / SR, "sr": SR,
+    d = {"sid": s.sid, "take_name": s.take_name, "source": s.source, "duration": len(s.take) / SR, "sr": SR,
          "peaks": {"hop_s": 0.01, "min": mn, "max": mx},
          "pitch": _clean(an.track.cents), "uncertain": [int(i) for i in np.where(an.track.uncertain)[0]],
          "key": {k: v for k, v in an.key.items() if k != "candidates"},
@@ -213,8 +215,8 @@ def _analyze_session(s, take_path, original_path=None):
     if (s.dir / "settings.json").exists():
         s.settings = json.loads((s.dir / "settings.json").read_text())
     cfg = _cfg(s)
-    s.an = analyze(s.take, SR, cfg=cfg)
     s.onsets = _onsets(s.take)
+    s.an = analyze(s.take, SR, cfg=cfg) if s.source == "vocal" else _timing_analysis(s)
     s.raw_f0 = s.an.track.f0.copy()
     s.an.notes = [replace(n, uid=i) for i, n in enumerate(s.an.notes)]
     s.auto_notes, s.auto_key = list(s.an.notes), dict(s.an.key)
@@ -287,6 +289,8 @@ def _cfg(s):
 
 
 def _find_events(s):
+    if s.source != "vocal":
+        return []
     own = Settings(**s.settings)
     return notetools.unvoiced_events(s.take, s.raw_f0, own.sibilants, own.breaths)
 
@@ -319,6 +323,34 @@ def _onsets(y):
     return [round(float(v), 3) for v in t]
 
 
+def _timing_analysis(s):
+    """Analyze rhythmic events without assigning a fundamental frequency to the recording."""
+    duration = len(s.take) / SR
+    n = max(1, int(np.ceil(duration / core.FRAME_S)))
+    silent = np.zeros(n)
+    track = pitchmod.PitchTrack(np.arange(n) * core.FRAME_S, silent, silent, silent, np.zeros(n, dtype=bool))
+    notes = []
+    if s.source == "percussive":
+        hop = int(SR * core.FRAME_S)
+        frames = np.pad(s.take, (0, n * hop - len(s.take))).reshape(n, hop)
+        rms = np.sqrt(np.mean(frames ** 2, axis=1))
+        active = np.flatnonzero(rms > max(float(rms.max()) * .015, 1e-5))
+        if len(active):
+            starts = []
+            for at in sorted({int(active[0]), *(round(t / core.FRAME_S) for t in s.onsets)}):
+                if not starts or (at - starts[-1]) * core.FRAME_S >= notetools.MIN_NOTE_S:
+                    starts.append(at)
+            for a, b in zip(starts, [*starts[1:], n]):
+                audible = np.flatnonzero(rms[a:b] > max(float(rms[a:b].max(initial=0)) * .025, 1e-5))
+                if len(audible):
+                    start = a * core.FRAME_S
+                    end = min(duration, (a + audible[-1] + 1) * core.FRAME_S)
+                    end = min(b * core.FRAME_S, duration, max(end, start + notetools.MIN_NOTE_S))
+                    if end > start:
+                        notes.append(notesmod.Note(start, end, 0))
+    return Analysis(SR, duration, track, notes, keymod.detect([], "chromatic"), [])
+
+
 def _beats(path, duration):
     """Beat times of the backing track over the take's length (the backing starts with the take)."""
     try:
@@ -344,11 +376,13 @@ def _save_json(path, value):
 
 @app.post("/api/session")
 async def new_session(take: UploadFile = File(...), original: UploadFile | None = File(None),
-                      separate_reference: bool = Form(False)):
+                      separate_reference: bool = Form(False), source: Annotated[SourceMode, Form()] = "vocal"):
+    if source != "vocal" and (original is not None or separate_reference):
+        raise HTTPException(400, "Reference vocals require Vocal analysis.")
     sid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     folder = APP_DIR / sid
     folder.mkdir(parents=True, exist_ok=True)
-    s = Session(sid, folder, take.filename)
+    s = Session(sid, folder, take.filename, source)
     try:
         p = folder / ("input-take" + Path(take.filename).suffix.lower())
         p.write_bytes(await take.read())
@@ -366,7 +400,7 @@ async def new_session(take: UploadFile = File(...), original: UploadFile | None 
             raise ValueError("Choose a reference song to separate.")
         _analyze_session(s, p, q)
         _save_json(folder / "session.json", {
-            "take_name": s.take_name, "take_path": p.name, "reference_name": s.orig_name,
+            "take_name": s.take_name, "take_path": p.name, "reference_name": s.orig_name, "source": source,
             "reference_path": q.name if q else None, "duration": round(len(s.take) / SR, 2) if s.take is not None else None,
         })
         _save_json(LAST_SESSION, {"sid": sid, "take_name": s.take_name})
@@ -590,7 +624,7 @@ def _load(sid):
         s = SESSIONS.get(sid)
         if s is None:
             try:
-                s = Session(sid, folder, info["take_name"])
+                s = Session(sid, folder, info["take_name"], info.get("source", "vocal"))
                 s.orig_name = info["reference_name"]
                 reference = folder / info["reference_path"] if info["reference_path"] else None
                 _analyze_session(s, folder / info["take_path"], reference)
@@ -906,7 +940,9 @@ def _center_grid(s, spec, note, heard=None):
     if spec.grid == "chord":
         chord = songmod.chord_at(s.song["chords"], heard(middle) if heard else middle)
         pcs = chord["pcs"] if chord else pcs
-    return pcs, s.an.key["offset"] if spec.tuning == "take" else 0.0, None if spec.grid == "chromatic" else now.get("bend")
+    tuned = spec.grid != "chromatic"
+    return (pcs, s.an.key["offset"] if spec.tuning == "take" else 0.0,
+            now.get("bend") if tuned else None, now.get("stretch") if tuned else None)
 
 
 def _center_pitch(s, edit, heard=None):
@@ -1043,12 +1079,11 @@ def _corrections(s, edits):
         correction += centered
         applied = center_ranges + applied
     drawn = {k for k, e in enumerate(local_ranges) if e.method == "curve" or (e.method == "original" and e.cover_mode == "curve")}
+    pitch_only = np.isin(owner, list(drawn)) if drawn and shaped else None
     for e in shaped:
+        # A drawn line supplies the note's movement, but the whole line can still shift with the note.
         extra, ranges = notetools.shape_correction(tr, s.an.notes, e.shapes, core.load_config(),
-                                                   float(np.clip(e.strength, 0, 1)), e.transition_ms)
-        # A drawn line replaces the note's own movement, so only a plain shift still applies there.
-        if drawn:
-            extra[np.isin(owner, list(drawn))] = 0
+                                                   float(np.clip(e.strength, 0, 1)), e.transition_ms, pitch_only=pitch_only)
         correction += extra
         applied = applied + [e.model_copy(update={"start": a, "end": b}) for a, b in ranges]
     return correction, applied, shaped
@@ -1287,11 +1322,10 @@ def render(sid: str, req: RenderReq):
                   # the take's pitch on the output timeline, so the editor can draw what moved
                   "sung": _clean(r["track"].cents) if r["timed"] else None}
         if req.review and merged:
-            cfg = core.load_config()
-            measured = _measure(out, merged, cfg, len(s.an.track.f0))
+            measured = _measure(out, merged, core.load_config(), len(s.an.track.f0)) if s.source == "vocal" else None
             result["checks"], result["levels"] = _review(s, r["pitch_edits"], out, f0, merged, measured,
                                                          track=r["track"], take=r["base"])
-            result["measured"] = _clean(measured)
+            result["measured"] = _clean(measured) if measured is not None else None
         result["render_s"] = round(time.time() - t0, 2)
     return result
 
@@ -1353,14 +1387,21 @@ SCALES = {"major": [0, 2, 4, 5, 7, 9, 11], "minor": [0, 2, 3, 5, 7, 8, 10], "har
           "chromatic": list(range(12))}
 
 
-def _tuning(temperament, tonic, cents):
+def _tuning(temperament, tonic, cents, octaves=None):
     """The tuning part of a key. A custom tuning keeps its cents, so it can be shown and restored."""
-    if temperament != "custom":
-        return {"temperament": temperament, "bend": keymod.bend(temperament, tonic)}
-    if not cents or len(cents) != 12 or not all(abs(float(c)) <= 100 for c in cents):
-        raise HTTPException(400, "A custom tuning needs 12 numbers from -100 to 100, one for each step above the tonic.")
-    cents = [float(c) for c in cents]
-    return {"temperament": "custom", "cents": cents, "bend": keymod.bend("custom", tonic, cents)}
+    tuning = {"temperament": temperament}
+    if temperament == "custom":
+        if not cents or len(cents) != 12 or not all(abs(float(c)) <= 100 for c in cents):
+            raise HTTPException(400, "A custom tuning needs 12 numbers from -100 to 100, one for each step above the tonic.")
+        cents = [float(c) for c in cents]
+        tuning["cents"] = cents
+    tuning["bend"] = keymod.bend(temperament, tonic, cents)
+    if octaves is not None:
+        if len(octaves) != len(keymod.A_OCTAVES) or octaves[4] != 0 or not all(abs(c) <= 100 for c in octaves):
+            raise HTTPException(400, "Stretch tuning needs nine offsets from -100 to 100 cents with zero at A4.")
+        if any(octaves):
+            tuning["stretch"] = list(octaves)
+    return tuning
 
 
 class KeyReq(BaseModel):
@@ -1371,6 +1412,7 @@ class KeyReq(BaseModel):
     steps: list[int] | None = None                      # custom scale: semitones above the tonic
     temperament: Literal["equal", "just", "pythagorean", "custom"] = "equal"
     cents: list[float] | None = Field(None, min_length=12, max_length=12)       # custom: each step above the tonic, from equal
+    stretch: list[float] | None = Field(None, min_length=9, max_length=9)       # octave offsets from A0 to A8, relative to A4
     at: float | None = Field(None, ge=0)                # change key from here on instead of for the whole song
     drop: float | None = None                           # remove the key change that starts here
     reference_hz: float | None = Field(None, ge=400, le=480)    # concert A; None keeps the current tuning
@@ -1385,7 +1427,7 @@ def set_key(sid: str, req: KeyReq):
         elif req.restore is not None:
             k = req.restore
             tidy = lambda k: {"name": str(k["name"]), "tonic": k["tonic"], "scale_pcs": [int(x) % 12 for x in k["scale_pcs"]],   # noqa: E731
-                              **_tuning(k.get("temperament", "equal"), k["tonic"], k.get("cents"))}
+                              **_tuning(k.get("temperament", "equal"), k["tonic"], k.get("cents"), k.get("stretch"))}
             s.an.key = {**tidy(k), "offset": float(k["offset"]), "candidates": [],
                         "changes": [{**tidy(c), "start": float(c["start"])} for c in k.get("changes") or []]}
         elif req.drop is not None:
@@ -1399,7 +1441,7 @@ def set_key(sid: str, req: KeyReq):
                 offset = float((1200 * np.log2(req.reference_hz / 440) + 50) % 100 - 50)
             name = "chromatic" if len(steps) == 12 else f"{NAMES[req.tonic]} {req.scale if req.steps is None else 'custom'}"
             fresh = {"name": name, "tonic": req.tonic, "scale_pcs": sorted((req.tonic + x) % 12 for x in steps),
-                     **_tuning(req.temperament, req.tonic, req.cents)}
+                     **_tuning(req.temperament, req.tonic, req.cents, req.stretch)}
             changes = s.an.key.get("changes") or []
             if req.at is None or req.at < 0.01:
                 s.an.key = {**fresh, "offset": offset, "candidates": [], "changes": changes}
@@ -1835,12 +1877,12 @@ def _heard_notes(s, edits):
             continue
         a, b = round(n.start / core.FRAME_S), round(n.end / core.FRAME_S)
         shift = plan[a:b][np.isfinite(plan[a:b])]
-        events.append({"start": heard(n.start), "end": heard(n.end), "onset": heard(notetools.musical_onset(n, s.raw_f0, s.take)),
+        events.append({"i": i, "start": heard(n.start), "end": heard(n.end), "onset": heard(notetools.musical_onset(n, s.raw_f0, s.take)),
                        "cents": float(n.centre + (np.median(shift) if len(shift) else 0)), "level": level.get(i)})
     copied, original = [], list(events)
     inside = lambda ev, x, y: x <= (ev["start"] + ev["end"]) / 2 < y       # noqa: E731
     for clip, a, b, at, end in _clip_spans(edits, bp, len(s.take) / SR):
-        fresh = [{**ev, "start": max(at, ev["start"] - a + at), "end": min(end, ev["end"] - a + at),
+        fresh = [{**ev, "i": None, "start": max(at, ev["start"] - a + at), "end": min(end, ev["end"] - a + at),
                   "onset": max(at, ev["onset"] - a + at), "cents": ev["cents"] + clip.pitch} for ev in original if inside(ev, a, b)]
         copied = [ev for ev in copied if not inside(ev, at, end)] + fresh
         events = [ev for ev in events if not inside(ev, at, end)]
@@ -2065,7 +2107,7 @@ def _harmony(s, ids, lead, req):
         if with_lead is None or overlap(with_lead) <= 0:
             continue
         key = keymod.at(s.an.key, (n.start + n.end) / 2)
-        target = trackmod.interval(with_lead["cents"], req.steps, key["scale_pcs"], s.an.key["offset"], key.get("bend"))
+        target = trackmod.interval(with_lead["cents"], req.steps, key["scale_pcs"], s.an.key["offset"], key.get("bend"), key.get("stretch"))
         part = plan[round(n.start / core.FRAME_S):round(n.end / core.FRAME_S)]
         part = part[np.isfinite(part)]
         now = n.centre + (float(np.median(part)) if len(part) else 0)
@@ -2193,8 +2235,132 @@ def track_info(sid: str, track: str):
     """What the editor shows and plays of another track: its notes as they sound, and its audio with its fixes."""
     s, edits = _follow(sid, track)
     name = _track_audio(s).name
+    shapes = next((e.shapes for e in edits if e.method == "notes"), {})
     return {"sid": track, "version": name, "url": f"/api/session/{track}/audio/{name}",
-            "notes": [{k: round(n[k], 3) for k in ("start", "end", "cents")} for n in _heard_notes(s, edits)]}
+            "notes": [{**{k: round(n[k], 3) for k in ("start", "end", "onset", "cents")}, "i": n["i"], "level": n["level"],      # i: None for a pasted copy
+                       "shape": shapes[str(n["i"])].model_dump() if str(n["i"]) in shapes else None} for n in _heard_notes(s, edits)]}
+
+
+class TogetherReq(BaseModel):
+    """One change to chosen notes of the song's other tracks. Exactly one of by, set, macro and center says what."""
+    tracks: dict[str, list[int]] = Field(min_length=1, max_length=32)
+    by: dict[str, dict[str, dict[Literal["pitch", "dt_start", "dt_end"], float]]] | None = None      # track -> note -> added to what it has
+    set: NoteShape | None = None                        # only the fields that were sent
+    macro: MacroReq | None = None
+    center: Edit | None = None                          # Correct Pitch settings; its notes are chosen per track
+
+
+def _shape_notes(s, edits, changes):
+    """The track's fixes with note settings merged in, as the editor does for the open track."""
+    old = next((e for e in edits if e.method == "notes"), None)
+    shapes = dict(old.shapes) if old else {}
+    known = {str(i): n for i, n in notetools.by_uid(s.an.notes).items()}
+    for i, change in changes.items():
+        if str(i) in known:
+            shape = NoteShape(**{**shapes.get(str(i), NoteShape()).model_dump(), **change})
+            shapes.pop(str(i), None)
+            if shape != NoteShape():
+                shapes[str(i)] = shape
+    rest = [e for e in edits if e is not old]
+    shaped = [known[i] for i in shapes if i in known]
+    if not shaped:
+        return rest
+    base = old or Edit(id="note-shape", start=0, end=0, method="notes", strength=1, transition_ms=60)
+    return [*rest, base.model_copy(update={"shapes": shapes, "start": max(0.0, min(n.start for n in shaped) - 0.05),
+                                           "end": min(len(s.take) / SR, max(n.end for n in shaped) + 0.05)})]
+
+
+def _center_notes(s, edits, ids, wanted):
+    """The track's fixes with Correct Pitch on these notes, leaving out what the editor would leave out."""
+    path = s.dir / "protected.json"
+    kept = [(p["start"], p["end"]) for p in json.loads(path.read_text())] if path.exists() else []
+    spec, scoped = wanted.centering, set()
+    if not spec.include_edited:
+        for e in edits:
+            if e.method in ("center", "timing", "notes", "paste"):
+                continue
+            if e.note_scope is not None:
+                scoped |= set(e.note_scope)
+            else:
+                kept.append((e.start, e.end))
+    notes = {i: n for i, n in notetools.by_uid(s.an.notes).items() if i in ids and np.isfinite(n.centre) and i not in scoped
+             and "uncertain" not in n.flags and not any(n.start < b and n.end > a for a, b in kept)}
+    if not notes:
+        return edits
+    out = []
+    for e in edits:                                     # each note follows one pass: the newest
+        if e.method == "center" and e.centering:
+            left = [i for i in e.centering.notes if i not in notes]
+            if not left:
+                continue
+            chosen = e.centering.selection
+            e = e.model_copy(update={"centering": e.centering.model_copy(update={
+                "notes": left, "selection": [i for i in chosen if i not in notes] if chosen is not None else left})})
+        out.append(e)
+    return [*out, wanted.model_copy(update={
+        "id": "pitch-center-" + uuid.uuid4().hex[:8], "method": "center", "start": min(n.start for n in notes.values()),
+        "end": max(n.end for n in notes.values()), "centering": spec.model_copy(update={"notes": sorted(notes), "selection": sorted(notes)})})]
+
+
+@app.post("/api/session/{sid}/together")
+def edit_together(sid: str, req: TogetherReq):
+    """Change notes on other tracks of the song and save it there. Nothing is saved unless every track can take it.
+    Returns each track's fixes before and after, for undo."""
+    SESSIONS.get(sid) or _404()
+    if sum(x is not None for x in (req.by, req.set, req.macro, req.center)) != 1 or req.center and not req.center.centering:
+        raise HTTPException(400, "Say what to change.")
+    names = {t["sid"]: t["name"] for t in (_project_of(sid) or {"tracks": []})["tracks"]}
+    plans = {}
+    for track, ids in req.tracks.items():
+        s, edits = _follow(sid, track)
+        try:
+            if req.center:
+                fresh = _center_notes(s, edits, set(ids), req.center)
+            else:
+                if req.by is not None:
+                    shaping = next((e for e in edits if e.method == "notes"), None)
+                    amount = float(np.clip(shaping.strength, 0, 1)) if shaping else 1.0
+                    if not amount:
+                        raise HTTPException(400, "Raise the note shape strength above zero first.")
+                    now = lambda i, k: getattr(shaping.shapes[i], k) if shaping and i in shaping.shapes else 0       # noqa: E731
+                    changes = {i: {k: round(now(i, k) + v / amount, 4) for k, v in by.items()}
+                               for i, by in req.by.get(track, {}).items() if i in {str(x) for x in ids}}
+                elif req.set is not None:
+                    changes = {i: req.set.model_dump(exclude_unset=True) for i in ids}
+                elif req.macro.track == track and (req.macro.kind == "harmony" or req.macro.grid == "track"):      # it can't follow itself
+                    changes = {}
+                else:
+                    changes = macro(track, req.macro.model_copy(update={"ids": ids, "edits": edits}))["shapes"]
+                fresh = _shape_notes(s, edits, changes) if changes else edits
+            _plan(s, fresh)                             # the timing has to work out
+        except ValidationError as error:
+            raise HTTPException(400, f"{names[track]}: that moves a note too far.") from error
+        except HTTPException as error:
+            raise HTTPException(400, f"{names[track]}: {error.detail}") from error
+        if fresh is not edits:
+            plans[track] = ([e.model_dump() for e in edits], [e.model_dump() for e in fresh])
+    for track, (_, after) in plans.items():
+        _save_json(APP_DIR / track / "accepted.json", after)
+    return {"tracks": {track: {"before": before, "after": after} for track, (before, after) in plans.items()}}
+
+
+class RestoreReq(BaseModel):
+    tracks: dict[str, dict[Literal["before", "after"], list[Edit]]] = Field(max_length=32)
+
+
+@app.post("/api/session/{sid}/together/undo")
+def undo_together(sid: str, req: RestoreReq):
+    """Put back the fixes other tracks had before a change made across them, unless they were changed again since."""
+    SESSIONS.get(sid) or _404()
+    names = {t["sid"]: t["name"] for t in (_project_of(sid) or {"tracks": []})["tracks"]}
+    plain = lambda edits: json.dumps([e.model_dump() for e in edits], sort_keys=True)       # noqa: E731
+    left = {track: state for track, state in req.tracks.items() if track in names}          # a removed track keeps its fixes
+    for track, state in left.items():
+        if plain(_accepted(APP_DIR / track)) != plain(state["after"]):
+            raise HTTPException(400, f"{names[track]} has newer fixes. Open it and undo those first.")
+    for track, state in left.items():
+        _save_json(APP_DIR / track / "accepted.json", [e.model_dump() for e in state["before"]])
+    return {"tracks": list(left)}
 
 
 class TracksExportReq(BaseModel):

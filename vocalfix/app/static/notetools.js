@@ -16,12 +16,15 @@ const formatShape = (key, v) => (SHAPE_FORMAT[key] ?? pct)(v);
 // One edit holds every shaped note. Each change starts from its current settings, so nothing accumulates.
 const shapeEdit = () => S.preview.find(e => e.method === 'notes') ?? S.edits.find(e => e.method === 'notes');
 const focusedShaping = () => S.preview.find(e => e.method === 'notes' && (S.preview.length === 1 || e.id === S.batchFocus));
-const shapeOf = note => ({ ...SHAPE_DEFAULT, ...shapeEdit()?.shapes[note.i] });
-const selectedNotes = () => S.sess.notes.filter(n => S.noteSelection.has(n.i) && n.centre != null);
+const shapeOf = note => ({ ...SHAPE_DEFAULT, ...(note.sid ? note.shape : shapeEdit()?.shapes[note.i]) });
+const noteShapePitch = note => note.sid ? 0 : clamp(shapeEdit()?.strength ?? 1, 0, 1) * (shapeEdit()?.shapes[note.i]?.pitch ?? 0);
+const displayedNotePitch = note => (S.manual[note.i] ?? note.centre) + noteShapePitch(note);
+const selectedNotes = () => S.sess.notes.filter(n => S.noteSelection.has(n.i) && isSourceNote(n));
 // The selection, or the whole take when nothing is selected. Protected phrases stay out of whole-take passes.
 const scopeNotes = () => {
   const chosen = selectedNotes();
-  return chosen.length ? chosen : S.sess.notes.filter(n => n.centre != null && !isProtected(n));
+  if (!chosen.length && chosenElsewhere().length) return [];
+  return chosen.length ? chosen : S.sess.notes.filter(n => isSourceNote(n) && !isProtected(n));
 };
 
 async function applyShapes(changes) {
@@ -32,18 +35,19 @@ async function applyShapes(changes) {
     if (kept.length) shapes[id] = Object.fromEntries(kept); else delete shapes[id];
   }
   const shaped = S.sess.notes.filter(n => shapes[n.i]);
-  if (!shaped.length) {
+  const heard = S.sess.notes.filter(n => changes[n.i]);
+  if (!shaped.length && !joining) {
     if (existing) await removeEdit(existing);
     return;
   }
+  const bounds = shaped.length ? shaped : heard;
   ensureAudio();
   const { rating, skip, ...base } = existing ?? { ...getKnobs(), strength: 1, transition_ms: 60 };
   const edit = {
-    ...base, id: 'note-shape', method: 'notes', targets: {}, shapes,
-    start: Math.max(0, Math.min(...shaped.map(n => n.start)) - 0.05),
-    end: Math.min(S.sess.duration, Math.max(...shaped.map(n => n.end)) + 0.05),
+    ...base, id: existing?.id ?? 'note-shape', method: 'notes', targets: {}, shapes,
+    start: Math.max(0, Math.min(...bounds.map(n => n.start)) - 0.05),
+    end: Math.min(S.sess.duration, Math.max(...bounds.map(n => n.end)) + 0.05),
   };
-  const heard = S.sess.notes.filter(n => changes[n.i]);
   const span = { a: Math.max(0, Math.min(...heard.map(n => n.start)) - 0.3), b: Math.min(S.sess.duration, Math.max(...heard.map(n => n.end)) + 0.3) };
   await showPreview(edit, applyPreview(S.preview, [edit]), span);
 }
@@ -94,13 +98,15 @@ function noteEdge(note, x) {
   return x - left <= 5 ? 'start' : right - x <= 5 ? 'end' : null;
 }
 function noteTips(note) {
+  if (hasPercussion() && !note.sid) return ['Drag sideways to move the hit, or drag an edge to change its length'];
   const tips = [S.tool === 'notes' ? 'Drag up or down for pitch, sideways for timing, an edge for length' : 'Drag up or down to change pitch'];
+  if (note.sid) return [S.project.tracks.find(t => t.sid === note.sid)?.name ?? 'Another track', ...tips];
   if (S.tool === 'notes') tips.push('Alt-double-click splits it · Alt-drag an edge moves the boundary');
   if (shapeEdit()?.shapes[note.i]) tips.push('Shaped: ' + shapeSummary({ shapes: { [note.i]: shapeEdit().shapes[note.i] } }).split(' · ')[1]);
   return tips;
 }
 function dragNoteTime(e, x, y) {
-  if (S.tool !== 'notes' || drag.pitch != null) return false;
+  if (S.tool !== 'notes' && !hasPercussion() || drag.pitch != null) return false;
   const dx = x - drag.x0;
   if (drag.dt == null && !(drag.edge ? Math.abs(dx) > 3 : Math.abs(dx) > 3 && Math.abs(dx) > Math.abs(drag.y0 - y))) return !!drag.edge;
   if (drag.dt == null) {
@@ -119,10 +125,8 @@ function finishNoteTime(d) {
   if (d.assign && d.edge) return changeNotes(d.edge, [d.n], { at: d.n[d.edge] + d.dt });
   S.noteFocus = d.n.i;
   S.noteSelection = new Set([...d.notes.keys()].map(n => n.i));
-  return applyShapes(Object.fromEntries([...d.notes.keys()].map(n => {
-    const shape = shapeOf(n), at = v => +(v + d.dt).toFixed(4);
-    return [n.i, { ...(d.edge !== 'end' && { dt_start: at(shape.dt_start) }), ...(d.edge !== 'start' && { dt_end: at(shape.dt_end) }) }];
-  })));
+  const by = { ...(d.edge !== 'end' && { dt_start: d.dt }), ...(d.edge !== 'start' && { dt_end: d.dt }) };
+  return moveTogether([...d.notes.keys()], by);
 }
 function chooseNotes(notes, add) {
   S.noteSelection = new Set([...(add ? S.noteSelection : []), ...notes.map(n => n.i)]);
@@ -138,22 +142,22 @@ function finishBox(d, e) {
     S.sel = S.selItem = S.editingId = null;
     return chooseNotes([], d.add);
   }
-  chooseNotes(S.sess.notes.filter(n => {
+  chooseNotes(everyNote().filter(n => {
     if (!editableNote(n)) return false;
-    const [a, b] = noteSpan(n), y = cy(S.manual[n.i] ?? n.centre);
+    const [a, b] = noteSpan(n), y = noteY(n);
     return tx(b) > left && tx(a) < right && y > top && y < bottom;
   }), d.add);
 }
 function selectPitchRow(y, add) {
-  const row = Math.round((yc(y) - rollOffset()) / 100);
-  chooseNotes(S.sess.notes.filter(n => editableNote(n) && Math.round(((S.manual[n.i] ?? n.centre) - rollOffset()) / 100) === row), add);
+  const row = pitchRowAt(yc(y), S.sess.key);
+  chooseNotes(everyNote().filter(n => editableNote(n) && pitchRowAt(displayedNotePitch(n), keyAt(noteMiddle(n))) === row), add);
 }
 $('#selectBy').onchange = e => {
   const kind = e.target.value;
   e.target.value = '';
-  const notes = S.sess?.notes.filter(n => n.centre != null) ?? [];
+  const notes = S.sess ? everyNote().filter(isSourceNote) : [];
   if (!notes.length) return;
-  const pitch = n => S.manual[n.i] ?? n.centre, chosen = selectedNotes();
+  const pitch = displayedNotePitch, chosen = [...selectedNotes(), ...chosenElsewhere()];
   if (kind === 'pitch' && !chosen.length) return toast('Select a note first, then choose Same pitch.');
   const rows = new Set(chosen.map(n => Math.round(pitch(n) / 100)));
   const heard = notes.filter(n => n.level != null), mean = heard.reduce((sum, n) => sum + n.level, 0) / (heard.length || 1);
@@ -164,7 +168,7 @@ $('#selectBy').onchange = e => {
   }[kind];
   const found = notes.filter(test);
   chooseNotes(found);
-  toast(found.length ? `${plural(found.length, 'note')} selected.` : 'No notes match.');
+  toast(found.length ? `${chosenSummary()} selected.` : 'No notes match.');
   cv.focus({ preventScroll: true });
 };
 
@@ -173,7 +177,7 @@ function takeMusical(result) {
   Object.assign(S.sess, { notes: result.notes, key: result.key, flags: result.flags, pitch: result.pitch, events: result.events, settings: result.settings });
   if (S.sess.cover && result.cover_flags) S.sess.cover.flags = result.cover_flags;
   const ids = new Set(result.notes.map(n => n.i));
-  S.noteSelection = new Set([...S.noteSelection].filter(i => ids.has(i)));
+  S.noteSelection = new Set([...S.noteSelection].filter(i => typeof i === 'string' || ids.has(i)));
   if (!ids.has(S.noteFocus)) S.noteFocus = null;
   S.cache.clear();                       // the same edits now sound different
   S.heardKey = null;
@@ -195,6 +199,7 @@ async function rerender(edits, preview, message) {
 }
 async function changeNotes(op, notes, extra = {}) {
   if (S.busy) return;
+  if (notes.some(n => n?.sid)) return toast('Open that track to change how its notes are split.', 4200);
   const before = editorSnapshot(), known = new Set(S.sess.notes.map(n => n.i));
   try {
     const result = await api(`/api/session/${S.sess.sid}/notes`, {
@@ -238,12 +243,13 @@ function showShapeRow(input) {
   $(`[data-reset=${key}]`).disabled = !mixed && +input.value === SHAPE_DEFAULT[key];
 }
 function openShape() {
-  shapedNotes = selectedNotes();
+  shapedNotes = [...selectedNotes(), ...chosenElsewhere()];
   if (!shapedNotes.length) return toast('Select a note first.');
   shapeTouched = new Set();
   const first = shapeOf(shapedNotes[0]), one = shapedNotes.length === 1;
+  $('#shapeTitle').textContent = hasPercussion() ? 'Shape hits' : 'Shape notes';
   $('#shapeInfo').textContent = one
-    ? `${noteLabel(S.manual[shapedNotes[0].i] ?? shapedNotes[0].centre)} at ${fmt(shapedNotes[0].start)}${shapedNotes[0].level != null ? ` · ${shapedNotes[0].level.toFixed(1)} dB` : ''}`
+    ? `${hasPercussion() ? 'Hit' : noteLabel(displayedNotePitch(shapedNotes[0]))} at ${fmt(shapedNotes[0].start)}${shapedNotes[0].level != null ? ` · ${shapedNotes[0].level.toFixed(1)} dB` : ''}`
     : `${plural(shapedNotes.length, 'note')}. Only the settings you change apply to all of them.`;
   for (const input of $$('[data-shape]')) { input.value = first[input.dataset.shape]; showShapeRow(input); }
   $('#shapeMute').checked = first.mute;
@@ -265,11 +271,16 @@ $('#shapeForm').onsubmit = editorAction('note shaping', e => {
   shapeDialog.close();
   if (!shapeTouched.size) return;
   const change = Object.fromEntries([...shapeTouched].map(key => [key, key === 'mute' ? $('#shapeMute').checked : +$(`[data-shape=${key}]`).value]));
-  return applyShapes(Object.fromEntries(shapedNotes.map(n => [n.i, change])));
+  return shapeAll(shapedNotes, change);
 });
+// The same settings for chosen notes, wherever they are.
+function shapeAll(notes, change) {
+  const own = notes.filter(n => !n.sid);
+  return acrossTracks(notes.filter(n => n.sid), { set: change }, own.length ? () => applyShapes(Object.fromEntries(own.map(n => [n.i, change]))) : null);
+}
 $('#shapeReset').onclick = editorAction('reset note shape', () => {
   shapeDialog.close();
-  return shapeEdit() && applyShapes(Object.fromEntries(shapedNotes.map(n => [n.i, SHAPE_DEFAULT])));
+  return shapeAll(shapedNotes.filter(n => n.sid || shapeEdit()?.shapes[n.i]), SHAPE_DEFAULT);
 });
 $('#shapeGlide').onchange = () => {
   const value = $('#shapeGlide').value;
@@ -317,11 +328,11 @@ function updateTools() {
     input.nextElementSibling.textContent = unit === '%' || unit === 'sense' ? pct(+input.value) : `${unit === 'dB' ? signed(+input.value, 1) : input.value} ${unit}`;
     setFill(input);
   }
-  const chosen = selectedNotes().length;
+  const chosen = selectedNotes().length + chosenElsewhere().length;
   $('#toolsInfo').textContent = key ? 'Sets the scale and tuning for issues, snapping and Song key fixes.'
     : arranging ? 'Makes the take longer or shorter. Notes, fixes and chords move with it.'
     : direct ? 'Decides what counts as an issue in this session. Your audio and fixes stay the same.'
-    : `Applies to ${chosen ? plural(chosen, 'selected note') : `the whole take (${plural(scopeNotes().length, 'note')})`}. The result is a preview you can compare and undo.`;
+    : `Applies to ${chosen ? chosenSummary() : `the whole take (${plural(scopeNotes().length, 'note')})`}. ${chosenElsewhere().length ? 'It is saved on every track at once, and Undo takes it back.' : 'The result is a preview you can compare and undo.'}`;
   $('#toolsReset').textContent = key ? 'Use detected' : direct ? 'Use defaults' : 'Reset these settings';
   $('#toolsReset').hidden = arranging;
   $('#keyCentsRow').hidden = $('#keyTemperament').value !== 'custom';
@@ -330,6 +341,10 @@ function updateTools() {
 }
 $('#btnNoteTools').onclick = () => {
   if (!S.sess) return;
+  const kind = $('#toolKind');
+  const allowed = hasPitchAnalysis() ? [...kind.options].map(option => option.value) : hasPercussion() ? ['level', 'quantize', 'arrange'] : ['arrange'];
+  for (const option of kind.options) option.hidden = option.disabled = !allowed.includes(option.value);
+  if (!allowed.includes(kind.value)) kind.value = allowed[0];
   const { key } = S.sess;
   showKeyTools();
   for (const input of $$('[data-setting]')) input.value = S.sess.settings[input.dataset.setting];
@@ -345,7 +360,7 @@ $('#btnNoteTools').onclick = () => {
   updateTools();
   toolsDialog.showModal();
 };
-$('#toolsForm').oninput = updateTools;
+$('#toolsForm').oninput = $('#toolsForm').onchange = updateTools;
 const MACRO_KEYS = { level: ['gain_db'], quantize: ['dt_start', 'dt_end'], events: ['sibilant_db', 'breath_db'], vary: ['pitch', 'dt_start', 'dt_end'], harmony: ['pitch'] };
 async function setKey(body) {
   try {
@@ -369,7 +384,7 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
     if (temperament === 'custom' && !cents) return toast('Write 12 numbers from -100 to 100, one for each step above the tonic.', 5000);
     const same = Math.abs(hz - 440 * 2 ** ((S.sess.key.offset || 0) / 1200)) < 0.06;
     toolsDialog.close();
-    return setKey({ tonic, scale, steps: scale === 'custom' ? steps : null, reference_hz: same ? null : hz, temperament, cents,
+    return setKey({ tonic, scale, steps: scale === 'custom' ? steps : null, reference_hz: same ? null : hz, temperament, cents, stretch: readOctaves(),
       at: $('#keyWhere').value === 'here' ? playheadT() : null });
   }
   if (kind === 'arrange') {
@@ -381,19 +396,29 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
     return saveSettings(Object.fromEntries($$('[data-setting]').map(input => [input.dataset.setting, +input.value])));
   }
   toolsDialog.close();
-  if (!notes.length) return toast('There are no notes to change.');
+  const away = chosenElsewhere();
+  if (!notes.length && !away.length) return toast('There are no notes to change.');
   if (kind === 'events') {
     const change = { sibilant_db: +$('#eventSibilant').value, breath_db: +$('#eventBreath').value };
-    return applyShapes(Object.fromEntries(notes.map(n => [n.i, change])));
+    return shapeAll([...notes, ...away], change);
   }
   try {
-    const { shapes } = await api(`/api/session/${S.sess.sid}/macro`, {
+    const macro = {
       kind, ids: notes.map(n => n.i), quiet: +$('#levelQuiet').value, loud: +$('#levelLoud').value,
       strength: +$('#quantStrength').value, grid: $('#quantGrid').value, division: +$('#quantDivision').value,
       tempo: +$('#quantTempo').value || 120, first_beat: +$('#quantFirst').value || 0, cents: +$('#varyCents').value, ms: +$('#varyMs').value,
-      track: $(kind === 'harmony' ? '#harmonyTrack' : '#quantTrack').value || null, steps: +$('#harmonySteps').value,
+      track: kind === 'harmony' ? $('#harmonyTrack').value : kind === 'quantize' && $('#quantGrid').value === 'track' ? $('#quantTrack').value : null, steps: +$('#harmonySteps').value,
       edits: kind === 'harmony' ? applyPreview(S.edits, kept(S.preview)).map(wire) : [],
-    });
+    };
+    if (S.busy || joining) return;
+    if (away.length) busy(true, 'Updating the tracks…');              // no gap before the other tracks change
+    let shapes = {};
+    try {
+      if (notes.length && macro.track !== S.sess.sid) ({ shapes } = await api(`/api/session/${S.sess.sid}/macro`, macro));
+    } finally {
+      if (away.length) busy(false);
+    }
+    if (away.length) return await acrossTracks(away, { macro: { ...macro, edits: [] } }, Object.keys(shapes).length ? () => applyShapes(shapes) : null);
     if (!Object.keys(shapes).length) return toast(kind === 'level' ? 'Select at least two notes to level them.' : kind === 'harmony' ? 'No notes sound together with that track.' : 'No notes are close enough to the grid.');
     return await applyShapes(shapes);
   } catch (error) {
@@ -405,9 +430,9 @@ $('#toolsReset').onclick = editorAction('reset note tool', () => {
   toolsDialog.close();
   if (kind === 'key') return setKey({ reset: true });
   if (kind === 'detect') return saveSettings({});
-  if (!shapeEdit()) return;
+  if (!shapeEdit() && !chosenElsewhere().length) return;
   const change = Object.fromEntries(MACRO_KEYS[kind].map(key => [key, SHAPE_DEFAULT[key]]));
-  return applyShapes(Object.fromEntries(scopeNotes().map(n => [n.i, change])));
+  return shapeAll([...(shapeEdit() ? scopeNotes() : []), ...chosenElsewhere()], change);
 });
 
 // ------------------------------------------------------------------ MIDI
@@ -429,6 +454,15 @@ $('#btnMidi').onclick = () => exportMidi();
 // ------------------------------------------------------------------ scale-aware roll and scrubbing
 const scaleRows = () => S.layers.scale && S.sess.key.scale_pcs?.length < 12 ? S.sess.key.scale_pcs : null;
 const rollOffset = () => S.layers.scale ? S.sess.key.offset || 0 : 0;        // rows follow the session tuning
+const pitchRow = (midi, key) => midi * 100 + rollOffset() + (S.layers.scale ? pitchStretch(midi, key.stretch) : 0);
+const pitchRowBounds = (midi, key) => {
+  const centre = pitchRow(midi, key);
+  return [cy((pitchRow(midi + 1, key) + centre) / 2), cy((pitchRow(midi - 1, key) + centre) / 2)];
+};
+function pitchRowAt(cents, key) {
+  const midi = Math.round((cents - rollOffset()) / 100);
+  return [midi - 1, midi, midi + 1].reduce((a, b) => Math.abs(pitchRow(a, key) - cents) <= Math.abs(pitchRow(b, key) - cents) ? a : b, midi);
+}
 let scrubbedAt = 0;
 function scrubTo(t) {
   S.playhead = clamp(t, 0, S.sess.duration);
@@ -450,7 +484,7 @@ function scrubTo(t) {
 // ------------------------------------------------------------------ copy, paste, duplicate
 // Pasted parts live in one edit. Each points at the stretch it was copied from, so later fixes there carry over.
 const pasteEdit = () => S.preview.find(e => e.method === 'paste') ?? S.edits.find(e => e.method === 'paste');
-const clipNotes = clip => S.sess.notes.filter(n => n.centre != null && (n.start + n.end) / 2 >= clip.start && (n.start + n.end) / 2 < clip.end);
+const clipNotes = clip => S.sess.notes.filter(n => isSourceNote(n) && (n.start + n.end) / 2 >= clip.start && (n.start + n.end) / 2 < clip.end);
 function copyNotes() {
   const all = S.sess.notes, runs = [];
   all.forEach((n, k) => {
@@ -491,7 +525,7 @@ const copySelected = () => {
   if (!copied) return toast('Select a note to copy first.');
   S.clipboard = copied;
   updateGuide();
-  toast('Copied. Move the playhead and paste.');
+  toast(chosenElsewhere().length ? `Copied the notes on ${activeTrack().name}. Open another track to copy its notes.` : 'Copied. Move the playhead and paste.', 3600);
 };
 const pasteNotes = editorAction('paste notes', () => {
   if (!S.clipboard) return toast('Copy some notes first.');
@@ -513,10 +547,10 @@ function noteClipboardKey(event) {
   return true;
 }
 function clipBlocks(clip) {
-  return clipNotes(clip).map(n => ({ x0: tx(clip.at + n.start - clip.start), x1: tx(clip.at + n.end - clip.start), y: cy((S.manual[n.i] ?? n.centre) + clip.pitch) }));
+  return clipNotes(clip).map(n => ({ x0: tx(clip.at + n.start - clip.start), x1: tx(clip.at + n.end - clip.start), y: hasPercussion() ? noteY(n) : cy(displayedNotePitch(n) + clip.pitch) }));
 }
 function drawClips() {
-  const rh = rowH();
+  const rh = hasPercussion() ? 23 : rowH();
   for (const clip of pasteEdit()?.clips ?? []) {
     span(clip.at, clip.at + clip.end - clip.start, 'rgba(94,224,214,.08)');
     for (const { x0, x1, y } of clipBlocks(clip)) {
@@ -529,14 +563,14 @@ function drawClips() {
 }
 function clipAt(x, y) {
   if (!isNoteTool() || !inRoll(y) || x < GUT) return null;
-  const reach = Math.max(5, rowH() * 0.4);
+  const reach = hasPercussion() ? 9 : Math.max(5, rowH() * 0.4);
   return (pasteEdit()?.clips ?? []).findLast(clip => clipBlocks(clip).some(b => x >= b.x0 - 2 && x <= b.x1 + 2 && Math.abs(y - b.y) <= reach)) ?? null;
 }
 // The first few pixels decide between moving in time and transposing.
 function dragClip(e, x, y) {
   const dx = x - drag.x0, dy = drag.y0 - y;
   if (!drag.axis && Math.max(Math.abs(dx), Math.abs(dy)) <= 3) return;
-  drag.axis ??= Math.abs(dx) >= Math.abs(dy) ? 'time' : 'pitch';
+  drag.axis ??= !hasPitchAnalysis() || Math.abs(dx) >= Math.abs(dy) ? 'time' : 'pitch';
   if (drag.axis === 'time') drag.clip.at = clamp(snapBeat(drag.at + dx / S.view.pps, e.shiftKey), 0, S.sess.duration - 0.05);
   else {
     const cents = dy / rowH() * 100;

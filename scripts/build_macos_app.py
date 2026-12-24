@@ -35,7 +35,7 @@ def build(bundle, models):
         "CFBundleName": "VocalFix",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": "0.1.0",
-        "CFBundleVersion": "9",
+        "CFBundleVersion": "10",
         "NSMicrophoneUsageDescription": "VocalFix records your vocal take. The recording stays on this Mac.",
         "LSMinimumSystemVersion": "13.0",
         "NSHighResolutionCapable": True,

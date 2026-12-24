@@ -36,7 +36,7 @@ const S = {
   timings: [], timingFocus: null, lyricSuggestions: [], beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
   song: { audition: localStorage.getItem('vf_audition') !== '0', guide: false, buf: null },     // hear dragged notes; play the chords
-  project: null, others: new Map(), hearAll: localStorage.getItem('vf_hear_tracks') !== '0',      // the song's other tracks
+  project: null, together: false, others: new Map(), hearAll: localStorage.getItem('vf_hear_tracks') !== '0',      // the song's other tracks
   layers: { beats: true, tracks: true, details: false, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
 
@@ -71,10 +71,12 @@ function updateUndoButton() {
 }
 const sameEditState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function rememberEdit(before, label) {
+  const elsewhere = elsewhereDone;                      // other tracks changed in the same step
+  elsewhereDone = null;
   if (!before || before.session !== S.sess) return;
   const after = editorSnapshot();
-  if (MUSICAL.every(key => before[key] === after[key]) && ['edits', 'hiddenFlags', 'dismissedChecks', 'settings', 'method'].every(key => sameEditState(before[key], after[key]))) return;
-  undoHistory.push({ before, label });
+  if (!elsewhere && MUSICAL.every(key => before[key] === after[key]) && ['edits', 'hiddenFlags', 'dismissedChecks', 'settings', 'method'].every(key => sameEditState(before[key], after[key]))) return;
+  undoHistory.push({ before, label, elsewhere });
   if (undoHistory.length > 50) undoHistory.shift();
   updateUndoButton();
 }
@@ -89,7 +91,7 @@ function editorAction(label, run) {
 }
 let undoing = false;              // an undo can take several requests; a second one waits its turn
 async function undoEdit() {
-  if (undoing) return;
+  if (undoing || joining) return;
   undoing = true;
   try { await undoStep(); } finally { undoing = false; }
 }
@@ -98,6 +100,9 @@ async function undoStep() {
   if (!action || S.busy || drag || $('#workspace').hidden || action.before.session !== S.sess) return;
   const target = action.before;
   const { edits, preview, protected: protectedRanges } = target.edits;
+  if (action.elsewhere) {
+    try { await undoElsewhere(action.elsewhere); action.elsewhere = null; } catch (error) { toast('Could not undo. ' + error.message, 6000); return; }
+  }
   if (target.arranged !== S.sess.arranged) {
     try { await undoArrange(); } catch (error) { toast('Could not undo. ' + error.message, 6000); return; }
   }
@@ -217,6 +222,7 @@ function setFile(kind, file) {
 }
 function updateFiles() {
   const take = S.files.take, orig = S.files.orig;
+  const vocal = $('#takeSource').value === 'vocal';
   const sameTake = take === S.loaded.take;
   const takeName = take?.name || S.sess?.take_name;
   const origName = orig?.name || (sameTake && !orig && S.loaded.orig === null ? S.sess?.cover?.name : null);
@@ -228,18 +234,20 @@ function updateFiles() {
   $$('.clear-orig').forEach(b => b.hidden = !orig);
   // welcome drop zones
   $('#dropTake').classList.toggle('filled', !!take);
-  $('#dropTakeName').textContent = take?.name || 'Drop your vocal here';
+  $('#dropTakeName').textContent = take?.name || (vocal ? 'Drop your vocal here' : 'Drop your audio here');
+  $('#btnRecord').hidden = $('.reference-wrap').hidden = !vocal;
   $('#dropOrig').classList.toggle('filled', !!orig);
   $('#dropOrigName').textContent = orig?.name || 'Add reference vocal';
-  $('#separateReferenceWrap').hidden = !orig;
+  $('#separateReferenceWrap').hidden = !orig || !vocal;
   if (!orig) $('#separateReference').checked = false;
   $('.drop-hint').textContent = take ? 'Click to replace this vocal' : 'WAV, MP3, FLAC, AIFF or M4A';
   $('.ref-copy small').textContent = orig ? 'Click to replace this reference' : 'Match the pitch of another recording';
   $('#clearTake').hidden = !take;
   $('#btnAnalyze').hidden = $('#btnAnalyze').disabled = !take;
-  $('#btnAnalyze .lbl').textContent = orig ? 'Analyse take and reference' : 'Analyse take';
+  $('#btnAnalyze .lbl').textContent = orig && vocal ? 'Analyse take and reference' : 'Analyse take';
   $('#btnReanalyze').hidden = !filesDirty();
 }
+$('#takeSource').onchange = updateFiles;
 $('#fileTake').onchange = e => { if (e.target.files[0]) setFile('take', e.target.files[0]); e.target.value = ''; };
 $('#fileOrig').onchange = e => { if (e.target.files[0]) setFile('orig', e.target.files[0]); e.target.value = ''; };
 $('#fileBacking').onchange = e => { if (e.target.files[0]) setBacking(e.target.files[0]); e.target.value = ''; };
@@ -361,12 +369,14 @@ async function analyse() {
   }
   if (S.preview.length && !window.confirm('Discard the current preview and analyse a new take?')) return;
   ensureAudio(); stop();
-  const fd = new FormData(); fd.append('take', S.files.take); if (S.files.orig) fd.append('original', S.files.orig);
-  const separateReference = !!S.files.orig && $('#separateReference').checked;
+  const source = $('#takeSource').value, orig = source === 'vocal' ? S.files.orig : null;
+  const fd = new FormData(); fd.append('take', S.files.take); fd.append('source', source);
+  if (orig) fd.append('original', orig);
+  const separateReference = !!orig && $('#separateReference').checked;
   if (separateReference) fd.append('separate_reference', 'true');
-  busy(true, separateReference ? 'Extracting the reference vocal and analysing… This can take a few minutes.' : S.files.orig ? 'Analysing your take and lining it up with the reference…' : 'Analysing pitch, notes, key and issues…');
+  busy(true, separateReference ? 'Extracting the reference vocal and analysing… This can take a few minutes.' : orig ? 'Analysing your take and lining it up with the reference…' : source === 'vocal' ? 'Analysing pitch, notes, key and issues…' : 'Finding attacks and timing…');
   try {
-    await loadSession(await api('/api/session', fd, true), { ...S.files });
+    await loadSession(await api('/api/session', fd, true), { ...S.files, orig });
   } catch (e) {
     toast('Could not analyse the audio. ' + e.message, 6000);
   } finally {
@@ -385,12 +395,14 @@ function setView(hasSession) {
 
 $('#newSession').onclick = () => {
   stop();
+  $('#takeSource').value = 'vocal';
   S.files = { take: null, orig: null };
   updateFiles();
   setView(false);
   $('#dropTake').focus({ preventScroll: true });
 };
 $('#backEditor').onclick = () => {
+  $('#takeSource').value = S.sess.source ?? 'vocal';
   S.files = { ...S.loaded };
   setView(true);
   updateFiles();
@@ -438,7 +450,7 @@ async function loadSession(d, files = { take: null, orig: null }) {
   setKnobs({ ...d.defaults, fix_landing: false, cover_mode: 'notes' });
   S.tool = 'select';
   takeSong(d.song);
-  setMethod('auto');
+  setMethod(hasPitchAnalysis() ? 'auto' : 'timing');
   showRate(false);
   activateTab(edits.length ? 'edits' : 'flags');
   $('#lyricsForm').reset();
@@ -454,6 +466,8 @@ async function loadSession(d, files = { take: null, orig: null }) {
   $('#mOrigLabel').title = d.cover ? "Match the reference vocal's pitch" : 'Add a reference vocal to use this target';
   $('#playOrig').disabled = $('#playOrig').hidden = !d.cover;
   $$('#playMine, #playToggle, #loop, #zoomOut, #zoomFit, #zoomIn, #scroll, .tool').forEach(e => e.disabled = false);
+  showSourceTools();
+  setTool(hasPitchAnalysis() ? 'select' : hasPercussion() && d.notes.length ? 'notes' : 'timing');
   $('#pitchOptions').open = $('#markOptions').open = false;
   $('#clockDur').textContent = '/ ' + fmtClock(d.duration);
   updateBacking();
@@ -465,13 +479,41 @@ async function loadSession(d, files = { take: null, orig: null }) {
   cv.focus({ preventScroll: true });
 }
 
+const hasPitchAnalysis = () => !S.sess?.source || S.sess.source === 'vocal';
+const hasPercussion = () => S.sess?.source === 'percussive';
+function showSourceTools() {
+  const vocal = hasPitchAnalysis(), hits = hasPercussion();
+  $('#takeSource').value = S.sess.source ?? 'vocal';
+  $$('[data-vocal-only], [data-tool=draw], [data-layer=scale], [data-layer=measured], [data-layer=events], #btnCenterPitch, #btnMidi, #tabLyrics, #pitchOptions, .target-group, [data-pick="orig"].file-pill').forEach(element => { element.hidden = !vocal; });
+  for (const name of ['vibrato', 'drift', 'entry', 'exit', 'formant', 'sibilant_db', 'breath_db']) {
+    $(`[data-shape=${name}]`).closest('.shape-row').hidden = !vocal;
+  }
+  $('#shapeGlide').closest('.field-row').hidden = !vocal;
+  $('#kStrength').closest('.knob').hidden = !vocal;
+  $('[data-note-op=octave]').closest('.shape-actions').hidden = !vocal;
+  for (const selector of ['[data-layer=notes]', '[data-layer=details]', '[data-tool=notes]']) $(selector).hidden = !vocal && !hits;
+  for (const option of $$('#selectBy option')) option.disabled = !vocal && ['pitch', 'off'].includes(option.value);
+  $('#moveNotesLabel').textContent = hits ? 'Move hits' : 'Move notes';
+  $('#notesLayerLabel').textContent = hits ? 'Hits' : 'Notes';
+  $('#editorTitle').textContent = vocal ? 'Pitch editor' : 'Timing editor';
+  $('#editor').setAttribute('aria-label', $('#editorTitle').textContent);
+  $('[data-tool=notes]').title = hits ? 'Drag a hit sideways, or drag its edge to resize' : 'Move notes by pitch or time';
+  cv.setAttribute('aria-label', vocal ? 'Vocal waveform and piano roll' : hits ? 'Waveform and detected hits' : 'Waveform and timing pins');
+}
+
 function renderMeta(d) {
   const k = d.key, c = d.cover, chips = [];
   const chip = (cls, html, title) => { const e = el('span', 'meta-chip ' + cls); e.title = title; e.append(...html); chips.push(e); };
   const b = text => el('b', null, text);
-  chip('key', [b(k.name), k.changes?.length ? ` + ${plural(k.changes.length, 'key change')}` : ''], '"Song key" fixes pull notes toward this scale. Change it in Note tools.');
-  chip('', [b(`${k.offset >= 0 ? '+' : '−'}${Math.abs(k.offset).toFixed(0)}¢`), ' tuning'], 'Your overall tuning offset from A440 in cents. Note snapping follows it so fixes still fit your track.');
-  chip('', [b(String(d.notes.length)), ' notes'], 'Notes detected in the take');
+  if (hasPitchAnalysis()) {
+    chip('key', [b(k.name), k.changes?.length ? ` + ${plural(k.changes.length, 'key change')}` : ''], '"Song key" fixes pull notes toward this scale. Change it in Note tools.');
+    chip('', [b(`${k.offset >= 0 ? '+' : '−'}${Math.abs(k.offset).toFixed(0)}¢`), ' tuning'], 'Your overall tuning offset from A440 in cents. Note snapping follows it so fixes still fit your track.');
+    chip('', [b(String(d.notes.length)), ' notes'], 'Notes detected in the take');
+  } else if (hasPercussion()) {
+    chip('', [b(plural(d.notes.length, 'hit'))], 'Hits detected in the audio');
+  } else {
+    chip('', [b('Mixed audio')], 'Edit timing on the whole recording');
+  }
   chip('', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
   if (c) {
     const oct = c.octave_shift_c ? `, ${c.octave_shift_c > 0 ? '+' : ''}${c.octave_shift_c / 1200} octave` : '';
@@ -505,7 +547,8 @@ function setRange() {
   const v = [...S.sess.pitch, ...(S.sess.cover?.pitch_warped || [])].filter(x => x != null).sort((a, b) => a - b);
   if (!v.length) { S.range = { lo: 48, hi: 72 }; return; }
   const lo = v[Math.floor(v.length * 0.01)] / 100, hi = v[Math.floor(v.length * 0.99)] / 100;
-  S.range = { lo: Math.floor(lo - 2), hi: Math.ceil(hi + 2) };
+  const others = foreignNotes().map(n => n.centre / 100);           // every row you can edit has to be on screen
+  S.range = { lo: Math.floor(Math.min(lo, ...others) - 2), hi: Math.ceil(Math.max(hi, ...others) + 2) };
 }
 function fit() { if (!S.sess) return; S.view.t0 = 0; S.view.pps = Math.max(1, W - GUT - 8) / S.sess.duration; syncScroll(); draw(); }
 
@@ -566,17 +609,25 @@ function draw() {
   const d = S.sess, rh = rowH(), top = rollTop(), bot = rollBot();
   // piano-roll rows
   g.font = '10px system-ui, -apple-system, sans-serif';
-  const scale = scaleRows(), shift = rollOffset();
-  for (let m = S.range.lo - 1; m <= S.range.hi + 1; m++) {
-    const y = cy(m * 100 + shift) - rh / 2, pc = ((m % 12) + 12) % 12, black = scale ? !scale.includes(pc) : [1, 3, 6, 8, 10].includes(pc);
-    g.fillStyle = black ? '#101019' : '#171723'; g.fillRect(GUT, y, W - GUT, rh);
-    g.fillStyle = black ? '#1b1b28' : '#262637'; g.fillRect(0, y, GUT - 1, rh);
-    const root = scale ? pc === d.key.tonic : pc === 0;
-    if (scale && root) { g.fillStyle = '#ab7aff1c'; g.fillRect(GUT, y, W - GUT, rh); g.fillStyle = '#ab7aff'; g.fillRect(0, y + 1, 3, rh - 2); }
-    if (rh >= 10 || root) { g.fillStyle = root ? '#dfe6f0' : scale && black ? '#62607a' : '#a09eb6'; g.fillText(noteName(m * 100), 8, y + rh / 2 + 3.5); }
-    g.fillStyle = pc === 0 ? '#ffffff14' : '#ffffff06'; g.fillRect(GUT, y + rh - 1, W - GUT, 1);
+  const scale = scaleRows();
+  if (!hasPitchAnalysis()) {
+    g.fillStyle = '#171723'; g.fillRect(0, top, W, bot - top);
+    if (hasPercussion()) {
+      g.fillStyle = '#262637'; g.fillRect(0, noteY() - 14, W, 28);
+      g.fillStyle = '#a09eb6'; g.fillText('HITS', 8, noteY() + 3.5);
+    }
   }
-  if (scale) drawKeyChanges(top, bot);
+  for (let m = S.range.lo - 1; hasPitchAnalysis() && m <= S.range.hi + 1; m++) {
+    const [y, end] = pitchRowBounds(m, d.key), height = end - y;
+    const pc = ((m % 12) + 12) % 12, black = scale ? !scale.includes(pc) : [1, 3, 6, 8, 10].includes(pc);
+    g.fillStyle = black ? '#101019' : '#171723'; g.fillRect(GUT, y, W - GUT, height);
+    g.fillStyle = black ? '#1b1b28' : '#262637'; g.fillRect(0, y, GUT - 1, height);
+    const root = scale ? pc === d.key.tonic : pc === 0;
+    if (scale && root) { g.fillStyle = '#ab7aff1c'; g.fillRect(GUT, y, W - GUT, height); g.fillStyle = '#ab7aff'; g.fillRect(0, y + 1, 3, height - 2); }
+    if (height >= 10 || root) { g.fillStyle = root ? '#dfe6f0' : scale && black ? '#62607a' : '#a09eb6'; g.fillText(noteName(m * 100), 8, cy(pitchRow(m, d.key)) + 3.5); }
+    g.fillStyle = pc === 0 ? '#ffffff14' : '#ffffff06'; g.fillRect(GUT, end - 1, W - GUT, 1);
+  }
+  if (hasPitchAnalysis() && S.layers.scale) drawKeyChanges(top, bot);
   // time grid
   const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]; const st = steps.find(s => s * S.view.pps >= 70) || 60;
   if (beatsShown()) drawBeats(top, bot);
@@ -647,11 +698,25 @@ function draw() {
   if (S.layers.tracks) drawOtherTracks();
   // my notes (+ moved notes, auto targets of flagged notes)
   for (const n of d.notes) {
+    if (hasPercussion()) {
+      if (!S.layers.notes && S.tool !== 'notes') continue;
+      const [a, b] = noteSpan(n), x0 = tx(a), x1 = tx(b), y = noteY();
+      if (x1 < GUT || x0 > W) continue;
+      g.fillStyle = '#87c5dc';
+      noteBlock(x0 + 1, y - 8, Math.max(2, x1 - x0 - 2), 16); g.fill();
+      drawNoteShape(n, x0, x1, y, 20);
+      if (S.noteSelection.has(n.i) || drag?.kind === 'note' && drag.notes.has(n)) {
+        g.strokeStyle = '#e1edff'; g.lineWidth = 1.5;
+        g.strokeRect(x0 + 1, y - 9, Math.max(2, x1 - x0 - 2), 18);
+      }
+      continue;
+    }
     if (n.centre == null) continue;
     const [start, end] = noteSpan(n), x0 = tx(start), x1 = tx(end); if (x1 < GUT || x0 > W) continue;
     const moving = drag?.kind === 'note' && drag.notes.has(n);
     const draftShift = moving && drag.pitch != null ? drag.pitch - drag.c0 : 0;
-    const moved = draftShift ? drag.notes.get(n) + draftShift : S.manual[n.i];
+    const hasPitchEdit = S.manual[n.i] != null || noteShapePitch(n) !== 0;
+    const moved = draftShift ? drag.notes.get(n) + draftShift : hasPitchEdit ? displayedNotePitch(n) : null;
     const showNote = S.layers.notes || moved != null || S.tool === 'notes';
     if (showNote) {
       g.fillStyle = moved != null ? 'rgba(139,129,199,.2)' : 'rgba(139,129,199,.42)';
@@ -988,14 +1053,17 @@ function snapBeat(t, free) {
 // Where a new group's ends go: the middle of the pauses (150 ms or more) either side of the pin, or the selection
 // if the pin is inside it. Never across a protected phrase or another group.
 function edgesAround(t) {
-  const pitch = S.sess.pitch, n = pitch.length, need = 15;
+  const { pitch, peaks, duration } = S.sess, vocal = hasPitchAnalysis(), need = 15;
+  const start = Math.round(t * 100);
   const scan = step => {
     let run = 0;
-    for (let k = clamp(Math.round(t * 100), 0, n - 1); k >= 0 && k < n; k += step) {
-      run = pitch[k] == null ? run + 1 : 0;
+    const from = clamp(start + (vocal ? 0 : step * 4), 0, pitch.length - 1);
+    for (let k = from; k >= 0 && k < pitch.length && (vocal || Math.abs(k - start) <= 75); k += step) {
+      const quiet = vocal ? pitch[k] == null : Math.max(Math.abs(peaks.min[k] ?? 0), peaks.max[k] ?? 0) * S.peakScale < 0.02;
+      run = quiet ? run + 1 : 0;
       if (run >= need) return (k - step * Math.floor(need / 2)) / 100;
     }
-    return step < 0 ? 0 : S.sess.duration;
+    return vocal ? (step < 0 ? 0 : duration) : clamp(t + step * 0.75, 0, duration);
   };
   let [a, b] = S.sel && t > S.sel.a && t < S.sel.b ? [S.sel.a, S.sel.b] : [scan(-1), scan(1)];
   for (const r of [...S.protected, ...S.timings]) {
@@ -1190,7 +1258,9 @@ cv.addEventListener('wheel', e => {
 let drag = null, gestureUndo = null;
 const inRoll = y => y >= rollTop() && y < rollBot();
 const isNoteTool = () => S.tool === 'select' || S.tool === 'notes';
-const editableNote = note => note.centre != null && (S.layers.notes || S.manual[note.i] != null || S.tool === 'notes');
+const noteY = note => hasPercussion() && !note?.sid ? (rollTop() + rollBot()) / 2 : cy(displayedNotePitch(note));
+const isSourceNote = note => note.centre != null || hasPercussion() && !note.sid;
+const editableNote = note => isSourceNote(note) && (S.layers.notes || S.manual[note.i] != null || noteShapePitch(note) || S.tool === 'notes');
 const noteSnap = $('#noteSnap');
 const savedNoteSnap = localStorage.getItem('vf_note_snap');
 if ([...noteSnap.options].some(option => option.value === savedNoteSnap)) noteSnap.value = savedNoteSnap;
@@ -1202,8 +1272,8 @@ function nearestPitchGrid(cents, mode = noteSnap.value, t = null) {
   const pcs = (mode === 'chord' && chordAt(t)?.pcs) || key.scale_pcs;       // between chords, the scale
   if (mode === 'chromatic' || !pcs?.length) return midi * 100 + offset;
   let best, distance = Infinity;
-  for (let k = midi - 6; k <= midi + 6; k++) {
-    const candidate = k * 100 + offset + (key.bend?.[((k % 12) + 12) % 12] ?? 0);
+  for (let k = midi - 8; k <= midi + 8; k++) {
+    const candidate = k * 100 + offset + (key.bend?.[((k % 12) + 12) % 12] ?? 0) + pitchStretch(k, key.stretch);
     if (!pcs.includes(((k % 12) + 12) % 12) || Math.abs(candidate - cents) >= distance) continue;
     best = candidate;
     distance = Math.abs(candidate - cents);
@@ -1212,12 +1282,12 @@ function nearestPitchGrid(cents, mode = noteSnap.value, t = null) {
 }
 function noteAt(x, y, inDraw = false) {
   if (!inRoll(y) || x < GUT || (!isNoteTool() && !inDraw)) return null;
-  let best = null, nearest = Math.max(4, rowH() * 0.35 + 2);
-  for (const note of S.sess.notes) {
+  let best = null, nearest = hasPercussion() ? 10 : Math.max(4, rowH() * 0.35 + 2);
+  for (const note of inDraw ? S.sess.notes : everyNote()) {
     if (!editableNote(note)) continue;
     const [start, end] = noteSpan(note), left = tx(start) + 1, right = Math.max(left + 2, tx(end) - 1);
     if (x < left - 2 || x > right + 2) continue;
-    const distance = Math.abs(y - cy(S.manual[note.i] ?? note.centre));
+    const distance = Math.abs(y - noteY(note));
     if (distance > nearest) continue;
     best = note;
     nearest = distance;
@@ -1226,7 +1296,7 @@ function noteAt(x, y, inDraw = false) {
 }
 $('#btnSelectNotes').onclick = () => {
   if (!hasSelection() || !isNoteTool()) return;
-  const notes = S.sess.notes.filter(n => editableNote(n) && n.start < S.sel.b && n.end > S.sel.a);
+  const notes = everyNote().filter(n => editableNote(n) && n.start < S.sel.b && n.end > S.sel.a);
   if (!notes.length) return toast('There are no visible notes in this range.');
   S.noteSelection = new Set(notes.map(n => n.i));
   S.noteFocus = notes[0].i;
@@ -1241,7 +1311,7 @@ function flagAt(x) {
 }
 cv.addEventListener('pointerdown', e => {
   if (!S.sess || e.button !== 0 || !e.isPrimary) return;
-  if (e.offsetX < GUT) { if (isNoteTool() && inRoll(e.offsetY)) selectPitchRow(e.offsetY, e.shiftKey); return; }
+  if (e.offsetX < GUT) { if (hasPitchAnalysis() && isNoteTool() && inRoll(e.offsetY)) selectPitchRow(e.offsetY, e.shiftKey); return; }
   cv.focus({ preventScroll: true });
   S.selectionAnchor = null;
   const x = e.offsetX, y = e.offsetY;
@@ -1255,10 +1325,10 @@ cv.addEventListener('pointerdown', e => {
   const note = noteAt(x, y);
   gestureUndo = note || S.tool !== 'select' ? editorSnapshot() : null;
   if (note) {
-    const group = S.noteSelection.has(note.i) ? S.sess.notes.filter(n => S.noteSelection.has(n.i) && editableNote(n)) : [note];
-    const notes = new Map(group.map(n => [n, S.manual[n.i] ?? n.centre]));
+    const group = S.noteSelection.has(note.i) ? everyNote().filter(n => S.noteSelection.has(n.i) && editableNote(n)) : [note];
+    const notes = new Map(group.map(n => [n, displayedNotePitch(n)]));
     drag = { kind: 'note', n: note, notes, x0: x, y0: y, t0: xt(x), c0: notes.get(note), allowRange: S.tool === 'select',
-      edge: S.tool === 'notes' ? noteEdge(note, x) : null, assign: S.tool === 'notes' && e.altKey };
+      edge: S.tool === 'notes' || hasPercussion() ? noteEdge(note, x) : null, assign: (S.tool === 'notes' || hasPercussion()) && e.altKey && !note.sid };
     cv.style.cursor = 'ns-resize';
     draw();
     return;
@@ -1341,6 +1411,7 @@ cv.addEventListener('pointermove', e => {
   if (drag?.kind === 'box') { Object.assign(drag, { x, y }); draw(); return; }
   if (drag?.kind === 'note' && dragNoteTime(e, x, y)) return;
   if (drag?.kind === 'note') {
+    if (!hasPitchAnalysis()) return;
     const dx = Math.abs(x - drag.x0), dy = drag.y0 - y;
     if (drag.pitch == null && drag.allowRange && dx > 3 && dx > Math.abs(dy)) {
       drag = { kind: 'sel', x0: drag.x0, t0: drag.t0 };
@@ -1363,7 +1434,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (drag?.kind === 'sel') { const t = xt(x); if (Math.abs(x - drag.x0) > 3) { S.noteSelection.clear(); S.sel = { a: clamp(Math.min(drag.t0, t), 0, S.sess.duration), b: clamp(Math.max(drag.t0, t), 0, S.sess.duration) }; S.selItem = S.editingId = null; updateSel(); draw(); } }
   if (S.sess && x >= GUT && x <= W && y >= 0 && y <= H && !drag) {
-    const note = noteAt(x, y), t = xt(x), lines = [fmt(t) + (inRoll(y) ? ' · ' + noteName(yc(y)) : '') + barLabel(t)];
+    const note = noteAt(x, y), t = xt(x), lines = [fmt(t) + (hasPitchAnalysis() && inRoll(y) ? ' · ' + noteName(yc(y)) : '') + barLabel(t)];
     const clip = clipAt(x, y);
     if (y >= rollBot()) lines.push('Drag to scrub');
     if (clip) lines.push('Pasted: drag to move or transpose, Backspace removes it');
@@ -1381,7 +1452,7 @@ cv.addEventListener('pointermove', e => {
     }
     hover(e.clientX, e.clientY, lines.join('\n'));
     cv.style.cursor = y >= rollBot() ? 'ew-resize' : clip ? 'move' : inLane(y) ? (flagAt(x) ? 'pointer' : 'default')
-      : note ? (S.tool === 'notes' && noteEdge(note, x) ? 'ew-resize' : S.tool === 'notes' ? 'move' : 'ns-resize')
+    : note ? (S.tool === 'notes' || hasPercussion() ? (noteEdge(note, x) ? 'ew-resize' : 'move') : 'ns-resize')
       : S.tool === 'draw' && inRoll(y) ? (pointAt(x, y) ? (e.altKey ? 'not-allowed' : 'grab') : e.altKey ? 'cell' : 'crosshair')
       : S.tool === 'timing' && y < rollBot() ? (anchorAt(x) ? (e.altKey ? 'not-allowed' : 'ew-resize') : 'cell') : 'crosshair';
   } else if (!drag) $('#hover').style.display = 'none';
@@ -1412,8 +1483,10 @@ function finishCanvasGesture(e) {
       S.noteFocus = d.n.i;
       S.noteSelection = new Set([...d.notes.keys()].map(n => n.i));
       const shift = d.pitch - d.c0;
-      for (const [note, cents] of d.notes) S.manual[note.i] = cents + shift;
-      return previewMovedNotes([...d.notes.keys()]);
+      const notes = [...d.notes.keys()];
+      if (notes.some(note => note.sid)) return moveTogether(notes, { pitch: shift });
+      for (const [note, cents] of d.notes) S.manual[note.i] = cents + shift - noteShapePitch(note);
+      return previewMovedNotes(notes);
     }
     if (d.pitch != null) { draw(); return; }
     S.noteFocus = d.n.i;
@@ -1471,6 +1544,7 @@ cv.addEventListener('dblclick', editorAction('edit note or curve', e => {
     return;
   }
   const n = noteAt(e.offsetX, e.offsetY);
+  if (n?.sid) return;
   if (n && e.altKey && S.tool === 'notes') return changeNotes('split', [n], { at: xt(e.offsetX) });
   if (n && S.manual[n.i] != null) { delete S.manual[n.i]; manualCandidate(); draw(); toast('Note reset to what you sang.'); }
 }));
@@ -1492,6 +1566,7 @@ $$('.tool').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 $('#snap').checked = S.snap;
 $('#snap').onchange = () => { S.snap = $('#snap').checked; localStorage.setItem('vf_snap', S.snap ? '1' : '0'); };
 function setTool(t) {
+  if (!hasPitchAnalysis() && (t === 'draw' || t === 'notes' && !hasPercussion())) t = 'timing';
   S.tool = t;
   $$('.tool').forEach(b => {
     const active = b.dataset.tool === t;
@@ -1499,12 +1574,14 @@ function setTool(t) {
     b.setAttribute('aria-pressed', active);
   });
   if (t === 'notes') focusNote();
-  $('#noteSnapWrap').hidden = $('#auditionWrap').hidden = $('#selectBy').hidden = !isNoteTool();
+  $('#noteSnapWrap').hidden = $('#auditionWrap').hidden = !hasPitchAnalysis() || !isNoteTool();
+  $('#selectBy').hidden = !isNoteTool() || !hasPitchAnalysis() && !hasPercussion();
   $('#drawNoteWrap').hidden = t !== 'draw';
   $('#snapWrap').hidden = t !== 'draw' && t !== 'timing' && !(t === 'notes' && S.beats);
   $('#snapWrap').title = t === 'timing' || t === 'notes'
     ? 'Snap timing to beats and half-beats. Hold Shift to move freely.'
     : "Pull drawn points to semitones in your take's tuning. Hold Shift to place a point freely.";
+  $('#snap').setAttribute('aria-label', t === 'draw' ? 'Snap drawn points to notes' : 'Snap timing to the beat');
   updateGuide();
   draw();
 }
@@ -1835,6 +1912,10 @@ function methodHelp() {
       : "Moves the centres of your notes toward the reference and keeps the shape of your slides.";
   } else if (method === 'timing') {
     const groups = S.sel ? timingsIn(S.sel.a, S.sel.b) : [], moved = groups.reduce((n, g) => n + movedPins(g), 0);
+    if (!hasPitchAnalysis()) {
+      help.textContent = moved ? `${plural(moved, 'moved timing pin')}. Preview to hear where the sounds land.` : 'Set a pin in Timing and drag it to move a sound.';
+      return;
+    }
     if (moved) { help.replaceChildren('Keeps the pitch you sang and moves ', el('b', null, plural(moved, 'syllable')), '. Vowels and pauses stretch; consonants keep their speed.'); return; }
     help.classList.add('warn');
     const link = el('button', 'inline-link', 'Timing');
@@ -1871,7 +1952,7 @@ function updateSel() {
   $('#btnAdjust').hidden = !selected && !center;
   $('#btnAdjust').textContent = center ? 'Correct Pitch settings' : S.adjusting ? 'Hide settings' : 'Adjust settings';
   $('#btnCenterPitch').disabled = !S.sess?.notes.some(note => note.centre != null && !note.flags.includes('uncertain'));
-  $('#selTitle').textContent = S.preview.length ? 'Compare' : S.editingId ? 'Edit accepted fix' : selected ? 'Pitch correction' : 'Choose a phrase';
+  $('#selTitle').textContent = S.preview.length ? 'Compare' : S.editingId ? 'Edit accepted fix' : selected ? (hasPitchAnalysis() ? 'Pitch correction' : 'Timing edit') : 'Choose a phrase';
   $('#zoomPhrase').hidden = $('#selRange').hidden = !selected;
   $('#selRange').textContent = selected ? `${rangeLabel(S.sel.a, S.sel.b)} · ${(S.sel.b - S.sel.a).toFixed(2)} s` : 'No selection';
   const hint = $('#selectionHint');
@@ -1884,10 +1965,11 @@ function updateSel() {
   } else if (S.editingId) {
     hint.textContent = 'Change the settings and preview again to update this fix.';
   } else if (selected) {
-    hint.textContent = 'Choose what pitch to aim for, then preview the fix.';
+    hint.textContent = hasPitchAnalysis() ? 'Choose what pitch to aim for, then preview the fix.' : 'Move a timing pin to preview a change.';
   } else if (!S.preview.length) {
     const next = S.sess && nextOpenFlag();
-    hint.replaceChildren('Drag a note to change its pitch, or drag across the timeline to select a phrase.');
+    hint.replaceChildren(hasPitchAnalysis() ? 'Drag a note to change its pitch, or drag across the timeline to select a phrase.'
+      : hasPercussion() ? 'Drag a hit to move it in time.' : 'Use Timing to move sounds within the recording.');
     if (next) {
       const go = el('button', 'btn sm next-issue');
       go.type = 'button';
@@ -1901,7 +1983,7 @@ function updateSel() {
   $('#repairControls').disabled = !S.sess;
   $('#repairControls').hidden = !!center;
   $('#coverModeWrap').hidden = getMethod() !== 'original';
-  $('#rendererWrap').hidden = sessionRenderers().length < 2;
+  $('#rendererWrap').hidden = !hasPitchAnalysis() || sessionRenderers().length < 2;
   for (const option of $$('#kRenderer option')) option.hidden = option.disabled = !sessionRenderers().includes(option.value);
   $('#btnPreview').disabled = !selected;
   $('#btnPreview .lbl').textContent = S.editingId ? 'Preview changes' : S.preview.length ? 'Preview again' : 'Preview fix';
@@ -1928,7 +2010,7 @@ function updateReview() {
   updateLive();
   renderBatch();
   renderChecks();
-  $('#reviewRenderers').hidden = !count || sessionRenderers().length < 2 || S.preview.every(edit => edit.method === 'timing' || edit.method === 'paste');
+  $('#reviewRenderers').hidden = !count || !hasPitchAnalysis() || sessionRenderers().length < 2 || S.preview.every(edit => edit.method === 'timing' || edit.method === 'paste');
   for (const button of $$('[data-preview-renderer]')) {
     const active = button.dataset.previewRenderer === activeEngine;
     button.hidden = !sessionRenderers().includes(button.dataset.previewRenderer);
@@ -1939,7 +2021,7 @@ function updateReview() {
     const first = S.preview[0];
     $('#reviewTitle').textContent = count === 1 ? 'Preview ready' : `${count} fixes ready`;
     $('#reviewDetail').textContent = count === 1
-      ? `${fixTitle(first)} · ${rangeLabel(first.start, first.end)}${first.centering ? ` · ${plural(first.centering.notes.length, 'eligible note')}` : first.method === 'timing' || first.method === 'paste' ? '' : ' · ' + rendererLabel[activeEngine]}`
+      ? `${fixTitle(first)} · ${rangeLabel(first.start, first.end)}${first.centering ? ` · ${plural(first.centering.notes.length, 'eligible note')}` : !hasPitchAnalysis() || first.method === 'timing' || first.method === 'paste' ? '' : ' · ' + rendererLabel[activeEngine]}`
       : `${rendererLabel[activeEngine]} · click a phrase to loop it, or play the whole take to hear every fix in context.`;
     $('#btnAccept .lbl').textContent = S.pending ? 'Updating…' : count === 1 ? 'Accept fix'
       : keep === count ? `Accept all ${count}` : keep ? `Accept ${keep} kept` : 'Nothing kept';
@@ -1967,14 +2049,19 @@ function updateGuide() {
   const group = isNoteTool() && S.noteSelection.size > 1;
   $('#btnSelectNotes').hidden = !isNoteTool() || !hasSelection() || group;
   $('#btnNoteInspector').hidden = $('#btnShapeNotes').hidden = $('#btnSplitNote').hidden = !isNoteTool() || !S.noteSelection.size;
+  $('#btnNoteInspector').hidden ||= !hasPitchAnalysis();
   $('#btnMergeNotes').hidden = !group;
+  if (selectedNotes().length < S.noteSelection.size) $('#btnSplitNote').hidden = $('#btnMergeNotes').hidden = true;
   $('#btnCopyNotes').hidden = $('#btnDuplicateNotes').hidden = !isNoteTool() || !S.noteSelection.size;
   $('#btnPasteNotes').hidden = !isNoteTool() || !S.clipboard;
   if (!S.sess) return;
   const kbd = k => el('kbd', null, defaultShown.has(k) ? keyFor(defaultShown.get(k)) : k), b = t => el('b', null, t);
   guide.classList.toggle('is-review', S.preview.length > 0);
   if (group) {
-    text.replaceChildren(`${plural(S.noteSelection.size, 'note')} selected. Drag one to move all.`);
+    text.replaceChildren(`${chosenSummary()} selected. Drag one to move all.`);
+  } else if (!hasPitchAnalysis() && !S.preview.length) {
+    text.textContent = S.tool === 'notes' ? 'Drag a hit sideways to move it, or drag an edge to change its length.'
+      : 'Use Timing to place pins on sounds, then drag a pin to move it.';
   } else if (S.preview.length > 1) {
     text.replaceChildren('Click a phrase to loop it (', kbd('['), ' ', kbd(']'), '). ', b('Keep'), ', ', b('Skip'), ' (', kbd('X'), ') or ', b('Adjust'), ' the exceptions, then accept the kept fixes.');
   } else if (focusedCentering()) {
@@ -2534,7 +2621,7 @@ function parseNoteValue(text, relative) {
 function noteInspectorTargets() {
   const relative = $('#noteInspectorMode').value === 'shift';
   const value = parseNoteValue($('#noteInspectorValue').value, relative);
-  return inspectedNotes.map(note => noteNumber(relative ? (S.manual[note.i] ?? note.centre) + value : value));
+  return inspectedNotes.map(note => noteNumber(relative ? displayedNotePitch(note) + value : value));
 }
 function updateNoteInspector() {
   const targets = noteInspectorTargets();
@@ -2546,12 +2633,12 @@ function setInspectorMode() {
   const relative = $('#noteInspectorMode').value === 'shift', note = inspectedNotes[0];
   $('#noteValueLabel').textContent = relative ? 'Pitch shift' : 'Target pitch';
   $('#noteInspectorHelp').textContent = relative ? 'Enter a shift in cents, such as +25 or -100.' : 'Enter a note with optional cents, such as A3 +25c, or a frequency like 220 Hz.';
-  $('#noteInspectorValue').value = relative ? '0' : noteLabel(S.manual[note.i] ?? note.centre);
+  $('#noteInspectorValue').value = relative ? '0' : noteLabel(displayedNotePitch(note));
   $('#noteInspectorValue').select();
   updateNoteInspector();
 }
 $('#btnNoteInspector').onclick = () => {
-  inspectedNotes = S.sess.notes.filter(note => S.noteSelection.has(note.i) && editableNote(note));
+  inspectedNotes = everyNote().filter(note => S.noteSelection.has(note.i) && editableNote(note));
   if (!inspectedNotes.length) return;
   const group = inspectedNotes.length > 1, note = inspectedNotes[0];
   $('#noteInspectorInfo').textContent = group ? `${plural(inspectedNotes.length, 'note')} selected. Each note moves by the same number of cents.`
@@ -2565,12 +2652,12 @@ $('#noteInspectorMode').onchange = setInspectorMode;
 $('#noteInspectorValue').oninput = updateNoteInspector;
 async function applyInspectorPitch(targets) {
   noteDialog.close();
-  const changed = inspectedNotes.filter((note, i) => {
-    if (noteNumber(S.manual[note.i] ?? note.centre) === targets[i]) return false;
-    S.manual[note.i] = targets[i];
-    return true;
-  });
-  if (changed.length) await previewMovedNotes(changed, true);
+  const target = new Map(inspectedNotes.map((note, i) => [note, targets[i]]));
+  const changed = inspectedNotes.filter(note => noteNumber(displayedNotePitch(note)) !== target.get(note));
+  if (changed.some(note => note.sid)) return moveTogether(changed, note => ({ pitch: target.get(note) - displayedNotePitch(note) }));
+  if (!changed.length) return;
+  for (const note of changed) S.manual[note.i] = target.get(note) - noteShapePitch(note);
+  return previewMovedNotes(changed, true);
 }
 $('#noteInspectorForm').onsubmit = editorAction('numeric pitch change', e => {
   e.preventDefault();
@@ -2585,7 +2672,7 @@ $('#noteInspectorForm').onsubmit = editorAction('numeric pitch change', e => {
 });
 $('#btnCenterNotes').onclick = editorAction('center selected notes', () => {
   const mode = noteSnap.value === 'free' ? 'chromatic' : noteSnap.value;
-  return applyInspectorPitch(inspectedNotes.map(note => noteNumber(nearestPitchGrid(S.manual[note.i] ?? note.centre, mode, noteMiddle(note)))));
+  return applyInspectorPitch(inspectedNotes.map(note => noteNumber(nearestPitchGrid(displayedNotePitch(note), mode, noteMiddle(note)))));
 });
 
 $('#btnPreview').onclick = editorAction('preview', async () => {
@@ -2631,8 +2718,9 @@ function centeringNotes(range) {
 }
 function updateCenteringForm() {
   const { notes, skipped } = centeringNotes(centerRange());
-  $('#centerCount').textContent = `${plural(notes.length, 'eligible note')}${skipped ? ` · ${skipped} skipped` : ''}`;
-  $('#btnCenterPreview').disabled = !notes.length;
+  const away = $('#centerScope').value === 'notes' ? chosenElsewhere().length : 0;
+  $('#centerCount').textContent = `${plural(notes.length, 'eligible note')}${away ? ` + ${away} on other tracks` : ''}${skipped ? ` · ${skipped} skipped` : ''}`;
+  $('#btnCenterPreview').disabled = !notes.length && !away;
   for (const input of [$('#centerAmount'), $('#centerDrift')]) {
     input.nextElementSibling.value = pct(+input.value);
     setFill(input);
@@ -2648,9 +2736,10 @@ function openCenterPitch(edit = latestCentering(), useSavedNotes = false) {
   centerChosen = S.sess.notes.filter(note => note.centre != null && chosen.has(note.i));
   $('#centerSelectionOption').disabled = !centerSelection;
   $('#centerSelectionOption').textContent = centerSelection ? `Selected range (${rangeLabel(centerSelection.a, centerSelection.b)})` : 'Selected range';
-  $('#centerNotesOption').disabled = !centerChosen.length;
-  $('#centerNotesOption').textContent = centerChosen.length ? `Selected notes (${centerChosen.length})` : 'Selected notes';
-  $('#centerScope').value = savedNotes?.length || (!edit && centerChosen.length > 1) ? 'notes' : scoped ? 'selection' : 'take';
+  const elsewhere = useSavedNotes ? 0 : chosenElsewhere().length, picked = centerChosen.length + elsewhere;
+  $('#centerNotesOption').disabled = !picked;
+  $('#centerNotesOption').textContent = picked ? `Selected notes (${picked})` : 'Selected notes';
+  $('#centerScope').value = elsewhere ? 'notes' : savedNotes?.length || (!edit && centerChosen.length > 1) ? 'notes' : scoped ? 'selection' : 'take';
   $('#centerKeyOption').textContent = `Song key (${S.sess.key.name})`;
   const offset = Math.round(S.sess.key.offset || 0);
   $('#centerTakeTuning').textContent = `Detected take tuning (${offset > 0 ? '+' : ''}${offset}¢)`;
@@ -2668,8 +2757,8 @@ $('#btnCenterPitch').onclick = () => openCenterPitch();
 $('#centerForm').oninput = updateCenteringForm;
 $('#centerForm').onsubmit = editorAction('pitch centering preview', async e => {
   e.preventDefault();
-  const range = centerRange(), { notes } = centeringNotes(range);
-  if (!notes.length) return;
+  const range = centerRange(), { notes } = centeringNotes(range), away = $('#centerScope').value === 'notes' ? chosenElsewhere() : [];
+  if (!notes.length && !away.length) return;
   const previous = latestCentering(), knobs = getKnobs();
   const edit = {
     ...knobs, id: previous?.id ?? 'pitch-center', method: 'center', start: range.a, end: range.b,
@@ -2685,11 +2774,11 @@ $('#centerForm').onsubmit = editorAction('pitch centering preview', async e => {
   };
   centerDialog.close();
   ensureAudio();
-  await showPreview(edit, applyPreview(S.preview, [edit]), range);
+  await acrossTracks(away, { center: { ...edit, start: 0, end: S.sess.duration } }, notes.length ? () => showPreview(edit, applyPreview(S.preview, [edit]), range) : null);
 });
 
 $('#btnAccept').onclick = editorAction('accept fix', async () => {
-  if (!S.preview.length || S.pending) return;
+  if (!S.preview.length || S.pending || joining) return;
   const keep = kept(S.preview).map(({ skip, ...edit }) => edit), skipped = S.preview.length - keep.length;
   if (!keep.length) return toast('Every fix in this batch is skipped. Keep one, or Discard all.');
   const count = keep.length;
@@ -2725,7 +2814,7 @@ $('#btnAccept').onclick = editorAction('accept fix', async () => {
 
 $('#btnDiscard').onclick = editorAction('discard preview', async () => {
   const discarded = S.preview;
-  if (!discarded.length || !await renderEdits(S.edits, [], 'Restoring accepted fixes…')) return;
+  if (joining || !discarded.length || !await renderEdits(S.edits, [], 'Restoring accepted fixes…')) return;
   clearManualTargets(discarded);
   // Suggested pins are staged with the preview. Discard returns them to Review.
   const suggested = discarded.filter(edit => edit.id.startsWith('lyric-') && !S.edits.some(e => e.id === edit.id));
@@ -3243,7 +3332,7 @@ $('#btnExport').onclick = async () => {
 
 // ------------------------------------------------------------------ keyboard
 function focusNote(direction = 0) {
-  const notes = (S.sess?.notes || []).filter(note => note.centre != null);
+  const notes = (S.sess?.notes || []).filter(isSourceNote);
   if (!notes.length) return null;
   const index = notes.findIndex(note => note.i === S.noteFocus);
   const time = S.sel?.a ?? S.playhead;
@@ -3257,7 +3346,11 @@ function focusNote(direction = 0) {
 }
 
 function nudgeNote(cents) {
-  if (S.tool !== 'notes') return;
+  if (!hasPitchAnalysis() || S.tool !== 'notes') return;
+  const away = chosenElsewhere();
+  if (away.length) {
+    return editorAction('note move', () => moveTogether([...selectedNotes(), ...away], { pitch: cents }))();
+  }
   const note = focusNote();
   if (!note) return;
   const before = editorSnapshot();
@@ -3336,7 +3429,7 @@ const shortcutGroups = [
   ['Timeline and issues', [
     ['⌘Z / Ctrl+Z', 'Undo the last editor change'],
     ['⌘C / Ctrl+C', 'Copy the selected notes'], ['⌘V / Ctrl+V', 'Paste at the playhead'], ['⌘D / Ctrl+D', 'Duplicate right after the selection'],
-    ['v', 'Hear all tracks, or only this one', () => toggleTracks()], ['Shift+v', 'Tracks and mixer', '#btnTracks'],
+    ['v', 'Hear all tracks, or only this one', () => toggleTracks()], ['Shift+v', 'Tracks and mixer', '#btnTracks'], ['Shift+e', 'Edit notes on every track, or only this one', () => toggleTogether()],
     ['Shift+t', 'Song setup: tempo, bars and chords', '#btnSong'],
     ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'], ['t', 'Timing tool', '[data-tool=timing]'],
     ['Backspace', 'Delete the selected drawn line, timing pin or pasted notes', editorAction('delete line or pin', deleteFocused)],

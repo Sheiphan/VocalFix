@@ -65,6 +65,7 @@ async function refreshTracks() {
       const raw = known?.version === info.version ? known.raw : await loadBuf(info.url);
       if (load !== trackLoad || S.sess !== sess) return;
       S.others.set(track.sid, { ...info, raw, buf: padded(raw) });
+      if (S.together && !drag) setRange();
       if (raw !== known?.raw && mixing()) restartPlayback();
     } catch (error) {
       if (load === trackLoad && S.sess === sess) toast(`Could not load ${track.name}. ${error.message}`, 6000);
@@ -75,18 +76,27 @@ async function refreshTracks() {
 }
 function drawOtherTracks() {
   const rh = rowH(), top = rollTop(), bot = rollBot();
+  const live = togetherOn(), moving = drag?.kind === 'note' ? drag : null;
   for (const track of otherTracks()) {
     const info = S.others.get(track.sid);
     if (!info) continue;
     g.save();
     g.globalAlpha = isAudible(track) ? 1 : 0.4;
-    g.fillStyle = trackColor(track.sid) + '26';
+    g.fillStyle = trackColor(track.sid) + (live ? '4d' : '26');
     g.strokeStyle = trackColor(track.sid) + '90';
     g.lineWidth = 1;
     for (const n of info.notes) {
       const x0 = tx(n.start), x1 = tx(n.end), y = cy(n.cents);
       if (x1 < GUT || x0 > W || y < top || y > bot) continue;
       noteBlock(x0 + 1, y - rh * 0.3, Math.max(2, x1 - x0 - 2), rh * 0.6); g.fill(); g.stroke();
+    }
+    for (const n of live ? foreignNotes() : []) {                 // chosen notes, and where a drag is taking them
+      const dragged = moving?.notes.has(n);
+      if (n.sid !== track.sid || !(dragged || S.noteSelection.has(n.i))) continue;
+      const [a, b] = noteSpan(n), x0 = tx(a), x1 = tx(b), y = cy(n.centre + (dragged && moving.pitch != null ? moving.pitch - moving.c0 : 0));
+      if (x1 < GUT || x0 > W) continue;
+      if (dragged) { g.fillStyle = trackColor(track.sid) + 'b0'; noteBlock(x0 + 1, y - rh * 0.35, Math.max(2, x1 - x0 - 2), rh * 0.7); g.fill(); }
+      g.strokeStyle = '#e1edff'; g.lineWidth = 1.5; g.strokeRect(x0 + 1, y - rh * 0.38, Math.max(2, x1 - x0 - 2), rh * 0.76); g.lineWidth = 1; g.strokeStyle = trackColor(track.sid) + '90';
     }
     g.restore();
   }
@@ -97,7 +107,7 @@ const shelvedUndo = new Map();              // each track keeps its own undo ste
 const sharedState = d => JSON.stringify([d.arranged, d.key, { ...d.song, grid: null, found_tempo: null }]);
 function tracksLoaded(d) {
   S.project = d.project ?? null;
-  if (!S.project) S.others.clear();
+  if (!S.project) { S.others.clear(); S.together = false; }
   $('#btnTracks').hidden = false;
   showTrackBar();
   refreshTracks();
@@ -147,7 +157,12 @@ function showTrackBar() {
     hear.title = `Hear all tracks, or only this one (${keyFor('v')})`;
     hear.setAttribute('aria-pressed', S.hearAll);
     hear.onclick = () => toggleTracks();
-    bar.replaceChildren(...chips, hear);
+    const all = el('button', 'btn sm ghost', 'Edit all tracks');
+    all.type = 'button';
+    all.title = `Select and edit notes on every track at once (${keyFor('Shift+e')})`;
+    all.setAttribute('aria-pressed', S.together);
+    all.onclick = () => toggleTogether();
+    bar.replaceChildren(...chips, all, hear);
   }
   if (wasHidden !== bar.hidden) resize();
 }

@@ -906,6 +906,12 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 #keySteps { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-top: 9px; }
 #keySteps .chip { padding: 0; justify-content: center; }
 #keySteps .chip[aria-pressed="true"] { border-color: var(--accent); color: #fff; }
+#keyStretch { margin-top: 10px; }
+#keyStretch summary { cursor: pointer; }
+#keyOctaves { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; }
+#keyOctaves label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px; align-items: center; }
+#keyOctaves input { width: 100%; min-width: 0; }
+#keyOctaves input[readonly] { opacity: .65; }
 #selectBy { flex: none; width: 124px; height: 24px; margin-left: auto; padding: 0 6px; font-size: 11.5px; }
 #selectBy + .inline-link { margin-left: 10px; }
 .guide .inline-link { flex: none; white-space: nowrap; }
@@ -963,7 +969,9 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 .track-chip { flex: none; padding: 3px 11px; border: 1px solid var(--line-2); border-left: 3px solid var(--track); background: none; color: var(--muted); font: 600 12px/1.5 inherit; font-family: inherit; cursor: pointer; }
 .track-chip.active { background: color-mix(in srgb, var(--track) 22%, transparent); color: #fff; }
 .track-chip.silent { opacity: .5; }
-#trackBar .btn { flex: none; margin-left: auto; }
+#trackBar .btn { flex: none; }
+#trackBar .btn[aria-pressed=true]:not(:last-child) { background: #5ee0d626; color: #c9fffa; }
+#trackBar .track-chip + .btn { margin-left: auto; }
 .swatch.tracks { background: #ffb86b80; border: 1px solid #ffb86b; }
 #tracksDialog { width: min(700px, calc(100% - 28px)); }
 #tracksDialog input[type=text], .mix-row input:not([type]) { min-width: 0; padding: 6px 9px; border: 1px solid var(--line); background: #0b0b13; color: inherit; font: inherit; }

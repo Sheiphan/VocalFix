@@ -59,6 +59,32 @@ def test_issue_ids_stay_with_their_issue_when_the_key_changes(client):
     assert before and all(ids.get((f["kind"], round(f["start"], 2)), f["id"]) == f["id"] for f in after)
 
 
+@pytest.mark.parametrize("source", ["percussive", "complex"])
+def test_timing_sources_skip_pitch_analysis_and_survive_reopen(client, monkeypatch, source):
+    def no_pitch(*args, **kwargs):
+        pytest.fail("Timing-only sources should never call a pitch model")
+
+    monkeypatch.setattr(server, "analyze", no_pitch)
+    monkeypatch.setattr(server, "_measure", no_pitch)
+    monkeypatch.setattr(server, "_onsets", lambda audio: [.25, .75, 1.25, 1.75])
+    with (server.APP_DIR / "in.wav").open("rb") as audio:
+        session = client.post("/api/session", files={"take": ("in.wav", audio)}, data={"source": source}).json()
+    sid = session["sid"]
+    assert session["source"] == source and all(c is None for c in session["pitch"]) and session["flags"] == []
+    assert bool(session["notes"]) == (source == "percussive") and all(n["centre"] is None for n in session["notes"])
+    if source == "percussive":
+        edit = {"id": "hit", "method": "notes", "start": .25, "end": 1.25, "strength": 1,
+                "shapes": {"2": {"dt_start": .08, "dt_end": .08, "gain_db": -3}}}
+    else:
+        edit = {"id": "pin", "method": "timing", "start": .25, "end": 1.25, "timing": 1, "anchors": [[.75, .85]]}
+    rendered = client.post(f"/api/session/{sid}/render", json={"edits": [edit], "review": True}).json()
+    assert rendered["timed"] and all(c is None for c in rendered["plan"]) and rendered["measured"] is None
+    assert client.post(f"/api/desktop/session/{sid}/save", json={"edits": [edit]}).status_code == 200
+    server.SESSIONS.clear()
+    resumed = client.post(f"/api/sessions/{sid}/open").json()
+    assert resumed["source"] == source and resumed["notes"] == session["notes"] and resumed["edits"][0]["id"] == edit["id"]
+
+
 def test_export_matches_preview_and_takes_a_range(client):
     root = f"/api/session/{client.sid}"
     edit = {"id": "note-shape", "start": 0, "end": 2, "method": "notes", "strength": 1,
