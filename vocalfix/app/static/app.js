@@ -58,6 +58,7 @@ function editorSnapshot() {
     method: getMethod(),
     context: structuredClone(Object.fromEntries(EDIT_CONTEXT.map(key => [key, S[key]]))),
     ratedId: ratedEdit?.id,
+    arranged: S.sess.arranged,                                              // the newest change to the take's length
     ...Object.fromEntries(MUSICAL.map(key => [key, S.sess[key]])),         // replaced as a whole when they change
   };
 }
@@ -86,11 +87,20 @@ function editorAction(label, run) {
     return done;
   };
 }
+let undoing = false;              // an undo can take several requests; a second one waits its turn
 async function undoEdit() {
+  if (undoing) return;
+  undoing = true;
+  try { await undoStep(); } finally { undoing = false; }
+}
+async function undoStep() {
   const action = undoHistory.at(-1);
   if (!action || S.busy || drag || $('#workspace').hidden || action.before.session !== S.sess) return;
   const target = action.before;
   const { edits, preview, protected: protectedRanges } = target.edits;
+  if (target.arranged !== S.sess.arranged) {
+    try { await undoArrange(); } catch (error) { toast('Could not undo. ' + error.message, 6000); return; }
+  }
   if (MUSICAL.some(key => target[key] !== S.sess[key])) {
     try { await restoreMusical(target); } catch (error) { toast('Could not undo. ' + error.message, 6000); return; }
   }

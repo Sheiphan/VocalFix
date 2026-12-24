@@ -113,7 +113,7 @@ def test_copy_keeps_fixes_and_track_audio_refreshes(client):  # noqa: F811
     client.post(f"/api/desktop/session/{other}/save", json={"edits": []})
     again = client.get(f"/api/session/{client.sid}/tracks/{other}").json()
     assert again["version"] != info["version"] and len(again["notes"]) == 2
-    assert len(list((server.APP_DIR / other).glob("track-*"))) == 1
+    assert len(list((server.APP_DIR / other).glob("track-*"))) == 2      # the one before it may still be on its way to an editor
 
 
 def test_mixer_export_and_leaving_the_song(client):  # noqa: F811

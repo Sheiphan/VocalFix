@@ -231,6 +231,20 @@ $('#songForm').onsubmit = async event => {
   event.preventDefault();
   const ranged = !$('#songRangeRow').hidden && $('#songRange').value.trim();
   try {
+    if ($('#songStretch').checked) {
+      const fields = songFields(), { chords, touched } = songDraft, chart = $('#songChart').value;
+      songDialog.close();
+      if (!await arrangeTake({ kind: 'fit', song: { ...fields, chords: [] } }, 'new tempo', 'Stretching the vocals to the new tempo…')) return;
+      toast(`The vocals now follow ${Math.round(fields.tempo * 10) / 10} BPM.`, 3600, 'success');
+      const stretched = editorSnapshot();
+      if (touched) {                                      // the chart counts bars, so it reads the same at any tempo
+        await saveSong({ ...S.sess.song, chords: readChart(chart, S.sess.song, S.sess.song.chords) });
+        rememberEdit(stretched, 'chords');
+        refreshAll();
+      }
+      if (ranged || (!touched && chords !== songBefore.song.chords)) toast('The vocals are stretched. The new chord was not added: set it again in Song setup.', 6000);
+      return;
+    }
     let stale = await saveSong({ ...songFields(), chords: songDraft.touched ? S.sess.song.chords : songDraft.chords });
     let { chords } = S.sess.song;
     if (songDraft.touched) chords = readChart($('#songChart').value, S.sess.song, chords);
@@ -318,12 +332,12 @@ $('#expParts').onchange = () => {
 };
 
 // ------------------------------------------------------------------ tempo changes and MIDI tempo maps
-const showTempoChanges = changes => { $('#songChanges').value = changes.map(c => `${c.bar}: ${c.tempo}`).join(', '); };
+const showTempoChanges = changes => { $('#songChanges').value = changes.map(c => `${c.bar}: ${c.ramp ? '~' : ''}${c.tempo}`).join(', '); };
 function readTempoChanges() {
   return $('#songChanges').value.split(/[,;\n]/).map(part => part.trim()).filter(Boolean).map(part => {
-    const [, bar, tempo] = part.match(/^([\d.]+)\s*[:=]\s*([\d.]+)$/) ?? [];
+    const [, bar, ramp, tempo] = part.match(/^([\d.]+)\s*[:=]\s*(~?)\s*([\d.]+)$/) ?? [];
     if (!(bar >= 1) || !(tempo >= 20 && tempo <= 400)) throw new Error(`Write a tempo change as bar: BPM, such as 9: 98. “${part}” doesn't fit.`);
-    return { bar: +bar, tempo: +tempo };
+    return { bar: +bar, tempo: +tempo, ramp: !!ramp };
   });
 }
 $('#songImport').onclick = () => $('#fileTempo').click();
@@ -354,6 +368,7 @@ function showKeyTools() {
   $('#keyWhere option[value=here]').textContent = `From the playhead on (${fmt(here)})`;
   $('#keyWhere option[value=here]').disabled = here < 0.01;
   $('#keyTemperament').value = key.temperament ?? 'equal';
+  $('#keyCents').value = (key.cents ?? Array(12).fill(0)).join(', ');
   const ideas = [...(song.key_hint ? [{ ...song.key_hint, why: ' (from the chords)' }] : []), ...options.filter(o => o.name !== song.key_hint?.name)];
   $('#keyIdeas').replaceChildren(...ideas.map(({ name, tonic, scale, why = '' }) => {
     const chip = el('button', 'chip', name + why);
@@ -368,6 +383,10 @@ function showKeyTools() {
     row.append(el('span', null, `${change.name} from ${fmt(change.start)}`), drop);
     return row;
   }));
+}
+function readCents() {
+  const cents = $('#keyCents').value.split(/[,;\s]+/).filter(Boolean).map(Number);
+  return cents.length === 12 && cents.every(c => Math.abs(c) <= 100) ? cents : null;
 }
 function drawKeyChanges(top, bot) {
   const changes = S.sess.key.changes ?? [], rh = rowH();

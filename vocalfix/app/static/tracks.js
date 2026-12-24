@@ -94,7 +94,7 @@ function drawOtherTracks() {
 
 // ------------------------------------------------------------------ opening a track
 const shelvedUndo = new Map();              // each track keeps its own undo steps while you work on another
-const sharedState = d => JSON.stringify([d.key, { ...d.song, grid: null, found_tempo: null }]);
+const sharedState = d => JSON.stringify([d.arranged, d.key, { ...d.song, grid: null, found_tempo: null }]);
 function tracksLoaded(d) {
   S.project = d.project ?? null;
   if (!S.project) S.others.clear();
@@ -105,7 +105,7 @@ function tracksLoaded(d) {
 async function openTrack(sid) {
   if (sid === S.sess.sid) return true;
   if (S.busy || (S.preview.length && !window.confirm('Discard the current preview and open the other track?'))) return false;
-  const view = { ...S.view }, playhead = playheadT(), tool = S.tool, backing = S.backing.on, click = S.click.on, chords = S.song.guide;
+  const back = keepPlace();
   shelvedUndo.set(S.sess.sid, { steps: [...undoHistory], shared: sharedState(S.sess) });
   tracksDialog.close();
   stop();
@@ -117,16 +117,7 @@ async function openTrack(sid) {
     // Steps made before the key, tempo or chords changed on another track would undo that change too, so they go.
     const shelf = shelvedUndo.get(sid);
     if (shelf?.shared === sharedState(d)) undoHistory.push(...shelf.steps.map(step => ({ ...step, before: { ...step.before, session: S.sess } })));
-    S.view = view;
-    S.playhead = clamp(playhead, 0, d.duration);
-    S.backing.on = backing && !!S.backing.buf;
-    S.click.on = click && !!S.beats;
-    S.song.guide = chords;
-    setTool(tool);
-    updateBacking();
-    syncScroll();
-    updateUndoButton();
-    draw();
+    back();
     return true;
   } catch (error) {
     toast('Could not open the track. ' + error.message, 6000);

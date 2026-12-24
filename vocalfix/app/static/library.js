@@ -58,8 +58,8 @@ function showSessions() {
     rename.type = open.type = 'button';
     const keep = el('a', 'btn sm ghost', 'Save file');
     keep.href = `/api/sessions/${item.sid}/package`;
-    keep.download = `${item.title} (session).zip`;
-    keep.title = 'Everything in this session as one file, to back up or open on another computer';
+    keep.download = `${item.title} (${item.tracks > 1 ? 'song' : 'session'}).zip`;
+    keep.title = item.tracks > 1 ? 'The whole song with all its tracks as one file, to back up or open on another computer' : 'Everything in this session as one file, to back up or open on another computer';
     rename.onclick = () => renameSession(row, item);
     open.onclick = () => openSession(item.sid);
     row.append(text, keep, rename, open);
