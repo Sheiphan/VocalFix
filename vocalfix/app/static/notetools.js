@@ -8,8 +8,9 @@ const SHAPE_DEFAULT = {
 };
 const isTone = key => /^(eq|over)_/.test(key);
 const signed = (v, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
+const semitones = cents => `${signed(cents / 100, cents % 100 ? 2 : 0)} st`;
 const SHAPE_FORMAT = {
-  gain_db: v => signed(v, 1) + ' dB', sibilant_db: v => signed(v, 1) + ' dB', breath_db: v => signed(v, 1) + ' dB',
+  pitch: v => semitones(v), gain_db: v => signed(v, 1) + ' dB', sibilant_db: v => signed(v, 1) + ' dB', breath_db: v => signed(v, 1) + ' dB',
   fade_in: v => Math.round(v * 1000) + ' ms', fade_out: v => Math.round(v * 1000) + ' ms', fade_curve: v => signed(v, 1),
   formant: v => signed(v) + '¢', dt_start: v => signed(v * 1000) + ' ms', dt_end: v => signed(v * 1000) + ' ms',
 };
@@ -58,7 +59,7 @@ function shapeSummary(edit) {
     fade_in: 'fades', fade_out: 'fades', sibilant_db: 'sibilants', breath_db: 'breaths', dt_start: 'timing', dt_end: 'timing', attack: 'attack', pitch: 'pitch' };
   for (const key of Object.keys(SHAPE_DEFAULT)) if (isTone(key)) names[key] = 'tone';
   const used = new Set(Object.values(edit.shapes).flatMap(shape => Object.entries(shape).filter(([k, v]) => names[k] && v !== SHAPE_DEFAULT[k]).map(([k]) => names[k])));
-  return `${plural(Object.keys(edit.shapes).length, 'note')} · ${[...used].join(', ')}`;
+  return `${plural(Object.keys(edit.shapes).length, hasPercussion() ? 'hit' : 'note')} · ${[...used].join(', ')}`;
 }
 
 // ------------------------------------------------------------------ drawing
@@ -82,7 +83,7 @@ function drawNoteShape(note, x0, x1, y, rh) {
     if (!seconds) continue;
     g.beginPath(); g.moveTo(at, top + height); g.lineTo(at + step * Math.min(x1 - x0, seconds * S.view.pps), top); g.stroke();
   }
-  const label = shape.mute ? 'muted' : [shape.gain_db && signed(shape.gain_db, 1) + ' dB', shape.formant && 'formant ' + signed(shape.formant), Object.keys(shape).some(key => isTone(key) && shape[key]) && 'tone'].filter(Boolean).join(' · ');
+  const label = shape.mute ? 'muted' : [hasPercussion() && !note.sid && shape.pitch && semitones(shape.pitch), shape.gain_db && signed(shape.gain_db, 1) + ' dB', shape.formant && 'formant ' + signed(shape.formant), Object.keys(shape).some(key => isTone(key) && shape[key]) && 'tone'].filter(Boolean).join(' · ');
   if (label && x1 - x0 > 34) { g.fillStyle = '#ffe3a8'; g.font = '600 9px system-ui, -apple-system, sans-serif'; g.fillText(label, x0 + 3, top - 3); }
 }
 function drawEvents() {
@@ -101,7 +102,7 @@ function noteEdge(note, x) {
   return x - left <= 5 ? 'start' : right - x <= 5 ? 'end' : null;
 }
 function noteTips(note) {
-  if (hasPercussion() && !note.sid) return ['Drag sideways to move the hit, or drag an edge to change its length'];
+  if (hasPercussion() && !note.sid) return [...(note.rings != null ? [`Rings at ${noteLabel(note.rings + (shapeEdit()?.strength ?? 1) * shapeOf(note).pitch)}`] : []), 'Drag sideways to move the hit, or drag an edge to change its length', '↑ and ↓ change its pitch'];
   const tips = [S.tool === 'notes' ? 'Drag up or down for pitch, sideways for timing, an edge for length' : 'Drag up or down to change pitch'];
   if (note.sid) return [S.project.tracks.find(t => t.sid === note.sid)?.name ?? 'Another track', ...tips];
   if (S.tool === 'notes') tips.push('Alt-double-click splits it · Alt-drag an edge moves the boundary');
@@ -252,7 +253,7 @@ function openShape() {
   const first = shapeOf(shapedNotes[0]), one = shapedNotes.length === 1;
   $('#shapeTitle').textContent = hasPercussion() ? 'Shape hits' : 'Shape notes';
   $('#shapeInfo').textContent = one
-    ? `${hasPercussion() ? 'Hit' : noteLabel(displayedNotePitch(shapedNotes[0]))} at ${fmt(shapedNotes[0].start)}${shapedNotes[0].level != null ? ` · ${shapedNotes[0].level.toFixed(1)} dB` : ''}`
+    ? `${hasPercussion() ? 'Hit' : noteLabel(displayedNotePitch(shapedNotes[0]))} at ${fmt(shapedNotes[0].start)}${shapedNotes[0].level != null ? ` · ${shapedNotes[0].level.toFixed(1)} dB` : ''}${shapedNotes[0].rings != null ? ` · rings at ${noteLabel(shapedNotes[0].rings)}` : ''}`
     : `${plural(shapedNotes.length, 'note')}. Only the settings you change apply to all of them.`;
   for (const input of $$('[data-shape]')) { input.value = first[input.dataset.shape]; showShapeRow(input); }
   $('#shapeMute').checked = first.mute;
@@ -331,13 +332,19 @@ function updateTools() {
     input.nextElementSibling.textContent = unit === '%' || unit === 'sense' ? pct(+input.value) : `${unit === 'dB' ? signed(+input.value, 1) : input.value} ${unit}`;
     setFill(input);
   }
-  const chosen = selectedNotes().length + chosenElsewhere().length;
+  const chosen = selectedNotes().length + chosenElsewhere().length, transposing = kind === 'transpose', unit = hasPercussion() ? 'hit' : 'note';
+  if (kind === 'tune') {
+    const hits = scopeNotes(), clear = hits.filter(n => n.rings != null).length;
+    $('#tuneHint').textContent = clear === hits.length ? 'Every hit here has a clear note.' : clear ? `${plural(clear, 'hit')} of ${hits.length} ${clear === 1 ? 'has' : 'have'} a clear note. The rest stay as they are.` : 'None of these hits has a clear note to tune.';
+  }
   $('#toolsInfo').textContent = key ? 'Sets the scale and tuning for issues, snapping and Song key fixes.'
     : arranging ? 'Makes the take longer or shorter. Notes, fixes and chords move with it.'
     : direct ? 'Decides what counts as an issue in this session. Your audio and fixes stay the same.'
-    : `Applies to ${chosen ? chosenSummary() : `the whole take (${plural(scopeNotes().length, 'note')})`}. ${chosenElsewhere().length ? 'It is saved on every track at once, and Undo takes it back.' : 'The result is a preview you can compare and undo.'}`;
+    : transposing ? `Moves everything in ${transposeRange().whole ? 'the whole recording' : rangeLabel(S.sel.a, S.sel.b)}. ${transposeRange().whole ? 'To move only a part, select it first.' : 'To move the whole recording, clear the selection first.'}`
+    : `Applies to ${chosen ? chosenSummary() : `the whole take (${plural(scopeNotes().length, unit)})`}. ${chosenElsewhere().length ? 'It is saved on every track at once, and Undo takes it back.' : 'The result is a preview you can compare and undo.'}`;
   $('#toolsReset').textContent = key ? 'Use detected' : direct ? 'Use defaults' : 'Reset these settings';
-  $('#toolsReset').hidden = arranging;
+  $('#toolsReset').hidden = arranging || transposing;
+  $('#toolsApply').disabled = kind === 'tune' && !scopeNotes().some(n => n.rings != null);
   $('#keyCentsRow').hidden = $('#keyTemperament').value !== 'custom';
   if (arranging) showArrange();
   $('#toolsApply').textContent = direct ? 'Apply' : 'Preview';
@@ -345,7 +352,7 @@ function updateTools() {
 $('#btnNoteTools').onclick = () => {
   if (!S.sess) return;
   const kind = $('#toolKind');
-  const allowed = hasPitchAnalysis() ? [...kind.options].map(option => option.value) : hasPercussion() ? ['level', 'quantize', 'arrange'] : ['arrange'];
+  const allowed = hasPitchAnalysis() ? [...kind.options].map(option => option.value).filter(value => !['tune', 'transpose'].includes(value)) : hasPercussion() ? ['level', 'quantize', 'tune', 'transpose', 'arrange'] : ['transpose', 'arrange'];
   for (const option of kind.options) option.hidden = option.disabled = !allowed.includes(option.value);
   if (!allowed.includes(kind.value)) kind.value = allowed[0];
   const { key } = S.sess;
@@ -360,11 +367,34 @@ $('#btnNoteTools').onclick = () => {
   $('#keyScale').value = Object.keys(SCALE_STEPS).find(name => sameEditState(SCALE_STEPS[name], steps)) ?? 'custom';
   showScale(key.scale_pcs);
   $('#keyReference').value = (440 * 2 ** ((key.offset || 0) / 1200)).toFixed(1);
+  showTranspose();
   updateTools();
   toolsDialog.showModal();
 };
 $('#toolsForm').oninput = $('#toolsForm').onchange = updateTools;
-const MACRO_KEYS = { level: ['gain_db'], quantize: ['dt_start', 'dt_end'], events: ['sibilant_db', 'breath_db'], vary: ['pitch', 'dt_start', 'dt_end'], harmony: ['pitch'] };
+// Percussion and mixed recordings: one transpose fix per range, so opening it again starts from what it has.
+function transposeRange() {
+  const { sel, sess } = S, whole = !hasSelection() || S.noteSelection.size > 0 || sel.a <= 0.01 && sel.b >= sess.duration - 0.01;
+  const [start, end] = whole ? [0, sess.duration] : [sel.a, sel.b];
+  const now = applyPreview(S.edits, S.preview).find(e => e.method === 'transpose' && Math.abs(e.start - start) < 0.005 && Math.abs(e.end - end) < 0.005);
+  return { whole, start, end, now };
+}
+function showTranspose() {
+  const cents = transposeRange().now?.transpose ?? 0, steps = Math.round(cents / 100);
+  $('#transposeSteps').value = steps;
+  $('#transposeCents').value = Math.round(cents - 100 * steps);
+}
+async function applyTranspose() {
+  const { start, end, now } = transposeRange(), transpose = clamp(100 * +$('#transposeSteps').value + +$('#transposeCents').value, -2400, 2400);
+  if (transpose === (now?.transpose ?? 0)) return toast(transpose ? 'It is already moved that far.' : 'Choose how far to move it first.');
+  if (!transpose) return removeEdit(now);
+  ensureAudio();
+  const { rating, skip, ...base } = now ?? { ...getKnobs(), strength: 1 };
+  const edit = { ...base, id: now?.id ?? `transpose-${Math.round(start * 1000)}-${Math.round(end * 1000)}`, method: 'transpose', targets: {}, transpose, start, end };
+  return showPreview(edit, applyPreview(S.preview, [edit]), { a: start, b: end });
+}
+const MACRO_KEYS = { level: ['gain_db'], quantize: ['dt_start', 'dt_end'], events: ['sibilant_db', 'breath_db'], vary: ['pitch', 'dt_start', 'dt_end'], harmony: ['pitch'], tune: ['pitch'] };
+NAMES.forEach((name, i) => $('#tuneNote').append(new Option(`Its nearest ${name}`, i)));
 async function setKey(body) {
   try {
     takeMusical(await api(`/api/session/${S.sess.sid}/key`, body));
@@ -394,6 +424,10 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
     toolsDialog.close();
     return applyArrange();
   }
+  if (kind === 'transpose') {
+    toolsDialog.close();
+    return applyTranspose();
+  }
   if (kind === 'detect') {
     toolsDialog.close();
     return saveSettings(Object.fromEntries($$('[data-setting]').map(input => [input.dataset.setting, +input.value])));
@@ -407,7 +441,7 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
   }
   try {
     const macro = {
-      kind, ids: notes.map(n => n.i), quiet: +$('#levelQuiet').value, loud: +$('#levelLoud').value,
+      kind, ids: notes.map(n => n.i), note: $('#tuneNote').value === '' ? null : +$('#tuneNote').value, quiet: +$('#levelQuiet').value, loud: +$('#levelLoud').value,
       strength: +$('#quantStrength').value, grid: $('#quantGrid').value, division: +$('#quantDivision').value,
       tempo: +$('#quantTempo').value || 120, first_beat: +$('#quantFirst').value || 0, cents: +$('#varyCents').value, ms: +$('#varyMs').value,
       track: kind === 'harmony' ? $('#harmonyTrack').value : kind === 'quantize' && $('#quantGrid').value === 'track' ? $('#quantTrack').value : null, steps: +$('#harmonySteps').value,
@@ -422,7 +456,7 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
       if (away.length) busy(false);
     }
     if (away.length) return await acrossTracks(away, { macro: { ...macro, edits: [] } }, Object.keys(shapes).length ? () => applyShapes(shapes) : null);
-    if (!Object.keys(shapes).length) return toast(kind === 'level' ? 'Select at least two notes to level them.' : kind === 'harmony' ? 'No notes sound together with that track.' : 'No notes are close enough to the grid.');
+    if (!Object.keys(shapes).length) return toast(kind === 'level' ? 'Select at least two notes to level them.' : kind === 'harmony' ? 'No notes sound together with that track.' : kind === 'tune' ? 'None of these hits has a clear note to tune.' : 'No notes are close enough to the grid.');
     return await applyShapes(shapes);
   } catch (error) {
     toast(error.message, 6000);

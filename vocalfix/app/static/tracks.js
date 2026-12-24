@@ -42,8 +42,8 @@ function stopTracks(p) { for (const { node } of p.tracks ?? []) { try { node.sto
 function padded(buffer) {
   const length = Math.ceil(S.sess.duration * buffer.sampleRate);
   if (buffer.length >= length) return buffer;
-  const out = S.ac.createBuffer(1, length, buffer.sampleRate);
-  out.getChannelData(0).set(buffer.getChannelData(0));
+  const out = S.ac.createBuffer(buffer.numberOfChannels, length, buffer.sampleRate);
+  for (let c = 0; c < buffer.numberOfChannels; c++) out.getChannelData(c).set(buffer.getChannelData(c));
   return out;
 }
 function toggleTracks(on = !S.hearAll) {

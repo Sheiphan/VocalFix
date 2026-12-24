@@ -334,10 +334,13 @@ function releaseTone() {
 // ------------------------------------------------------------------ export choices
 $('#exportOptions').addEventListener('toggle', () => {
   $('#expParts option[value=mix]').disabled = !S.backing.buf;
+  $('#expParts option[value=stems]').disabled = !hasPitchAnalysis();
+  if (!hasPitchAnalysis() && $('#expParts').value === 'stems') $('#expParts').value = 'take';
+  showFormat();
   if (!S.backing.buf && $('#expParts').value === 'mix') $('#expParts').value = 'take';
 });
-$('#expParts').onchange = () => {
-  $('.format').textContent = { take: 'Full take · WAV · 44.1 kHz · 24-bit', mix: 'Mix at the backing volume you set · stereo WAV · 24-bit', stems: 'Two lined-up WAVs in a ZIP · 24-bit' }[$('#expParts').value];
+const showFormat = $('#expParts').onchange = () => {
+  $('.format').textContent = { take: `Full take · ${S.sess?.channels === 2 ? 'stereo ' : ''}WAV · 44.1 kHz · 24-bit`, mix: 'Mix at the backing volume you set · stereo WAV · 24-bit', stems: 'Two lined-up WAVs in a ZIP · 24-bit' }[$('#expParts').value];
 };
 
 // ------------------------------------------------------------------ tempo changes and MIDI tempo maps

@@ -86,7 +86,7 @@ def session():
     y, f0 = syllables()
     n = len(f0)
     track = PitchTrack(times=np.arange(n) / 100, f0=f0, conf=np.ones(n), f0_swift=f0.copy(), uncertain=np.zeros(n, bool))
-    return SimpleNamespace(take=y, an=SimpleNamespace(track=track, notes=[]), orig=None)
+    return SimpleNamespace(source="vocal", take=y, an=SimpleNamespace(track=track, notes=[]), orig=None)
 
 
 def test_a_timing_only_edit_re_times_without_a_pitch_render(session, monkeypatch):

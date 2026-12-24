@@ -21,6 +21,7 @@ Use it to polish an isolated vocal, adjust individual notes, or compare a cover 
 - **Keep your expression** — adjust correction strength, vibrato, drift, note entry and exit; protect phrases you want to leave alone.
 - **Tone per note** — EQ any note or adjust its individual overtones, or match a dull note to the rest of the take.
 - **Timing edits** — pin syllables that are already in time and move the ones that need attention. You can edit timing on its own or alongside pitch.
+- **Drums and mixed recordings** — move, tune and shape individual hits, or retime and transpose a whole recording, in stereo.
 - **Listen before accepting** — compare the original and fixed take, review suggested fixes in batches, and check potential artifacts after rendering.
 - **Hear it in context** — add a backing track, set the tempo, bars and chords, and use a click while editing. Export your vocal, a mix, or separate voice and breath files.
 - **Doubles and harmonies** — keep several vocal tracks in one song, tighten them to the lead, build a harmony from it, edit notes on all of them at once, and export the mix or each track.

@@ -38,6 +38,25 @@ def load_audio(path, sr=44100):
     return y.astype(np.float32)
 
 
+def load_stereo(path, sr=44100):
+    """Both channels as (samples, 2), or None when the file is mono or its channels are the same."""
+    y, file_sr = sf.read(str(path), always_2d=True, dtype="float32")
+    if y.shape[1] != 2 or np.abs(y[:, 0] - y[:, 1]).max(initial=0) < 1e-4:
+        return None
+    if file_sr != sr:
+        y = librosa.resample(y, orig_sr=file_sr, target_sr=sr, axis=0)
+    return y.astype(np.float32)
+
+
+def mono(audio):
+    return audio if audio.ndim == 1 else audio.mean(axis=1)
+
+
+def across(gain, audio):
+    """A gain per sample, shaped to multiply audio with one or two channels."""
+    return gain if audio.ndim == 1 else gain[:, None]
+
+
 def hz_to_cents(f0):
     """MIDI cents (A4 = 6900). Unvoiced (<=0) -> nan."""
     f0 = np.asarray(f0, dtype=np.float64)

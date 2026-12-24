@@ -59,7 +59,10 @@ def audible(tracks):
 
 
 def place(audio, gain_db, pan):
-    """Mono to stereo at a level and position. Equal power, with the middle at full level."""
+    """A track in stereo at a level and position. Equal power, with the middle at full level. A track that is already
+    stereo keeps its image, and panning turns down the far side."""
+    if audio.ndim == 2:
+        return audio * (10 ** (gain_db / 20) * np.array([[min(1.0, 1 - pan), min(1.0, 1 + pan)]]))
     angle = (pan + 1) * np.pi / 4
     return audio[:, None] * (10 ** (gain_db / 20) * np.sqrt(2) * np.array([[np.cos(angle), np.sin(angle)]]))
 

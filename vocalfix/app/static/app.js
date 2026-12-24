@@ -485,6 +485,7 @@ function showSourceTools() {
   const vocal = hasPitchAnalysis(), hits = hasPercussion();
   $('#takeSource').value = S.sess.source ?? 'vocal';
   $$('[data-vocal-only], [data-tool=draw], [data-layer=scale], [data-layer=measured], [data-layer=events], #btnCenterPitch, #btnMidi, #tabLyrics, #pitchOptions, .target-group, [data-pick="orig"].file-pill').forEach(element => { element.hidden = !vocal; });
+  for (const row of $$('[data-hits-only]')) row.hidden = !hits;
   for (const name of ['vibrato', 'drift', 'entry', 'exit', 'formant', 'sibilant_db', 'breath_db']) {
     $(`[data-shape=${name}]`).closest('.shape-row').hidden = !vocal;
   }
@@ -493,6 +494,7 @@ function showSourceTools() {
   $('[data-note-op=octave]').closest('.shape-actions').hidden = !vocal;
   for (const selector of ['[data-layer=notes]', '[data-layer=details]', '[data-tool=notes]']) $(selector).hidden = !vocal && !hits;
   for (const option of $$('#selectBy option')) option.disabled = !vocal && ['pitch', 'off'].includes(option.value);
+  showFormat();
   $('#moveNotesLabel').textContent = hits ? 'Move hits' : 'Move notes';
   $('#notesLayerLabel').textContent = hits ? 'Hits' : 'Notes';
   $('#editorTitle').textContent = vocal ? 'Pitch editor' : 'Timing editor';
@@ -512,8 +514,9 @@ function renderMeta(d) {
   } else if (hasPercussion()) {
     chip('', [b(plural(d.notes.length, 'hit'))], 'Hits detected in the audio');
   } else {
-    chip('', [b('Mixed audio')], 'Edit timing on the whole recording');
+    chip('', [b('Mixed audio')], 'Edit timing and pitch on the whole recording');
   }
+  if (d.channels === 2) chip('', [b('Stereo')], 'Both channels are edited together and exported in stereo');
   chip('', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
   if (c) {
     const oct = c.octave_shift_c ? `, ${c.octave_shift_c > 0 ? '+' : ''}${c.octave_shift_c / 1200} octave` : '';
@@ -1806,9 +1809,9 @@ $('#loop').onchange = restartPlayback;
 const knobs = { strength: '#kStrength', timing: '#kTiming', humanize: '#kHumanize', transition_ms: '#kTransition', vibrato: '#kVibrato', drift: '#kDrift', entry: '#kEntry', exit: '#kExit' };
 const EXPRESSION = ['vibrato', 'drift', 'entry', 'exit'];
 const rangeLabel = (a, b) => `${fmt(a)} – ${fmt(b)}`;
-const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes', curve: 'Drawn line', center: 'Correct Pitch', timing: 'Timing', notes: 'Note shaping', paste: 'Pasted notes' };
+const methodLabel = { auto: 'Song key', original: 'Reference', manual: 'My notes', curve: 'Drawn line', center: 'Correct Pitch', timing: 'Timing', notes: 'Note shaping', paste: 'Pasted notes', transpose: 'Transpose' };
 const hasTiming = edit => !!edit?.anchors?.some(([a, b]) => Math.abs(a - b) >= 0.0005);
-const fixTitle = edit => edit.method === 'timing' ? 'Timing' : methodLabel[edit.method] + (hasTiming(edit) ? ' + timing' : '');
+const fixTitle = edit => edit.method === 'timing' ? 'Timing' : edit.method === 'notes' && hasPercussion() ? 'Hit shaping' : methodLabel[edit.method] + (hasTiming(edit) ? ' + timing' : '');
 const rendererLabel = { hifigan: 'HiFiGAN', 'td-psola': 'TD-PSOLA' };
 const sessionRenderers = () => S.sess?.renderers || ['hifigan'];
 const engineOf = edit => edit?.engine || 'hifigan';
@@ -1969,7 +1972,7 @@ function updateSel() {
   } else if (!S.preview.length) {
     const next = S.sess && nextOpenFlag();
     hint.replaceChildren(hasPitchAnalysis() ? 'Drag a note to change its pitch, or drag across the timeline to select a phrase.'
-      : hasPercussion() ? 'Drag a hit to move it in time.' : 'Use Timing to move sounds within the recording.');
+      : hasPercussion() ? 'Drag a hit to move it in time, or press ↑ and ↓ to change its pitch.' : 'Use Timing to move sounds, or Note tools to transpose.');
     if (next) {
       const go = el('button', 'btn sm next-issue');
       go.type = 'button';
@@ -2010,7 +2013,7 @@ function updateReview() {
   updateLive();
   renderBatch();
   renderChecks();
-  $('#reviewRenderers').hidden = !count || !hasPitchAnalysis() || sessionRenderers().length < 2 || S.preview.every(edit => edit.method === 'timing' || edit.method === 'paste');
+  $('#reviewRenderers').hidden = !count || !hasPitchAnalysis() || sessionRenderers().length < 2 || S.preview.every(edit => ['timing', 'paste', 'transpose'].includes(edit.method));
   for (const button of $$('[data-preview-renderer]')) {
     const active = button.dataset.previewRenderer === activeEngine;
     button.hidden = !sessionRenderers().includes(button.dataset.previewRenderer);
@@ -2022,7 +2025,7 @@ function updateReview() {
     $('#reviewTitle').textContent = count === 1 ? 'Preview ready' : `${count} fixes ready`;
     $('#reviewDetail').textContent = count === 1
       ? `${fixTitle(first)} · ${rangeLabel(first.start, first.end)}${first.centering ? ` · ${plural(first.centering.notes.length, 'eligible note')}` : !hasPitchAnalysis() || first.method === 'timing' || first.method === 'paste' ? '' : ' · ' + rendererLabel[activeEngine]}`
-      : `${rendererLabel[activeEngine]} · click a phrase to loop it, or play the whole take to hear every fix in context.`;
+      : `${hasPitchAnalysis() ? rendererLabel[activeEngine] + ' · c' : 'C'}lick a phrase to loop it, or play the whole take to hear every fix in context.`;
     $('#btnAccept .lbl').textContent = S.pending ? 'Updating…' : count === 1 ? 'Accept fix'
       : keep === count ? `Accept all ${count}` : keep ? `Accept ${keep} kept` : 'Nothing kept';
     $('#btnDiscard').firstChild.textContent = count === 1 ? 'Discard' : 'Discard all';
@@ -2312,7 +2315,7 @@ function updateLive() {
       (changing ? `Updating to ${timing == null ? 'new timing' : pct(timing)} · hearing ` : 'Hearing ') + (same ? pct(was[0]) : 'mixed timing'));
   }
   // a timing-only preview has no pitch to ease, so its Strength slider has nothing to do
-  const pitchless = scope.length && scope.every(edit => edit.method === 'timing' || edit.method === 'paste');
+  const pitchless = scope.length && scope.every(edit => ['timing', 'paste', 'transpose'].includes(edit.method));
   $('#live').hidden = !!pitchless;
   $('#review').classList.toggle('pitchless', !!pitchless);
   const heard = new Map(S.heard.map(edit => [edit.id, edit.strength]));
@@ -2454,9 +2457,9 @@ function renderChecks() {
       acts.append(button);
     };
     const edit = S.preview.find(e => e.id === c.edit_id);
-    if (edit && !['notes', 'paste'].includes(edit.method) && c.kind === 'abrupt') action('Smooth this join', 'Glide more slowly between notes and keep your own scoop into the note', () => smoothJoin(c, edit));
+    if (edit && !['notes', 'paste', 'transpose'].includes(edit.method) && c.kind === 'abrupt') action('Smooth this join', 'Glide more slowly between notes and keep your own scoop into the note', () => smoothJoin(c, edit));
     const here = edit && edit.method !== 'center' && spotStrength(edit, c);
-    if (edit && !['notes', 'paste'].includes(edit.method) && here > 0) action('Lower strength here', `Ease just this spot from ${pct(here)} to ${pct(Math.max(0, here - 0.2))}; the rest of the phrase stays at ${pct(edit.strength)}`, () => lowerHere(c, edit));
+    if (edit && !['notes', 'paste', 'transpose'].includes(edit.method) && here > 0) action('Lower strength here', `Ease just this spot from ${pct(here)} to ${pct(Math.max(0, here - 0.2))}; the rest of the phrase stays at ${pct(edit.strength)}`, () => lowerHere(c, edit));
     if (edit && batch) action('Keep original here', 'Skip the fix for this phrase so it plays as you sang it', () => { loopSpot(c); setSkip(edit.id, true); });
     const dismiss = el('button', 'icon-btn');
     dismiss.type = 'button'; dismiss.title = dismiss.ariaLabel = 'It sounds right: hide this';
@@ -2562,7 +2565,7 @@ async function showPreview(edit, preview, audition) {
   if (audition) {
     S.spot = null;
     S.sel = { a: edit.start, b: edit.end };
-    if (['center', 'notes', 'paste'].includes(edit.method)) S.selItem = S.editingId = S.selectionAnchor = null;
+    if (['center', 'notes', 'paste', 'transpose'].includes(edit.method)) S.selItem = S.editingId = S.selectionAnchor = null;
     else setKnobs(edit);
   }
   refreshAll();
@@ -3140,6 +3143,13 @@ function editSelect(edit) {
     S.clipFocus = edit.clips.at(-1).id;
     return draw();
   }
+  if (edit.method === 'transpose') {
+    chooseNotes([]);
+    selectRange(edit.start, edit.end, null, null, 0);
+    $('#toolKind').value = 'transpose';
+    $('#btnNoteTools').click();
+    return;
+  }
   if (edit.method === 'notes') {
     selectRange(edit.start, edit.end, null, null, 0);
     S.noteSelection = new Set(Object.keys(edit.shapes).map(Number));
@@ -3270,7 +3280,7 @@ function refreshLists() {
     ...edit, id: edit.id, sev: 'fix',
     title: fixTitle(edit),
     badges: edit.rating ? [[edit.rating > 0 ? 'fixed' : 'likely', edit.rating > 0 ? 'Good' : 'Needs work']] : [],
-    detail: edit.method === 'paste' ? plural(edit.clips.length, 'pasted part') : edit.method === 'notes' ? shapeSummary(edit) : edit.centering ? `${plural(edit.centering.notes.length, 'eligible note')} · ${pct(edit.strength)} center · ${pct(1 - edit.drift)} drift reduction`
+    detail: edit.method === 'transpose' ? `${semitones(edit.transpose)}${edit.end - edit.start > S.sess.duration - 0.02 ? ' · whole recording' : ''}` : edit.method === 'paste' ? plural(edit.clips.length, 'pasted part') : edit.method === 'notes' ? shapeSummary(edit) : edit.centering ? `${plural(edit.centering.notes.length, 'eligible note')} · ${pct(edit.strength)} center · ${pct(1 - edit.drift)} drift reduction`
       : (edit.method === 'timing' ? `${plural(edit.anchors.filter(([a, b]) => Math.abs(a - b) >= 0.0005).length, 'syllable')} moved · ${pct(edit.timing ?? 1)} timing`
       : `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength` + (hasTiming(edit) ? ` · ${pct(edit.timing ?? 1)} timing` : '')) +
       (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · notes' : ' · full curve') : '') +
@@ -3346,6 +3356,12 @@ function focusNote(direction = 0) {
 }
 
 function nudgeNote(cents) {
+  if (hasPercussion() && isNoteTool()) {
+    const hits = selectedNotes().length ? selectedNotes() : [focusNote()].filter(Boolean);
+    if (!hits.length) return;
+    chooseNotes(hits);
+    return editorAction('hit pitch', () => moveTogether(hits, { pitch: cents }))();
+  }
   if (!hasPitchAnalysis() || S.tool !== 'notes') return;
   const away = chosenElsewhere();
   if (away.length) {

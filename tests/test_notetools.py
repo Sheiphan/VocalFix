@@ -30,7 +30,7 @@ def take(monkeypatch):
     notes = [Note(a, b, c / 100, centre=c, vibrato_hz=5, uid=i) for i, (a, b, c) in
              enumerate(((0., 1., 5740.), (1., 2., 5920.), (2.2, 3.2, 6110.)))]
     monkeypatch.setattr(server, "RENDERERS", {"hifigan": lambda audio, times, f0, a, b: audio[a:b].copy()})
-    return SimpleNamespace(take=audio, orig=None, events=[], raw_f0=f0.copy(), beats=None, take_name="take.wav",
+    return SimpleNamespace(source="vocal", take=audio, orig=None, events=[], raw_f0=f0.copy(), beats=None, take_name="take.wav",
                            auto_notes=notes, an=SimpleNamespace(track=track, notes=notes,
                                                                 key={"offset": 0, "scale_pcs": [0, 2, 4, 5, 7, 9, 11]}))
 
