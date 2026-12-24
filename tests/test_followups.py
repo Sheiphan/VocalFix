@@ -35,7 +35,7 @@ def desktop_session(tmp_path, monkeypatch):
     folder.mkdir()
     (folder / "session.json").write_text(json.dumps({"take_name": "t.wav", "take_path": "input-take.wav",
                                                       "reference_name": None, "reference_path": None}))
-    s = SimpleNamespace(dir=folder, take=np.zeros(4410), beats=None)
+    s = SimpleNamespace(dir=folder, take=np.zeros(4410), beats=None, song=dict(server.songmod.DEFAULT))
     monkeypatch.setitem(server.SESSIONS, "sid", s)
     monkeypatch.setattr(server, "APP_DIR", tmp_path)
     monkeypatch.setattr(server, "LAST_SESSION", tmp_path / "last.json")
@@ -46,13 +46,14 @@ def desktop_session(tmp_path, monkeypatch):
 
 def test_backing_is_kept_with_the_session_and_restored_on_reopen(desktop_session):
     upload = UploadFile(file=io.BytesIO(b"RIFF....WAVE"), filename="Song Backing.WAV")
-    assert asyncio.run(server.set_backing("sid", upload)) == {"saved": True, "beats": None}   # not real audio: no beats
+    saved = asyncio.run(server.set_backing("sid", upload))
+    assert saved["saved"] and saved["song"]["grid"] is None        # not real audio: no beats
     assert (desktop_session / "backing.wav").read_bytes() == b"RIFF....WAVE"
     resumed = server.resume_desktop_session()
-    assert resumed["backing"] == {"name": "Song Backing.WAV", "url": "/api/session/sid/audio/backing.wav", "beats": None}
+    assert resumed["backing"] == {"name": "Song Backing.WAV", "url": "/api/session/sid/audio/backing.wav"}
     assert str(server.audio("sid", "backing.wav").path) == str(desktop_session / "backing.wav")
 
-    assert asyncio.run(server.set_backing("sid", None)) == {"saved": False, "beats": None}      # removing it forgets it
+    assert not asyncio.run(server.set_backing("sid", None))["saved"]      # removing it forgets it
     assert not list(desktop_session.glob("backing.*"))
     assert server.resume_desktop_session()["backing"] is None
 

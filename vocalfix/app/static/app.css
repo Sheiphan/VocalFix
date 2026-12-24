@@ -939,3 +939,17 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 #recordToggle.on .record-dot { border-radius: 2px; }
 #recordPlayback { width: 100%; margin-top: 8px; }
 #recordSettings { border: 0; padding: 0; margin: 0; }
+
+/* song setup, shortcut keys */
+.swatch.beats { background: #ffd166; opacity: .55; }
+#songChart { width: 100%; box-sizing: border-box; resize: vertical; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.field-pair { display: flex; gap: 6px; align-items: center; }
+.field-pair input { flex: 1; min-width: 0; }
+.key-button { padding: 2px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+.key-button:hover kbd, .key-button:focus-visible kbd, .shortcut-row.custom kbd { border-color: var(--accent, #ab7aff); color: #fff; }
+.note-dialog input[type=number], #songChart, #songRange { background: #0b0b13; border: 1px solid var(--line); color: inherit; padding: 6px 9px; border-radius: 2px; }
+.note-dialog input[type=number], #songRange { font: inherit; }
+.guide #guideText { flex: 1 1 260px; min-width: 0; }
+#pExport details label.chk { display: flex; }
+@media (max-height: 920px) and (min-width: 1081px) { .desk .guide:not(:has(.inline-link:not([hidden]))) { flex-wrap: nowrap; } }
+#noteSnap { width: 98px; }

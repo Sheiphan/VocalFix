@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=22">
+  <link rel="stylesheet" href="app.css?v=23">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -139,8 +139,8 @@
         <div class="mix" id="mixWrap" hidden>
           <label class="toggle" title="Play the backing track under Mine and Fixed (B)"><input class="sr-only" type="checkbox" id="mix" aria-label="Play with the backing track"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><span class="hide-md">Backing</span></label>
           <input type="range" id="mixGain" min="0" max="1" step="0.05" value="0.6" aria-label="Backing track volume" title="Backing track volume">
-          <label class="toggle" id="clickWrap" title="Play a click on the backing track's beats under Mine and Fixed (K)" hidden><input class="sr-only" type="checkbox" id="click" aria-label="Play a click track"><svg class="ico" aria-hidden="true"><use href="#i-metronome"/></svg><span class="hide-md" id="clickLabel">Click</span></label>
         </div>
+        <label class="toggle" id="clickWrap" title="Play a click on the beats under Mine and Fixed (K)" hidden><input class="sr-only" type="checkbox" id="click" aria-label="Play a click track"><svg class="ico" aria-hidden="true"><use href="#i-metronome"/></svg><span class="hide-md" id="clickLabel">Click</span></label>
         <div class="clock" aria-label="Playhead position"><span id="clockNow">0:00.00</span><span class="clock-dur" id="clockDur">/ 0:00.00</span></div>
       </div>
 
@@ -151,7 +151,8 @@
           <button class="seg-btn tool" type="button" data-tool="draw" title="Draw pitch: drag across the roll to sketch the pitch you want, then drag its points to refine it (G)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>Draw<kbd>G</kbd></button>
           <button class="seg-btn tool" type="button" data-tool="timing" title="Timing: click to pin a syllable that is in time, drag a pin left or right to move that syllable. Pins either side hold (T)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-timing"/></svg>Timing<kbd>T</kbd></button>
         </div>
-        <label class="note-snap" id="noteSnapWrap" title="Pitch grid for note dragging. Hold Shift for 1-cent steps."><svg class="ico" aria-hidden="true"><use href="#i-magnet"/></svg><select id="noteSnap" aria-label="Note pitch snap"><option value="chromatic">Chromatic</option><option value="key">Song key</option><option value="free">Free pitch</option></select></label>
+        <label class="note-snap" id="noteSnapWrap" title="Pitch grid for note dragging. Hold Shift for 1-cent steps."><svg class="ico" aria-hidden="true"><use href="#i-magnet"/></svg><select id="noteSnap" aria-label="Note pitch snap"><option value="chromatic">Chromatic</option><option value="key">Song key</option><option value="chord">Chords</option><option value="free">Free pitch</option></select></label>
+        <label class="toggle" id="auditionWrap" title="Hear the pitch while you drag a note"><input class="sr-only" type="checkbox" id="audition" aria-label="Hear the pitch while you drag a note"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4ZM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></label>
         <label class="toggle" id="snapWrap" title="Pull drawn points to semitones in your take's tuning. Hold Shift to place a point freely." hidden><input class="sr-only" type="checkbox" id="snap" aria-label="Snap drawn points to notes"><svg class="ico" aria-hidden="true"><use href="#i-magnet"/></svg><span class="hide-md" id="snapLabel">Snap</span></label>
         <label class="toggle" id="drawNoteWrap" title="Start on a visible note to keep the drawn pitch inside that note" hidden><input class="sr-only" type="checkbox" id="drawNote" aria-label="Draw inside one note"><span>Within note</span></label>
         <div class="seg zoom" role="group" aria-label="Timeline zoom">
@@ -179,6 +180,7 @@
         <span class="layer static" title="Timing pins: a pin that moved shows where the syllable was sung and where it will land"><i class="swatch timing"></i>Timing</span>
         <span class="layer static" title="The pitch the fix aims for"><i class="swatch fixed"></i>Target pitch</span>
         <button class="layer" type="button" data-layer="scale" aria-pressed="true" title="Shade the rows outside the song key, lined up with the session tuning"><i class="swatch scale"></i>Scale</button>
+        <button class="layer" type="button" data-layer="beats" aria-pressed="true" title="Bars and beats from Song setup"><i class="swatch beats"></i>Beats</button>
         <button class="layer" type="button" data-layer="events" aria-pressed="false" title="Sibilants (yellow) and breaths (blue) found in the take"><i class="swatch events"></i>Sibilants</button>
         <button class="layer" type="button" data-layer="measured" aria-pressed="false" title="Pitch tracked from the rendered preview, for checking what the renderer actually produced"><i class="swatch measured"></i>Rendered pitch</button>
         <span class="legend-tip hide-md">Scroll to pan · ⌘/Ctrl + scroll to zoom</span>
@@ -200,6 +202,7 @@
         <span id="selRange" class="sel-chip"></span>
         <button type="button" class="btn sm" id="btnCenterPitch" aria-haspopup="dialog" disabled><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg>Correct Pitch</button>
         <button type="button" class="btn sm" id="btnNoteTools" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>Note tools</button>
+        <button type="button" class="btn sm" id="btnSong" aria-haspopup="dialog" title="Tempo, bars and chords (Shift+T)"><svg class="ico" aria-hidden="true"><use href="#i-metronome"/></svg>Song setup</button>
         <button type="button" class="btn sm" id="zoomPhrase" title="Zoom to selection (Z). Press F to fit the whole take." hidden><svg class="ico" aria-hidden="true"><use href="#i-fit"/></svg>Zoom to phrase</button>
       </div>
 
@@ -361,7 +364,8 @@
       </div>
       <div class="format">Full take · WAV · 44.1 kHz · 24-bit</div>
       <details class="subpanel" id="exportOptions">
-        <summary>File name and folder</summary>
+        <summary>What to export, name and folder</summary>
+        <label>Export<select id="expParts"><option value="take">The fixed take</option><option value="mix">Mix with the backing track</option><option value="stems">Voice, and sibilants with breaths, as two files</option></select></label>
         <label>File name<input id="expName" placeholder="Uses the take name"></label>
         <label>Also save a copy to this folder<input id="expFolder" placeholder="e.g. ~/Music/My Project/Audio"></label>
         <label class="chk"><input type="checkbox" id="expRange"> Export only the selected range</label>
@@ -390,7 +394,8 @@
     <h2 id="shortcutTitle">Keyboard shortcuts</h2>
     <form method="dialog"><button class="icon-btn" aria-label="Close" autofocus><svg aria-hidden="true"><use href="#i-x"/></svg></button></form>
   </div>
-  <p class="hint">Space plays the selection with the last source you chose. Shortcuts pause while you type in a field.</p>
+  <p class="hint">Click a key to change it. Shortcuts pause while you type in a field. <button class="inline-link" type="button" id="resetKeys" hidden>Use the defaults</button></p>
+  <p class="hint" id="shortcutStatus" role="status"></p>
   <div id="shortcutList"></div>
 </dialog>
 <dialog id="centerDialog" aria-labelledby="centerTitle">
@@ -403,7 +408,7 @@
       <select id="centerScope"><option value="take">Whole take</option><option id="centerSelectionOption" value="selection">Selected range</option><option id="centerNotesOption" value="notes">Selected notes</option></select>
     </div>
     <div class="field-row"><label for="centerGrid">Target</label>
-      <select id="centerGrid"><option value="chromatic">Nearest semitone</option><option id="centerKeyOption" value="key">Song key</option></select>
+      <select id="centerGrid"><option value="chromatic">Nearest semitone</option><option id="centerKeyOption" value="key">Song key</option><option value="chord">Chords</option></select>
     </div>
     <div class="field-row"><label for="centerTuning">Tuning</label>
       <select id="centerTuning"><option value="a440">A440</option><option id="centerTakeTuning" value="take">Detected take tuning</option></select>
@@ -473,7 +478,7 @@
       <label class="knob"><span>Lower loud</span><input type="range" id="levelLoud" data-unit="%" min="0" max="1" step="0.05" value="0.5"><output></output></label>
     </div>
     <div data-tool-panel="quantize">
-      <div class="field-row"><label for="quantGrid">Grid</label><select id="quantGrid"><option value="beats">Backing track beats</option><option value="tempo">Tempo</option><option value="reference">Reference vocal</option></select></div>
+      <div class="field-row"><label for="quantGrid">Grid</label><select id="quantGrid"><option value="beats">Song beats</option><option value="tempo">Another tempo</option><option value="reference">Reference vocal</option></select></div>
       <div class="field-row" id="quantTempoRow"><label for="quantTempo">Tempo (BPM)</label><input id="quantTempo" type="number" min="30" max="300" step="0.1" value="120"></div>
       <div class="field-row" id="quantFirstRow"><label for="quantFirst">First beat (s)</label><input id="quantFirst" type="number" min="0" step="0.001" value="0"></div>
       <div class="field-row" id="quantDivisionRow"><label for="quantDivision">Snap to</label><select id="quantDivision"><option value="1">Beats</option><option value="2" selected>Half beats</option><option value="3">Triplets</option><option value="4">Quarter beats</option></select></div>
@@ -482,6 +487,8 @@
     <div data-tool-panel="events">
       <label class="knob"><span>Sibilants</span><input type="range" id="eventSibilant" data-unit="dB" min="-24" max="6" step="0.5" value="-4"><output></output></label>
       <label class="knob"><span>Breaths</span><input type="range" id="eventBreath" data-unit="dB" min="-40" max="6" step="0.5" value="-6"><output></output></label>
+      <p class="hint" id="markHint"></p>
+      <div class="shape-actions"><button class="btn sm" type="button" data-mark="sibilant">Sibilant</button><button class="btn sm" type="button" data-mark="breath">Breath</button><button class="btn sm" type="button" data-mark="none">Neither</button><button class="btn sm" type="button" data-mark="auto">As detected</button></div>
     </div>
     <div data-tool-panel="vary">
       <label class="knob"><span>Pitch</span><input type="range" id="varyCents" data-unit="¢" min="0" max="30" step="1" value="8"><output></output></label>
@@ -494,6 +501,26 @@
       <div class="field-row"><label for="keyReference">Concert A (Hz)</label><input id="keyReference" type="number" min="427" max="453" step="0.1"></div>
     </div>
     <div class="center-actions"><button class="btn sm" type="button" id="toolsReset">Reset</button><button class="btn primary" type="submit" id="toolsApply">Preview</button></div>
+  </form>
+</dialog>
+<dialog id="songDialog" class="note-dialog" aria-labelledby="songTitle">
+  <div class="shortcut-heading"><h2 id="songTitle">Song setup</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
+  <form id="songForm">
+    <h3>Bars and beats</h3>
+    <div class="field-row"><label for="songSource">Beats from</label><select id="songSource"><option value="backing">Backing track</option><option value="tempo">A set tempo</option><option value="off">Off</option></select></div>
+    <div data-song="tempo">
+      <div class="field-row"><label for="songTempo">Tempo (BPM)</label><span class="field-pair"><input id="songTempo" type="number" min="30" max="300" step="any" required><button class="btn sm" type="button" id="songTap" title="Tap along to set the tempo">Tap</button></span></div>
+      <div class="field-row"><label for="songFirst">Bar 1 starts at (s)</label><span class="field-pair"><input id="songFirst" type="number" min="0" step="any" required><button class="btn sm" type="button" id="songHere">Playhead</button></span></div>
+    </div>
+    <div class="field-row" data-song="backing"><label for="songDownbeat">Bar 1 starts on beat</label><input id="songDownbeat" type="number" min="1" max="12" required></div>
+    <div class="field-row"><label for="songMeter">Beats per bar</label><input id="songMeter" type="number" min="1" max="12" required></div>
+    <h3>Chords</h3>
+    <textarea id="songChart" rows="4" spellcheck="false" aria-label="Chords, one bar at a time" placeholder="Am | F | C G | N"></textarea>
+    <p class="hint">One bar between each | from bar 1. Two chords share a bar, a dot holds the last chord, N is no chord.</p>
+    <div class="field-row" id="songRangeRow"><label for="songRange" id="songRangeLabel"></label><input id="songRange" maxlength="16" spellcheck="false" placeholder="Am, or N for none"></div>
+    <label class="chk"><input type="checkbox" id="songGuide"> Play the chords under the take</label>
+    <p class="hint" id="songStatus" role="status"></p>
+    <div class="center-actions"><button class="btn sm" type="button" id="songDetect">Find in backing</button><button class="btn primary" type="submit">Save</button></div>
   </form>
 </dialog>
 <dialog id="sessionsDialog" class="note-dialog" aria-labelledby="sessionsTitle">
@@ -518,8 +545,9 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=33"></script>
-<script src="notetools.js?v=3"></script>
+<script src="app.js?v=34"></script>
+<script src="notetools.js?v=5"></script>
+<script src="song.js?v=1"></script>
 <script src="library.js?v=1"></script>
 </body>
 </html>

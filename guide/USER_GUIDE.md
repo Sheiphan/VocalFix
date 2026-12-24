@@ -151,7 +151,7 @@ Going back to a strength you've already heard is instant: VocalFix keeps your la
 ## Center pitch across the take
 
 1. Click **Correct Pitch** in the pitch correction panel. Choose **Whole take**, **Selected range**, or **Selected notes**. To supply a selection, drag out a time range or Shift-click the note blocks before opening Correct Pitch.
-2. Set **Pitch center** to choose how far notes move toward the nearest semitone. Choose **Song key** to target scale notes instead. **A440** corrects to standard tuning. **Detected take tuning** keeps the tuning offset measured in the recording.
+2. Set **Pitch center** to choose how far notes move toward the nearest semitone. Choose **Song key** to target scale notes, or **Chords** to target the notes of the chord playing at that moment. Chords at 100% flattens passing notes, so use it on selected notes rather than the whole take. **A440** corrects to standard tuning. **Detected take tuning** keeps the tuning offset measured in the recording.
 3. Set **Drift reduction** independently to reduce slow pitch wander while keeping vibrato and scoops.
 4. Click **Preview correction** to listen, then **Accept fix** to keep it or **Discard** to revert. Reopen **Correct Pitch settings** to revise the same pass.
 
@@ -171,11 +171,11 @@ To move several notes together, **Shift**-click their note blocks, or drag acros
 
 For a precise target, select a note and open **Note inspector**. Enter a note name with optional cents, such as `A3 +25c`, or a frequency, such as `220 Hz`. Use **Relative cents** to shift the selected notes by the same amount. Click **Preview pitch** to listen. At 100% Strength the correction uses the full requested shift.
 
-The note snap menu offers **Chromatic**, **Song key**, and **Free pitch**. The two grids use your take's detected tuning. **Center on grid** in the inspector centers each selected note on the active grid and previews it. With **Free pitch** selected, the button uses the chromatic grid.
+The note snap menu offers **Chromatic**, **Song key**, **Chords** (once you have entered some), and **Free pitch**. The grids use your take's detected tuning. **Center on grid** in the inspector centers each selected note on the active grid and previews it. With **Free pitch** selected, the button uses the chromatic grid. You hear the pitch as you drag a note; the speaker button in the toolbar turns that off.
 
 ## Shape, split and time individual notes
 
-**Select notes.** In **Move notes** (N), drag a box around notes, click a pitch on the left ruler, or use the **Select notes…** menu (same pitch, off key, quiet, short and more).
+**Select notes.** In **Move notes** (N), drag a box around notes, **Alt**-drag to paint over them, click a pitch on the left ruler, or use the **Select notes…** menu (same pitch, off key, quiet, short and more).
 
 **Timing and length.** In **Move notes**, drag a note sideways to move it, or drag an edge to change its length. A note that touches its neighbour shares that boundary, so both follow. Hold **Shift** to ignore beat snapping.
 
@@ -200,12 +200,12 @@ Each changed setting has its own reset. With several notes selected, only the se
 | Tool | What it does |
 | --- | --- |
 | Level the volume | Raises quiet notes and lowers loud ones, separately |
-| Quantize timing | Moves notes toward the backing track's beats, a tempo, or the reference vocal |
-| Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants** |
+| Quantize timing | Moves notes toward the song's beats, another tempo, or the reference vocal |
+| Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants**. To correct the detection, select the sound first, then mark it as a sibilant, a breath or neither |
 | Vary for a double | Adds small random pitch and timing changes |
 | Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key |
 
-Under **Export → File name and folder** you can also export only the selected range, or the notes as MIDI.
+Under **Export → What to export, name and folder** you can also export only the selected range, or the notes as MIDI.
 
 ## Draw the pitch you want
 
@@ -358,7 +358,7 @@ Select a pin with **Timing**, then choose **Remove pin** or press **Backspace**.
 
 ## Backing track, beat grid and click
 
-Add a backing track to judge a fix in the mix. Click **Add backing** at the top (or drop a file on it). It plays under **Mine** and **Fixed** on the same timeline as your take. It isn't used for analysis and is never exported.
+Add a backing track to judge a fix in the mix. Click **Add backing** at the top (or drop a file on it). It plays under **Mine** and **Fixed** on the same timeline as your take. It isn't used to analyse your take, and is only exported if you choose a mix.
 
 ![Backing and Click in the transport, with the backing level slider](images/35-backing-click.png)
 
@@ -370,6 +370,15 @@ Add a backing track to judge a fix in the mix. Click **Add backing** at the top 
 ![Beat lines on the timeline with the Timing tool](images/36-beat-grid.png)
 
 The backing doesn't play under **Reference**, which runs on its own time-stretched clock.
+
+### Song setup: tempo, bars and chords
+
+Click **Song setup** (Shift+T).
+
+- **Beats from:** the backing track, or a tempo you type or tap. Say where bar 1 starts and how many beats a bar has. The ruler then counts bars, and the click, snapping, quantizing and MIDI export follow them.
+- **Chords:** type one bar between each `|`, such as `Fm | G# | C#maj7 | A#m`. Two chords in a cell share the bar, a dot holds the last chord, and `N` means no chord. To set a chord for an exact range, select the range first.
+- **Find in backing** suggests major, minor and seventh chords. It needs a backing track with instruments; a solo vocal doesn't contain chords. Check the result by ear.
+- **Play the chords under the take** (J) gives you a guide while you edit. Click a chord above the roll to hear it.
 
 ## Match a reference vocal (covers)
 
@@ -407,12 +416,12 @@ Accepted fixes are listed under **Fixes**. Each one shows its target, renderer, 
 
 ![The Export panel with a file name and a DAW folder](images/23-export.png)
 
-1. Optional: open **File name and folder**. Give the file a name, or enter your DAW project's audio folder to save a copy there as well. VocalFix never overwrites a file: it adds a number instead.
+1. Optional: open **What to export, name and folder**. Choose the fixed take, a mix with the backing track, or your voice and its sibilants and breaths as two files. Give the file a name, or enter your DAW project's audio folder to save a copy there as well. VocalFix never overwrites a file: it adds a number instead.
 2. Click **Export WAV** (E focuses it).
 
 ![After export: the file name and Download again](images/24-exported.png)
 
-The export is the whole take with every accepted fix, as a mono 44.1 kHz 24-bit WAV. It starts at the same point as your original take, so it lines up when you drop it into your DAW. A preview you haven't accepted is not included.
+The standard export is the whole take with every accepted fix, as a mono 44.1 kHz 24-bit WAV. It starts at the same point as your original take, so it lines up when you drop it into your DAW. A preview you haven't accepted is not included.
 
 ## Feedback, sessions and the Mac app
 
@@ -425,7 +434,7 @@ The export is the whole take with every accepted fix, as a mono 44.1 kHz 24-bit 
 
 Use **Undo** in the editor header, or press **Cmd+Z** on Mac or **Ctrl+Z** on Windows and Linux. Undo restores edits within the active session, including accepted fixes and their previews.
 
-Press **?** or click **Shortcuts** to see them in the app.
+Press **?** or click **Shortcuts** to see them in the app. Click a key there to change it. If another command uses that key, the two swap. The tables below list the defaults.
 
 ![The shortcuts window](images/25-shortcuts.png)
 
@@ -439,7 +448,8 @@ Press **?** or click **Shortcuts** to see them in the app.
 | `3` | Listen to the preview or fixed take |
 | `L` | Toggle loop |
 | `B` | Play with or without the backing track |
-| `K` | Click track on the backing beats |
+| `K` | Click track on the beats |
+| `J` | Play the chords under the take |
 | `Esc` | Stop, or clear the selection |
 
 **Files and export**
@@ -455,6 +465,7 @@ Press **?** or click **Shortcuts** to see them in the app.
 
 | Key | What it does |
 | --- | --- |
+| `Shift` + `T` | Song setup: tempo, bars and chords |
 | `S` | Select tool |
 | `N` | Move notes tool |
 | `G` | Draw pitch tool |
