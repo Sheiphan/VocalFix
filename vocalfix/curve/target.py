@@ -7,7 +7,7 @@ For each note inside a repair region:
 Extra for notes flagged late_landing (when fix_landing is on):
   the approach (scoop) is shortened: it starts where I started, then decays to the note
   within `transition_ms` instead of the slow original approach.
-The note-to-note shift is smoothed over `transition_ms` so corrections fade in and out.
+Note-to-note offsets glide across boundaries. The singer's pitch contour is the starting point.
 Outside the region the pitch line is untouched.
 
 Expression (optional, per edit; 1 keeps it as sung):
@@ -29,13 +29,58 @@ from vocalfix import core
 from vocalfix.analysis.notes import _fill_gaps, _movavg
 
 
-def _raised_cosine_smooth(x, n):
-    if n < 2:
-        return x
-    k = np.hanning(n)
-    k /= k.sum()
-    pad = n // 2
-    return np.convolve(np.pad(x, (pad, n - 1 - pad), mode="edge"), k, mode="valid")
+def _fade(frames):
+    return 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, frames))
+
+
+def _glide_frames(change, minimum):
+    # A longer ramp for larger moves, capped at 250 ms before the note lengths are taken into account.
+    return max(minimum, min(round(0.25 / core.FRAME_S), int(np.ceil(change / 12)) + 1))
+
+
+def glide_joins(offsets, voiced, groups, transition_ms, *, keep_unedited=False, joins=None):
+    """Ease changes in pitch *correction* at note or edit boundaries.
+
+    A wider glide softens larger shifts. Leave breaths alone and keep the
+    middle of each note or edit available for its full correction.
+    transition_ms can be a single setting or an array of per-frame settings.
+    With keep_unedited, negative group IDs are outside the edit and hold.
+    joins maps a note's first frame to its own transition in ms. Zero is a hard separation.
+    """
+    out = offsets.copy()
+    boundaries = np.flatnonzero((groups[1:] != groups[:-1]) | (voiced[1:] != voiced[:-1])) + 1
+    edges = np.r_[0, boundaries, len(offsets)]
+    glide = np.broadcast_to(transition_ms, offsets.shape)
+    for lo, at, hi in zip(edges, edges[1:], edges[2:]):
+        if not (voiced[at - 1] and voiced[at]):
+            continue
+        change = abs(offsets[at] - offsets[at - 1])
+        if change < 1:
+            continue
+        own = next((joins[k] for k in (at, at - 1, at + 1) if k in joins), None) if joins else None
+        if own == 0:
+            continue
+        if own is not None:
+            frames = max(2, round(own / (1000 * core.FRAME_S)))
+        else:
+            minimum = max(2, round(max(glide[at - 1], glide[at]) / (1000 * core.FRAME_S)))
+            frames = _glide_frames(change, minimum)
+        if keep_unedited and groups[at - 1] < 0:
+            right = min(frames, (hi - at + 1) // 2)
+            out[at:at + right] = offsets[at:at + right] * _fade(right)
+        elif keep_unedited and groups[at] < 0:
+            left = min(frames, (at - lo + 1) // 2)
+            out[at - left:at] = offsets[at - left:at] * _fade(left)[::-1]
+        else:
+            left = min(frames // 2, (at - lo + 1) // 2)
+            right = min((frames + 1) // 2, (hi - at + 1) // 2)
+            before, after = slice(at - left, at), slice(at, at + right)
+            w = _fade(left + right)
+            # Crossfade the two sides using their edge values. Keep correction movement already
+            # present on each side, such as a drawn bend or a shaped note entry.
+            out[before] = offsets[before] + w[:left] * (offsets[at] - offsets[before])
+            out[after] = offsets[at - 1] + w[left:] * (offsets[after] - offsets[at - 1])
+    return out
 
 
 EXPRESSION_DEFAULT = {"drift": 1.0, "vibrato": 1.0, "entry": 1.0, "exit": 1.0}
@@ -90,7 +135,7 @@ def shape_expression(dev, cents, notes, cfg, expression, tol_c=25, fade_s=0.03, 
     return out
 
 
-def build(track, notes, regions, cfg, targets=None, fix_landing=True, expression=None):
+def build(track, notes, regions, cfg, targets=None, fix_landing=False, expression=None):
     """track: PitchTrack (10 ms). notes: analysed notes. regions: list of (start, end) seconds.
     targets: optional {note_index: target_cents} overriding note.target (cover mode).
     Returns new f0 (Hz) on the track grid."""
@@ -114,14 +159,20 @@ def build(track, notes, regions, cfg, targets=None, fix_landing=True, expression
             continue
         shift[i0:i1] = rc["strength"] * (tgt - note.centre)
         if fix_landing and "late_landing" in note.flags and np.isfinite(note.landing_s):
-            L = int(note.landing_s * fs)
+            L = min(i1 - i0, int(note.landing_s * fs))
             tau = max(1.0, rc["transition_ms"] / 1000 * fs / 2.3)
             t = np.arange(L)
             a = np.exp(-t / tau)                       # 1 -> 0 within ~transition_ms
-            landing_fix[i0:i0 + L] = rc["strength"] * (1 - a)
+            amount = rc["strength"] * (1 - a)
+            tail = min(L, max(2, round(rc["transition_ms"] * fs / 1000)))
+            if tail:
+                amount[-tail:] *= _fade(tail)[::-1]
+            landing_fix[i0:i0 + L] = amount
             body_dev_mask[i0:i0 + L] = 0               # the replacement for the scoop is the steady note
 
-    shift = _raised_cosine_smooth(shift, int(rc["transition_ms"] / 1000 * fs))
+    voiced = np.isfinite(cents)
+    own = {round(n.start * fs): n.glide for n in notes if getattr(n, "glide", None) is not None}
+    shift = glide_joins(shift, voiced, shift, rc["transition_ms"], joins=own)
     centre_line = np.zeros(n)
     for note in notes:
         i0, i1 = int(round(note.start * fs)), min(n, int(round(note.end * fs)))
@@ -130,14 +181,14 @@ def build(track, notes, regions, cfg, targets=None, fix_landing=True, expression
     # frames between notes: use own pitch as centre (deviation 0)
     no_note = centre_line == 0
     centre_line[no_note] = np.where(np.isfinite(cents[no_note]), cents[no_note], 0)
-    dev = np.where(np.isfinite(cents), cents - centre_line, 0.0)
-    dev = shape_expression(dev, cents, notes, cfg, expression)
-    dev_scoop_removed = dev * body_dev_mask
-    dev_new = (1 - landing_fix) * dev + landing_fix * dev_scoop_removed
-    new = centre_line + shift + rc["humanize"] * dev_new
+    sung_dev = np.where(voiced, cents - centre_line, 0.0)
+    dev = shape_expression(sung_dev, cents, notes, cfg, expression)
+    expression_shift = rc["strength"] * (rc["humanize"] * dev - sung_dev)
+    scoop_shift = landing_fix * (body_dev_mask - 1) * rc["humanize"] * dev
+    new = cents + shift + expression_shift + scoop_shift
 
     out = cents.copy()
-    sel = in_region & np.isfinite(cents)
+    sel = in_region & voiced
     out[sel] = new[sel]
     return core.cents_to_hz(out)
 
@@ -148,7 +199,8 @@ def _fast_movement(cents, notes, cfg, fs, limit_c=40):
     cancels the vibrato exactly, as in analysis.notes.decompose). Scoops, drift and note jumps stay out."""
     dc = cfg["decompose"]
     dev = np.zeros(len(cents))
-    for note in notes or []:
+    groups = np.full(len(cents), -1, dtype=int)
+    for index, note in enumerate(notes or []):
         i0, i1 = int(round(note.start * fs)), min(len(cents), int(round(note.end * fs)))
         if i1 - i0 < 4:
             continue
@@ -161,7 +213,8 @@ def _fast_movement(cents, notes, cfg, fs, limit_c=40):
         win = fs / note.vibrato_hz if note.vibrato_hz > 0 else dc["drift_window_s"] * fs
         part = seg - _movavg(seg, int(round(win)))
         dev[i0:i1] = np.where(np.isfinite(cents[i0:i1]), np.clip(part, -limit_c, limit_c), 0.0)
-    return dev
+        groups[i0:i1] = index
+    return glide_joins(dev, np.isfinite(cents), groups, cfg["repair"]["transition_ms"])
 
 
 def line_from_points(points, times):
@@ -176,45 +229,43 @@ def line_from_points(points, times):
     return PchipInterpolator(t, c, extrapolate=False)(times)
 
 
-def _ease(n, frames):
-    """Raised-cosine ramp 0 -> 1 over `frames` frames (excluding both ends)."""
-    return 0.5 - 0.5 * np.cos(np.pi * np.arange(1, frames + 1) / (frames + 1)) if frames > 0 else np.zeros(0)
-
-
-def from_curves(track, curves, cfg, notes=None, anchor_s=0.04, ease_c_per_s=2000):
+def from_curves(track, curves, cfg, notes=None, bounds=None):
     """Target pitch that follows drawn lines. curves: list of point lists [[t, cents], ...]. Returns f0 (Hz).
-    Each end eases in from the sung pitch over at least `anchor_s`, longer for a bigger jump (about
-    `ease_c_per_s`), so a redraw joins the phrase instead of snapping to it."""
+    Glide blends the line into the take at its first and last voiced frames and on either side of a breath.
+    Keep the middle of each voiced span available for the full correction."""
     rc = cfg["repair"]
     fs = 1 / core.FRAME_S
     cents = core.hz_to_cents(track.f0)
     n = len(cents)
-    dev = _fast_movement(cents, notes, cfg, fs)
+    minimum = max(2, round(rc["transition_ms"] * fs / 1000))
+    expression = rc["humanize"] * rc.get("vibrato", 1.0)
+    dev = _fast_movement(cents, notes, cfg, fs) if expression and notes else np.zeros(n)
     out = cents.copy()
-    for points in curves:
+    for index, points in enumerate(curves):
         if len(points) < 2:
             continue
         t0, t1 = min(p[0] for p in points), max(p[0] for p in points)
+        if bounds and index < len(bounds) and bounds[index] is not None:
+            a, b = bounds[index]
+            t0, t1 = max(t0, a), min(t1, b)
         i0, i1 = max(0, int(np.ceil(t0 * fs))), min(n, int(np.floor(t1 * fs)) + 1)
         if i1 - i0 < 2:
             continue
         line = line_from_points(points, np.arange(i0, i1) / fs)
         sung = cents[i0:i1]
-        wanted = line + rc["humanize"] * rc.get("vibrato", 1.0) * dev[i0:i1]
-        target = sung + rc["strength"] * (wanted - sung)
-        gap = np.abs(target - sung)
-        voiced = np.flatnonzero(np.isfinite(gap))
-        w = np.ones(i1 - i0)
-        if len(voiced):
-            longest = (i1 - i0) // 3
-            for at, flip in ((voiced[0], False), (voiced[-1], True)):
-                frames = min(longest, max(int(round(anchor_s * fs)), int(np.ceil(gap[at] / ease_c_per_s * fs))))
-                ramp = _ease(i1 - i0, frames)
-                if flip:
-                    w[len(w) - frames:] = np.minimum(w[len(w) - frames:], ramp[::-1])
-                else:
-                    w[:frames] = np.minimum(w[:frames], ramp)
-        blended = sung + w * (target - sung)
-        sel = np.isfinite(sung) & np.isfinite(blended)
-        out[i0:i1][sel] = blended[sel]
+        correction = rc["strength"] * (line + expression * dev[i0:i1] - sung)
+        voiced = np.flatnonzero(np.isfinite(correction))
+        # Brief tracking gaps shouldn't create a new attack. Longer gaps are separate voiced spans.
+        spans = np.split(voiced, np.flatnonzero(np.diff(voiced) > round(0.05 * fs)) + 1)
+        for span in spans:
+            if not len(span):
+                continue
+            a, b = span[0], span[-1] + 1
+            limit = (b - a) // 3
+            if limit:
+                left = min(limit, _glide_frames(abs(correction[a]), minimum))
+                right = min(limit, _glide_frames(abs(correction[b - 1]), minimum))
+                correction[a:a + left] *= _fade(left)
+                correction[b - right:b] *= _fade(right)[::-1]
+        out[i0 + voiced] = sung[voiced] + correction[voiced]
     return core.cents_to_hz(out)

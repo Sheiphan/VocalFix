@@ -48,7 +48,10 @@ def main():
     ap.add_argument("--strength", type=float)
     ap.add_argument("--humanize", type=float)
     ap.add_argument("--transition-ms", type=float)
-    ap.add_argument("--no-landing-fix", action="store_true")
+    landing = ap.add_mutually_exclusive_group()
+    landing.add_argument("--fix-landing", action="store_true", help="shorten slow scoops into notes")
+    landing.add_argument("--no-landing-fix", dest="fix_landing", action="store_false", help=argparse.SUPPRESS)
+    ap.set_defaults(fix_landing=False)
     ap.add_argument("--out", default=str(ROOT / "outputs/repair"))
     ap.add_argument("--tag", default="fixed", help="output name suffix")
     a = ap.parse_args()
@@ -72,7 +75,7 @@ def main():
         chosen = [f for f in an.flags if (f.id in ids if ids else f.kind != "uncertain")]
         regions = [(f.start, f.end) for f in chosen]
     regions = merge(regions)
-    f0_new = targetmod.build(an.track, an.notes, regions, cfg, fix_landing=not a.no_landing_fix)
+    f0_new = targetmod.build(an.track, an.notes, regions, cfg, fix_landing=a.fix_landing)
     t1 = time.time()
     fixed, rep = hifigan_engine.repair(y, an.track, f0_new, regions, cfg)
     t2 = time.time()

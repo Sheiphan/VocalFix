@@ -15,11 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL_DIR = Path(os.environ.get("VOCALFIX_MODELS_DIR", ROOT / "models")).expanduser()
 
 
-def sources(with_soulx=False, with_lyrics=False):
+def sources(with_lyrics=False):
     manifest = json.loads(Path(__file__).with_name("models.json").read_text())
     groups = ["base"]
-    if with_soulx:
-        groups.append("soulx")
     if with_lyrics:
         groups.append("lyrics")
     return [source for group in groups for source in manifest[group]]
@@ -82,13 +80,12 @@ def install(source, directory, check):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=Path, default=MODEL_DIR, help="model directory")
-    parser.add_argument("--with-soulx", action="store_true", help="include experimental SoulX-Singer")
     parser.add_argument("--with-lyrics", action="store_true", help="include the multilingual word timing model")
     parser.add_argument("--check", action="store_true", help="verify local files offline")
     args = parser.parse_args()
     directory = args.dir.expanduser()
     try:
-        for source in sources(args.with_soulx, args.with_lyrics):
+        for source in sources(args.with_lyrics):
             install(source, directory, args.check)
     except (OSError, ValueError, BadZipFile) as error:
         parser.exit(1, f"Model setup failed: {error}\n")

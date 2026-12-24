@@ -46,7 +46,7 @@ flags:
 repair:
   strength: 0.8                 # 0..1 how far to the target note (80% keeps some of the singer's own pitch)
   humanize: 1.0                 # 0..1 how much of my own movement (drift, vibrato, scoops) to keep
-  transition_ms: 60             # how fast the correction fades in/out at note changes (retune speed)
+  transition_ms: 90             # how gradually correction fades at note changes and drawn-line edges
   vibrato: 1.0                  # scale my vibrato (0 removes, 1 keeps)
   context_s: 0.30               # rendered around the region, then discarded
   crossfade_ms: 30

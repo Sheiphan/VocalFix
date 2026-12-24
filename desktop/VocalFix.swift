@@ -204,6 +204,14 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
         }
     }
 
+    // macOS asks for microphone access itself. The page is our own local editor, so WebKit needn't ask again.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let local = origin.host == engineURL?.host && origin.port == engineURL?.port
+        decisionHandler(local && type == .microphone ? .grant : .deny)
+    }
+
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
@@ -238,23 +246,24 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedFilename
-        panel.allowedContentTypes = [UTType(filenameExtension: "wav") ?? .audio]
+        let suffix = (suggestedFilename as NSString).pathExtension
+        panel.allowedContentTypes = [UTType(filenameExtension: suffix.isEmpty ? "wav" : suffix) ?? .audio]
         guard let window else { completionHandler(nil); return }
         panel.beginSheetModal(for: window) { choice in
             guard choice == .OK, let destination = panel.url else { completionHandler(nil); return }
             // WebKit requires a new file. Save under a temporary name until the download finishes.
-            let temporary = destination.deletingLastPathComponent().appendingPathComponent(".vocalfix-\(UUID().uuidString).wav")
+            let temporary = destination.deletingLastPathComponent().appendingPathComponent(".vocalfix-\(UUID().uuidString).\(destination.pathExtension)")
             self.destinations[ObjectIdentifier(download)] = destination
-            self.temporaryWAVs[ObjectIdentifier(download)] = temporary
+            self.temporaryFiles[ObjectIdentifier(download)] = temporary
             completionHandler(temporary)
         }
     }
 
-    private var temporaryWAVs: [ObjectIdentifier: URL] = [:]
+    private var temporaryFiles: [ObjectIdentifier: URL] = [:]
 
     func downloadDidFinish(_ download: WKDownload) {
         let key = ObjectIdentifier(download)
-        guard let temp = temporaryWAVs.removeValue(forKey: key),
+        guard let temp = temporaryFiles.removeValue(forKey: key),
               let destination = destinations.removeValue(forKey: key) else { return }
         do {
             if files.fileExists(atPath: destination.path) {
@@ -264,16 +273,16 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
             }
         } catch {
             try? files.removeItem(at: temp)
-            showFailure("Could not save the downloaded WAV.", error.localizedDescription)
+            showFailure("Could not save the exported file.", error.localizedDescription)
         }
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         let key = ObjectIdentifier(download)
         destinations.removeValue(forKey: key)
-        if let temporary = temporaryWAVs.removeValue(forKey: key) { try? files.removeItem(at: temporary) }
+        if let temporary = temporaryFiles.removeValue(forKey: key) { try? files.removeItem(at: temporary) }
         if (error as NSError).code != NSURLErrorCancelled {
-            showFailure("Could not download the WAV.", error.localizedDescription)
+            showFailure("Could not download the exported file.", error.localizedDescription)
         }
     }
 }

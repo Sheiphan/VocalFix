@@ -32,6 +32,10 @@ class Note:
     target: float = np.nan           # cents of the note it should be (set by key/flags)
     landing_s: float = np.nan        # time to get within tolerance of target
     flags: list = field(default_factory=list)
+    uid: int | None = None           # persistent id; None means its position in the detected list
+    octave: int = 0                  # the singer's octave correction of the detected pitch
+    glide: float | None = None       # ms into this note from the one before; 0 = hard separation, None = automatic
+    edited: bool = False             # boundaries or octave changed by hand
 
     @property
     def duration(self):

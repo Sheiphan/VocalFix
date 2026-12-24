@@ -17,6 +17,7 @@ __pycache__/
 /CLAUDE.md
 /docs/
 /research/
+/guide/MELODYNE_FEATURE_AUDIT.md
 /third_party_src/
 .env
 .env.*
