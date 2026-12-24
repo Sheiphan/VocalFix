@@ -95,6 +95,7 @@ function noteEdge(note, x) {
 }
 function noteTips(note) {
   const tips = [S.tool === 'notes' ? 'Drag up or down for pitch, sideways for timing, an edge for length' : 'Drag up or down to change pitch'];
+  if (S.tool === 'notes') tips.push('Alt-double-click splits it · Alt-drag an edge moves the boundary');
   if (shapeEdit()?.shapes[note.i]) tips.push('Shaped: ' + shapeSummary({ shapes: { [note.i]: shapeEdit().shapes[note.i] } }).split(' · ')[1]);
   return tips;
 }
@@ -169,7 +170,7 @@ $('#selectBy').onchange = e => {
 
 // ------------------------------------------------------------------ note assignment and key
 function takeMusical(result) {
-  Object.assign(S.sess, { notes: result.notes, key: result.key, flags: result.flags, pitch: result.pitch });
+  Object.assign(S.sess, { notes: result.notes, key: result.key, flags: result.flags, pitch: result.pitch, events: result.events });
   const ids = new Set(result.notes.map(n => n.i));
   S.noteSelection = new Set([...S.noteSelection].filter(i => ids.has(i)));
   if (!ids.has(S.noteFocus)) S.noteFocus = null;
@@ -180,6 +181,8 @@ function takeMusical(result) {
 async function restoreMusical(target) {
   const root = `/api/session/${S.sess.sid}`;
   if (!sameEditState(target.key, S.sess.key)) takeMusical(await api(root + '/key', { restore: target.key }));
+  if (!sameEditState(target.events, S.sess.events)) takeMusical(await api(root + '/events', { restore: target.events }));
+  if (!sameEditState(target.song, S.sess.song)) await saveSong(target.song);
   if (!sameEditState(target.notes, S.sess.notes)) takeMusical(await api(root + '/notes', { op: 'restore', edits: [], notes: target.notes }));
 }
 async function rerender(edits, preview, message) {
@@ -299,6 +302,8 @@ $('#keyTonic').onchange = $('#keyScale').onchange = () => {
 function updateTools() {
   const kind = $('#toolKind').value, key = kind === 'key', grid = $('#quantGrid').value;
   for (const panel of $$('[data-tool-panel]')) panel.hidden = panel.dataset.toolPanel !== kind;
+  for (const button of $$('[data-mark]')) button.disabled = !hasSelection();
+  $('#markHint').textContent = hasSelection() ? `Mark ${rangeLabel(S.sel.a, S.sel.b)} as:` : 'To correct the detection, select the sound in the editor first, then mark it here.';
   $('#quantTempoRow').hidden = $('#quantFirstRow').hidden = grid !== 'tempo';
   $('#quantDivisionRow').hidden = grid === 'reference';
   for (const input of $$('#toolsForm [data-unit]')) {

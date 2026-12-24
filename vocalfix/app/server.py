@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 import warnings
+import zipfile
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
@@ -31,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from vocalfix import core, notetools
+from vocalfix import song as songmod
 from vocalfix.analysis import analyze, lyrics
 from vocalfix.analysis import flags as flagmod
 from vocalfix.analysis import key as keymod
@@ -113,7 +115,9 @@ class Session:
         self.raw_f0 = None                  # detected pitch before octave overrides
         self.auto_notes = self.auto_key = None      # the analysis as detected, for Reset
         self.events = []                    # sibilants and breaths
-        self.beats = None                   # {"tempo", "beats"} from the backing track, for the click and the grid
+        self.auto_events = []
+        self.beats = None                   # {"tempo", "beats"} found in the backing track
+        self.song = deepcopy(songmod.DEFAULT)       # tempo, meter and chords as the singer set them
 
 
 # ---------------------------------------------------------------- analysis
@@ -172,7 +176,7 @@ def _session_json(s):
          "pitch": _clean(an.track.cents), "uncertain": [int(i) for i in np.where(an.track.uncertain)[0]],
          "key": {k: v for k, v in an.key.items() if k != "candidates"},
          "notes": _notes_json(s),
-         "events": s.events, "auto_key": {k: v for k, v in (s.auto_key or an.key).items() if k != "candidates"},
+         "events": s.events, "song": _song_json(s), "auto_key": {k: v for k, v in (s.auto_key or an.key).items() if k != "candidates"},
          "flags": [f.to_dict() for f in an.flags],
          "defaults": core.load_config()["repair"],
          "renderers": list(RENDERERS), "cover": None,
@@ -190,12 +194,16 @@ def _analyze_session(s, take_path, original_path=None):
     s.raw_f0 = s.an.track.f0.copy()
     s.an.notes = [replace(n, uid=i) for i, n in enumerate(s.an.notes)]
     s.auto_notes, s.auto_key = list(s.an.notes), dict(s.an.key)
-    s.events = notetools.unvoiced_events(s.take, s.raw_f0)
+    s.events = s.auto_events = notetools.unvoiced_events(s.take, s.raw_f0)
+    if (s.dir / "song.json").exists():
+        s.song = {**s.song, **json.loads((s.dir / "song.json").read_text())}
     saved = s.dir / "assignment.json"
     if saved.exists():
         info = json.loads(saved.read_text())
         s.an.key = info["key"]
         _set_notes(s, info["notes"], cfg)
+        if info.get("events") is not None:
+            s.events = info["events"]
         if info.get("rekeyed"):
             _retarget(s, cfg)
     if original_path is not None:
@@ -328,7 +336,7 @@ async def set_backing(sid: str, backing: UploadFile | None = File(None)):
         info = json.loads(info_path.read_text())
         info.update(backing_name=name, backing_path=path, backing_beats=s.beats)
         _save_json(info_path, info)
-    return {"saved": name is not None, "beats": s.beats}
+    return {"saved": name is not None, "song": _song_json(s)}
 
 
 # ---------------------------------------------------------------- rendering
@@ -391,7 +399,7 @@ class Clip(BaseModel):
 class Centering(BaseModel):
     notes: list[int]                # eligible source note indices, saved with the preview
     selection: list[int] | None = None  # original note selection, including any notes skipped by the pass
-    grid: Literal["chromatic", "key"] = "chromatic"
+    grid: Literal["chromatic", "key", "chord"] = "chromatic"
     tuning: Literal["a440", "take"] = "a440"
     include_edited: bool = False    # also centre notes that already have a pitch fix, on top of that fix
     prioritize: bool = False        # at low amounts, correct larger errors more than small ones
@@ -518,8 +526,7 @@ def open_session(sid: str):
     if info.get("backing_path") and (folder / info["backing_path"]).exists():
         if s.beats is None:
             s.beats = info.get("backing_beats") or _beats(folder / info["backing_path"], len(s.take) / SR)
-        backing = {"name": info["backing_name"], "url": f"/api/session/{sid}/audio/{info['backing_path']}",
-                   "beats": s.beats}
+        backing = {"name": info["backing_name"], "url": f"/api/session/{sid}/audio/{info['backing_path']}"}
     _save_json(LAST_SESSION, {"sid": sid, "take_name": saved["take_name"]})
     return {**_session_json(s), "edits": edits, "protected": protected, "backing": backing}
 
@@ -647,12 +654,11 @@ def _center_amount(spec, strength, error):
     return strength ** (1 / (1 + abs(error) / 25)) if spec.prioritize and strength > 0 else strength
 
 
-def _center_edited(s, edit, correction, owner):
+def _center_edited(s, edit, correction, owner, heard=None):
     """Centre notes that already have a fix: shift that fix's result as a whole, so its shape survives."""
     spec, strength = edit.centering, float(np.clip(edit.strength, 0, 1))
     if spec is None or not spec.include_edited or not strength:
         return np.zeros(len(correction)), []
-    pcs, offset = _center_grid(s, spec)
     voiced = np.isfinite(core.hz_to_cents(s.an.track.f0))
     extra, groups, ranges, chosen = np.zeros(len(correction)), np.full(len(correction), -1), [], set(spec.notes)
     for i, note in notetools.by_uid(s.an.notes).items():
@@ -663,6 +669,7 @@ def _center_edited(s, edit, correction, owner):
         if mine.sum() < max(3, 0.5 * (b - a)):
             continue
         now = note.centre + float(np.median(correction[a:b][mine]))
+        pcs, offset = _center_grid(s, spec, note, heard)
         error = keymod.nearest_scale_cents(now, pcs, offset) - now
         extra[a:b] = np.where(mine, _center_amount(spec, strength, error) * error, 0)
         groups[a:b] = i
@@ -672,12 +679,17 @@ def _center_edited(s, edit, correction, owner):
     return extra, ranges
 
 
-def _center_grid(s, spec):
-    return (s.an.key["scale_pcs"] if spec.grid == "key" else range(12),
-            s.an.key["offset"] if spec.tuning == "take" else 0.0)
+def _center_grid(s, spec, note, heard=None):
+    """Pitch classes and tuning offset for one note. Where there is no chord, the chord grid uses the scale."""
+    pcs = range(12) if spec.grid == "chromatic" else s.an.key["scale_pcs"]
+    if spec.grid == "chord":
+        middle = (note.start + note.end) / 2
+        chord = songmod.chord_at(s.song["chords"], heard(middle) if heard else middle)
+        pcs = chord["pcs"] if chord else pcs
+    return pcs, s.an.key["offset"] if spec.tuning == "take" else 0.0
 
 
-def _center_pitch(s, edit):
+def _center_pitch(s, edit, heard=None):
     spec = edit.centering
     if spec is None:
         raise HTTPException(400, "Choose which notes to center first.")
@@ -691,9 +703,9 @@ def _center_pitch(s, edit):
     ranges = _merge_spans((max(n.start, edit.start), min(n.end, edit.end)) for n in notes)
     if not ranges:
         return s.an.track.f0, []
-    pcs, offset = _center_grid(s, spec)
     targets = {}
     for i, note in enumerate(notes):
+        pcs, offset = _center_grid(s, spec, note, heard)
         nearest = keymod.nearest_scale_cents(note.centre, pcs, offset)
         targets[i] = note.centre + _center_amount(spec, strength, nearest - note.centre) * (nearest - note.centre)
     cfg = core.load_config()
@@ -703,7 +715,7 @@ def _center_pitch(s, edit):
     return f0, ranges
 
 
-def _pitch_layer(s, edits, sung, duration, blocked=None):
+def _pitch_layer(s, edits, sung, duration, blocked=None, heard=None):
     correction = np.zeros(len(sung))
     owner = np.full(len(sung), -1, dtype=int)
     glide = np.zeros(len(sung))
@@ -715,7 +727,7 @@ def _pitch_layer(s, edits, sung, duration, blocked=None):
             continue
         e = e.model_copy(update={"start": start, "end": end})
         if e.method == "center":
-            f0, ranges = _center_pitch(s, e)
+            f0, ranges = _center_pitch(s, e, heard)
         else:
             if e.method == "manual" and e.note_scope is not None:
                 ranges = _manual_scope(s, e)[1]
@@ -798,9 +810,14 @@ def _corrections(s, edits):
     local_ranges = applied
     if centers:
         # A macro supplies the base pitch correction. Local fixes own their usual ranges and keep their own glides.
-        centered, _, center_ranges = _pitch_layer(s, centers, sung, duration, blocked=owner >= 0)
+        heard = None
+        if any(e.centering and e.centering.grid == "chord" for e in centers):       # chords follow the song, not the take
+            spans = _timing_spans([*edits, *_note_timing(s, shaped, duration)], duration)
+            bp = stretch.time_map(spans, s.take, tr.f0, duration) if spans else None
+            heard = (lambda t: float(stretch.forward(bp, t))) if bp is not None else None
+        centered, _, center_ranges = _pitch_layer(s, centers, sung, duration, blocked=owner >= 0, heard=heard)
         for e in centers:
-            extra, ranges = _center_edited(s, e, correction, owner)
+            extra, ranges = _center_edited(s, e, correction, owner, heard)
             centered = centered + extra
             center_ranges = center_ranges + ranges
         correction += centered
@@ -1071,12 +1088,13 @@ class NotesReq(RenderReq):
 
 def _save_assignment(s):
     _save_json(s.dir / "assignment.json", {"notes": notetools.assignment(s.an.notes), "key": s.an.key,
-                                           "rekeyed": s.an.key != s.auto_key})
+                                           "rekeyed": s.an.key != s.auto_key,
+                                           "events": s.events if s.events != s.auto_events else None})
 
 
 def _musical_json(s):
     d = _session_json(s)
-    return {k: d[k] for k in ("notes", "key", "flags", "pitch")}
+    return {k: d[k] for k in ("notes", "key", "flags", "pitch", "events")}
 
 
 @app.post("/api/session/{sid}/notes")
@@ -1147,6 +1165,85 @@ def set_key(sid: str, req: KeyReq):
     return _musical_json(s)
 
 
+class EventsReq(BaseModel):
+    kind: Literal["sibilant", "breath", "none", "auto"] = "auto"        # auto: as detected
+    start: float = 0
+    end: float = 0
+    restore: list[dict] | None = None                   # undo: the events as the session JSON listed them
+
+
+@app.post("/api/session/{sid}/events")
+def mark_events(sid: str, req: EventsReq):
+    """Correct what counts as a sibilant or a breath in one stretch of the take."""
+    s = SESSIONS.get(sid) or _404()
+    with RENDER_LOCK:
+        if req.restore is not None:
+            s.events = [{"kind": str(e["kind"]), "start": float(e["start"]), "end": float(e["end"])} for e in req.restore]
+        else:
+            start, end = max(0.0, round(req.start, 3)), min(len(s.take) / SR, round(req.end, 3))
+            if end - start < 0.01:
+                raise HTTPException(400, "Select the sound to mark first.")
+            s.events = notetools.mark_events(s.events, s.auto_events, req.kind, start, end)
+        _save_assignment(s)
+    return _musical_json(s)
+
+
+# ---------------------------------------------------------------- tempo, meter and chords
+class ChordSpan(BaseModel):
+    start: float = Field(ge=0)
+    end: float
+    name: str = Field(max_length=16)
+
+
+class SongReq(BaseModel):
+    source: Literal["backing", "tempo", "off"] = "backing"      # where the beats come from
+    tempo: float = Field(120, ge=30, le=300)
+    first: float = Field(0, ge=0, le=3600)                      # tempo: where bar 1 starts (s)
+    meter: int = Field(4, ge=1, le=12)                          # beats per bar
+    downbeat: int = Field(0, ge=0, le=11)                       # backing: which of its first beats starts a bar
+    chords: list[ChordSpan] = Field([], max_length=4000)
+
+
+def _grid(s):
+    return songmod.grid(s.song, s.beats, len(s.take) / SR)
+
+
+def _song_json(s):
+    return {**s.song, "grid": _grid(s), "found_tempo": (s.beats or {}).get("tempo")}
+
+
+@app.post("/api/session/{sid}/song")
+def set_song(sid: str, req: SongReq):
+    s = SESSIONS.get(sid) or _404()
+    try:
+        chords = songmod.tidy([c.model_dump() for c in req.chords], len(s.take) / SR)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    with RENDER_LOCK:
+        s.song = {**req.model_dump(exclude={"chords"}), "chords": chords}
+        _save_json(s.dir / "song.json", s.song)
+    return _song_json(s)
+
+
+@app.post("/api/session/{sid}/chords/detect")
+def detect_chords(sid: str):
+    """Suggest chords from the backing track. Nothing is saved until the editor sends them back."""
+    s = SESSIONS.get(sid) or _404()
+    path = _backing_file(s)
+    if path is None:
+        raise HTTPException(400, "Add a backing track to find its chords.")
+    duration, song = len(s.take) / SR, _grid(s)
+    try:
+        y, sr = librosa.load(path, sr=22050, mono=True, duration=duration + 1)
+    except Exception as error:  # noqa: BLE001
+        raise HTTPException(400, f"Could not read the backing track: {error}") from error
+    return {"chords": songmod.detect(y, sr, song and song["beats"], duration)}
+
+
+def _backing_file(s):
+    return next((f for f in s.dir.glob("backing.*") if BACKING_NAME.fullmatch(f.name)), None)
+
+
 class MacroReq(BaseModel):
     kind: Literal["level", "quantize", "vary"]
     ids: list[int]
@@ -1176,9 +1273,10 @@ def macro(sid: str, req: MacroReq):
             grid = [t for n in s.orig_notes if (t := _reference_time(s, n.start)) is not None]
         else:
             if req.grid == "beats":
-                if not s.beats:
-                    raise HTTPException(400, "Add a backing track to find its beats, or enter a tempo.")
-                beats = np.asarray(s.beats["beats"])
+                song = _grid(s)
+                if not song:
+                    raise HTTPException(400, "Set the song's tempo, or add a backing track to find its beats.")
+                beats = np.asarray(song["beats"])
             else:
                 beat = 60 / req.tempo
                 beats = np.arange(req.first_beat % beat, duration + beat, beat)
@@ -1247,7 +1345,7 @@ def _midi(s, req):
         copied = [ev for ev in copied if not inside(ev, at, end)] + fresh
         events = [ev for ev in events if not inside(ev, at, end)]
     events += copied
-    tempo = req.tempo or (s.beats or {}).get("tempo") or 120
+    tempo = req.tempo or (_grid(s) or {}).get("tempo") or 120
     return notetools.midi_file(events, tempo)
 
 
@@ -1256,37 +1354,90 @@ class ExportReq(RenderReq):
     end: float | None = None
     folder: str | None = None       # optional folder to also save into (e.g. your DAW project's Audio folder)
     name: str | None = None
+    parts: Literal["take", "mix", "stems"] = "take"     # mix: with the backing; stems: voice and breaths apart
+    backing_gain: float = Field(0.6, ge=0, le=2)
+
+
+def _noise_mask(s, r, edits):
+    """1 where a sibilant or breath sounds in the rendered take, 0 elsewhere, with short equal-sum fades."""
+    n, bp = len(r["out"]), r["bp"]
+    mask = np.zeros(n)
+    for e in s.events:
+        a, b = ((float(stretch.forward(bp, t)) if bp is not None else t) for t in (e["start"], e["end"]))
+        mask[int(a * SR):int(b * SR)] = 1
+    source = mask.copy()
+    for _, a, b, at, _ in _clip_spans(edits, bp, n / SR):
+        i0, j0 = int(a * SR), int(at * SR)
+        m = min(int((b - a) * SR), n - j0, n - i0)
+        mask[j0:j0 + m] = source[i0:i0 + m]
+    width = int(0.008 * SR)
+    total = np.cumsum(np.r_[np.zeros(width // 2 + 1), mask, np.zeros(width - width // 2)])
+    return np.clip((total[width:] - total[:-width])[:n] / width, 0, 1)
+
+
+def _mix(s, vocal, gain):
+    """The take over its backing track, in stereo, turned down only if the sum would clip."""
+    path = _backing_file(s)
+    if path is None:
+        raise HTTPException(400, "Add a backing track to export a mix.")
+    try:
+        y, _ = librosa.load(path, sr=SR, mono=False)
+    except Exception as error:  # noqa: BLE001
+        raise HTTPException(400, f"Could not read the backing track: {error}") from error
+    y = np.atleast_2d(y)[:2]
+    y = np.repeat(y, 2, 0) if len(y) == 1 else y
+    out = np.zeros((max(len(vocal), y.shape[1]), 2))
+    out[:y.shape[1]] += gain * y.T
+    out[:len(vocal)] += vocal[:, None]
+    peak = float(np.abs(out).max(initial=0))
+    return out * min(1.0, 0.98 / peak) if peak > 0 else out
 
 
 @app.post("/api/session/{sid}/export")
 def export(sid: str, req: ExportReq):
     s = SESSIONS.get(sid) or _404()
     with RENDER_LOCK:
-        out, _, merged = _render(s, req.edits)
+        r = _render_full(s, req.edits)
+        out, merged = r["out"], r["regions"]
+        if req.parts == "stems":
+            mask = _noise_mask(s, r, req.edits)
+    if req.parts == "mix":
+        out = _mix(s, out, req.backing_gain)
+    elif req.parts == "stems":
+        out = np.stack([out * (1 - mask), out * mask], 1)
     if req.start is not None and req.end is not None:
         out = out[max(0, int(req.start * SR)):max(0, int(req.end * SR))]
         if len(out) < SR // 100:
             raise HTTPException(400, "Select a longer range to export.")
     stem = Path(s.take_name).stem
-    name = (req.name or f"{stem} (vocalfix).wav").replace("/", "-")
+    name = (req.name or f"{stem} (vocalfix{' mix' if req.parts == 'mix' else ''}).wav").replace("/", "-")
     if not name.lower().endswith(".wav"):
         name += ".wav"
     exports = s.dir / "exports"
     exports.mkdir(exist_ok=True)
+    base = Path(name).stem
+    tracks = {name: out} if req.parts != "stems" else {f"{base} voice.wav": out[:, 0], f"{base} sibilants and breaths.wav": out[:, 1]}
+    for track, data in tracks.items():
+        sf.write(exports / track, data, SR, subtype="PCM_24")
+    if req.parts == "stems":
+        name = f"{base} stems.zip"
+        with zipfile.ZipFile(exports / name, "w") as z:
+            for track in tracks:
+                z.write(exports / track, track)
     local = exports / name
-    sf.write(local, out, SR, subtype="PCM_24")
     saved = None
     if req.folder:
         dest = Path(req.folder).expanduser()
         if not dest.is_dir():
             raise HTTPException(400, f"Folder not found: {dest}")
-        target = dest / name
-        k = 2
-        while target.exists():                      # never overwrite anything in your project
-            target = dest / f"{Path(name).stem} {k}.wav"
-            k += 1
-        shutil.copyfile(local, target)
-        saved = str(target)
+        for track in tracks:
+            target = dest / track
+            k = 2
+            while target.exists():                      # never overwrite anything in your project
+                target = dest / f"{Path(track).stem} {k}.wav"
+                k += 1
+            shutil.copyfile(exports / track, target)
+        saved = str(target if len(tracks) == 1 else dest)
     (s.dir / "edits.json").write_text(json.dumps([e.model_dump() for e in req.edits], indent=1))
     return {"download": f"/api/session/{sid}/download/{quote(name, safe='')}", "saved_to": saved, "local": str(local),
             "regions": merged}
@@ -1298,7 +1449,8 @@ def download(sid: str, name: str):
     f = s.dir / "exports" / Path(name).name
     if not f.exists():
         raise HTTPException(404)
-    return FileResponse(f, media_type="audio/midi" if f.suffix == ".mid" else "audio/wav", filename=f.name)
+    media = {".mid": "audio/midi", ".zip": "application/zip"}.get(f.suffix, "audio/wav")
+    return FileResponse(f, media_type=media, filename=f.name)
 
 
 # ---------------------------------------------------------------- feedback

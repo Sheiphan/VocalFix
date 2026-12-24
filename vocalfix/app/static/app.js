@@ -35,7 +35,8 @@ const S = {
   clipFocus: null, clipboard: null, curves: [], curveFocus: null, snap: localStorage.getItem('vf_snap') === '1',     // drawn pitch lines
   timings: [], timingFocus: null, lyricSuggestions: [], beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
-  layers: { events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
+  song: { audition: localStorage.getItem('vf_audition') !== '0', guide: false, buf: null },     // hear dragged notes; play the chords
+  layers: { beats: true, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
 
 // History stores editable state, while rendered audio stays in the render cache.
@@ -43,6 +44,7 @@ const undoHistory = [];
 const EDIT_STATE = ['edits', 'preview', 'manual', 'curves', 'timings', 'marks', 'protected'];
 const EDIT_CONTEXT = ['sel', 'selItem', 'editingId', 'selectionAnchor', 'noteFocus', 'noteSelection', 'curveFocus', 'clipFocus',
   'timingFocus', 'batchFocus', 'spot', 'adjusting', 'tool'];
+const MUSICAL = ['notes', 'key', 'events', 'song'];        // what the server keeps about the take and the song
 let controlUndo = null;
 function editorSnapshot() {
   if (!S.sess) return null;
@@ -55,7 +57,7 @@ function editorSnapshot() {
     method: getMethod(),
     context: structuredClone(Object.fromEntries(EDIT_CONTEXT.map(key => [key, S[key]]))),
     ratedId: ratedEdit?.id,
-    notes: S.sess.notes, key: S.sess.key,         // replaced as a whole when they change
+    ...Object.fromEntries(MUSICAL.map(key => [key, S.sess[key]])),         // replaced as a whole when they change
   };
 }
 function updateUndoButton() {
@@ -69,7 +71,7 @@ const sameEditState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function rememberEdit(before, label) {
   if (!before || before.session !== S.sess) return;
   const after = editorSnapshot();
-  if (before.notes === after.notes && before.key === after.key && ['edits', 'hiddenFlags', 'dismissedChecks', 'settings', 'method'].every(key => sameEditState(before[key], after[key]))) return;
+  if (MUSICAL.every(key => before[key] === after[key]) && ['edits', 'hiddenFlags', 'dismissedChecks', 'settings', 'method'].every(key => sameEditState(before[key], after[key]))) return;
   undoHistory.push({ before, label });
   if (undoHistory.length > 50) undoHistory.shift();
   updateUndoButton();
@@ -88,7 +90,7 @@ async function undoEdit() {
   if (!action || S.busy || drag || $('#workspace').hidden || action.before.session !== S.sess) return;
   const target = action.before;
   const { edits, preview, protected: protectedRanges } = target.edits;
-  if (target.notes !== S.sess.notes || target.key !== S.sess.key) {
+  if (MUSICAL.some(key => target[key] !== S.sess[key])) {
     try { await restoreMusical(target); } catch (error) { toast('Could not undo. ' + error.message, 6000); return; }
   }
   const changedAccepted = !sameEditState(S.edits, edits);
@@ -134,7 +136,8 @@ function resize() {
 new ResizeObserver(resize).observe($('#canvasWrap'));
 const tx = t => GUT + (t - S.view.t0) * S.view.pps;
 const xt = x => S.view.t0 + (x - GUT) / S.view.pps;
-const rollTop = () => WAVE_H + LANE, rollBot = () => H - RULER;
+const chordLane = () => S.sess?.song.chords.length ? 18 : 0;
+const rollTop = () => WAVE_H + LANE + chordLane(), rollBot = () => H - RULER;
 const rowH = () => (rollBot() - rollTop()) / (S.range.hi - S.range.lo + 1);
 const cy = c => rollTop() + (S.range.hi + 0.5 - c / 100) * rowH();       // cents -> y (row centre)
 const yc = y => (S.range.hi + 0.5 - (y - rollTop()) / rowH()) * 100;     // y -> cents
@@ -245,7 +248,7 @@ async function setBacking(file) {
   updateBacking();
   restartPlayback();
   keepBacking();
-  toast('Backing track added. Press B to hear the vocal with or without it.', 3600, 'success');
+  toast(`Backing track added. Press ${keyFor('b')} to hear the vocal with or without it.`, 3600, 'success');
 }
 function updateBacking() {
   const has = !!S.backing.buf;
@@ -261,8 +264,7 @@ function updateBacking() {
 $('#clearBacking').onclick = event => {
   event.stopPropagation();
   Object.assign(S.backing, { buf: null, name: null, on: false, file: null });
-  S.beats = S.click.buf = null;
-  S.click.on = false;
+  if (S.sess?.song.source !== 'tempo') { S.beats = S.click.buf = null; S.click.on = false; }
   updateBacking();
   restartPlayback();
   keepBacking();
@@ -276,25 +278,22 @@ function keepBacking() {
   if (S.backing.file) form.append('backing', S.backing.file);
   api(`/api/session/${sid}/backing`, form, true).then(result => {
     if (S.sess?.sid !== sid) return;
-    S.beats = result.beats?.beats || null;
-    S.click.buf = null;
-    updateBacking();
-    draw();
+    takeSong(result.song);
   }).catch(error => toast('Could not save the backing track with this session. ' + error.message, 6000));
 }
 // One short tick per beat, as long as the take, played like the backing so it loops and switches with it.
 function clickBuffer() {
   const rate = S.ac.sampleRate, buf = S.ac.createBuffer(1, Math.ceil((S.sess.duration + 1) * rate), rate), data = buf.getChannelData(0);
   const len = Math.round(0.03 * rate);
-  for (const beat of S.beats) {
-    const at = Math.round(beat * rate);
-    for (let i = 0; i < len && at + i < data.length; i++) data[at + i] += 0.6 * Math.sin(2 * Math.PI * 1700 * i / rate) * Math.exp(-i / (0.006 * rate));
+  for (const [k, beat] of S.beats.entries()) {
+    const at = Math.round(beat * rate), hz = isDownbeat(k) ? 2300 : 1700;
+    for (let i = 0; i < len && at + i < data.length; i++) data[at + i] += 0.6 * Math.sin(2 * Math.PI * hz * i / rate) * Math.exp(-i / (0.006 * rate));
   }
   return buf;
 }
 $('#click').onchange = () => { S.click.on = $('#click').checked; restartPlayback(); draw(); };
 function toggleClick() {
-  if (!S.beats) return toast(S.backing.buf ? 'No steady beat found in the backing track.' : 'Add a backing track first: VocalFix finds its beats for the click.');
+  if (!S.beats) return toast(S.backing.buf ? 'No steady beat found in the backing track. Set the tempo in Song setup.' : 'Set the tempo in Song setup, or add a backing track.');
   $('#click').checked = !$('#click').checked;
   $('#click').onchange();
   toast(S.click.on ? `Click on · ${Math.round(S.beats.length > 1 ? 60 / ((S.beats.at(-1) - S.beats[0]) / (S.beats.length - 1)) : 0)} BPM` : 'Click off', 1400);
@@ -405,12 +404,13 @@ async function loadSession(d, files = { take: null, orig: null }) {
   }
   const rendered = edits.length ? await api(root + '/render', { edits }) : null;
   if (rendered) bufs.render = await loadBuf(rendered.url);
-  S.click.buf = null;
+  S.click.buf = S.song.buf = null;
+  S.song.guide = false;
   Object.assign(S, {
     sess: d, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
     cache: new Map(), heard: edits, heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
     batchFocus: null, spot: null, clipFocus: null, clipboard: null, protected: d.protected || [], curves: [], curveFocus: null,
-    timings: [], timingFocus: null, lyricSuggestions: [], beats: d.backing?.beats?.beats || null, sung: rendered?.sung ?? null, timed: rendered?.timed ?? [],
+    timings: [], timingFocus: null, lyricSuggestions: [], beats: d.song.grid?.beats ?? null, sung: rendered?.sung ?? null, timed: rendered?.timed ?? [],
     planRegions: rendered?.regions ?? [], manual: {}, marks: [], hiddenFlags: new Set(),
     sel: null, selItem: null, selectionAnchor: null, noteFocus: null, noteSelection: new Set(), playhead: 0, lastSource: 'take', bufs,
     files: { ...files }, loaded: { ...files }, exported: false, adjusting: false,
@@ -425,7 +425,8 @@ async function loadSession(d, files = { take: null, orig: null }) {
   setRange();
   fit();
   setKnobs({ ...d.defaults, fix_landing: false, cover_mode: 'notes' });
-  setTool('select');
+  S.tool = 'select';
+  takeSong(d.song);
   setMethod('auto');
   showRate(false);
   activateTab(edits.length ? 'edits' : 'flags');
@@ -565,8 +566,9 @@ function draw() {
   }
   // time grid
   const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]; const st = steps.find(s => s * S.view.pps >= 70) || 60;
-  g.fillStyle = '#ffffff07';
-  for (let t = Math.ceil(S.view.t0 / st) * st; t < xt(W); t += st) g.fillRect(tx(t), top, 1, bot - top);
+  if (beatsShown()) drawBeats(top, bot);
+  else g.fillStyle = '#ffffff07';
+  if (!beatsShown()) for (let t = Math.ceil(S.view.t0 / st) * st; t < xt(W); t += st) g.fillRect(tx(t), top, 1, bot - top);
   // region spans
   const fixed = fixedIds(), pending = previewIds();
   const flags = S.layers.flags ? allFlags().filter(f => !S.hiddenFlags.has(f.id)) : [];
@@ -616,6 +618,7 @@ function draw() {
     if (pending.has('f' + f.id)) { g.strokeStyle = '#bb92ff'; g.lineWidth = 1.5; g.stroke(); }
     if (on) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke(); }
   }
+  drawChords(top, bot);
   if (S.layers.marks) for (const m of S.marks) span(m.start, m.end, 'rgba(184,146,240,.9)', top - 3, top - 1);
   if (S.layers.marks) for (const p of S.protected) span(p.start, p.end, 'rgba(123,223,255,.75)', top - 3, top - 1);
   for (const c of visibleChecks()) {
@@ -675,7 +678,8 @@ function draw() {
   g.fillStyle = '#171722'; g.fillRect(0, bot, W, RULER);
   g.fillStyle = '#ffffff10'; g.fillRect(0, bot, W, 1);
   g.fillStyle = '#a09eb6'; g.font = '10px system-ui, -apple-system, sans-serif';
-  for (let t = Math.ceil(S.view.t0 / st) * st; t < xt(W); t += st) { const x = tx(t); if (x < GUT) continue; g.fillRect(x, bot, 1, 5); g.fillText(t.toFixed(st < 1 ? 2 : 0) + 's', x + 4, bot + 14); }
+  if (beatsShown()) drawBars(bot);
+  else for (let t = Math.ceil(S.view.t0 / st) * st; t < xt(W); t += st) { const x = tx(t); if (x < GUT) continue; g.fillRect(x, bot, 1, 5); g.fillText(t.toFixed(st < 1 ? 2 : 0) + 's', x + 4, bot + 14); }
   // playhead
   const ph = playheadT(), px = tx(ph);
   if (S.play) drawPlayback(px, bot, ph);
@@ -1069,13 +1073,6 @@ function timingChanged(group, removed = group, fresh = false) {
 }
 function drawTimings() {
   const top = rollTop(), bot = rollBot();
-  if (S.beats && (S.tool === 'timing' || S.click.on || S.timings.length)) {
-    const span = S.beats.length > 1 ? (S.beats.at(-1) - S.beats[0]) / (S.beats.length - 1) : 1, halves = span / 2 * S.view.pps > 18;
-    S.beats.forEach((b, i) => {
-      vline(b, 'rgba(255,209,102,.26)', 0, bot);
-      if (halves && i + 1 < S.beats.length) vline((b + S.beats[i + 1]) / 2, 'rgba(255,209,102,.09)', top, bot);
-    });
-  }
   const active = S.tool === 'timing';
   g.save();
   g.font = '600 10px system-ui, -apple-system, sans-serif';
@@ -1183,12 +1180,12 @@ const noteSnap = $('#noteSnap');
 const savedNoteSnap = localStorage.getItem('vf_note_snap');
 if ([...noteSnap.options].some(option => option.value === savedNoteSnap)) noteSnap.value = savedNoteSnap;
 noteSnap.onchange = () => localStorage.setItem('vf_note_snap', noteSnap.value);
-function nearestPitchGrid(cents, mode = noteSnap.value) {
+function nearestPitchGrid(cents, mode = noteSnap.value, t = null) {
   if (mode === 'free') return Math.round(cents);
   const offset = S.sess.key.offset || 0;
   const midi = Math.round((cents - offset) / 100);
-  const pcs = S.sess.key.scale_pcs;
-  if (mode !== 'key' || !pcs?.length) return midi * 100 + offset;
+  const pcs = (mode === 'chord' && chordAt(t)?.pcs) || S.sess.key.scale_pcs;       // between chords, the scale
+  if (mode === 'chromatic' || !pcs?.length) return midi * 100 + offset;
   let best, distance = Infinity;
   for (let k = midi - 6; k <= midi + 6; k++) {
     const candidate = k * 100 + offset;
@@ -1221,7 +1218,7 @@ $('#btnSelectNotes').onclick = () => {
   updateGuide();
   draw();
 };
-const inLane = y => y >= WAVE_H && y < rollTop();
+const inLane = y => y >= WAVE_H && y < WAVE_H + LANE;
 function flagAt(x) {
   if (!S.layers.flags) return null;
   const t = xt(x), slop = 3 / S.view.pps;
@@ -1234,6 +1231,7 @@ cv.addEventListener('pointerdown', e => {
   S.selectionAnchor = null;
   const x = e.offsetX, y = e.offsetY;
   if (inLane(y)) { const f = flagAt(x); if (f) { pickFlag(f); return; } }
+  if (y >= WAVE_H + LANE && y < rollTop()) { pickChord(chordAt(xt(x))); return; }
   cv.setPointerCapture(e.pointerId);
   if (y >= rollBot()) { stop(); drag = { kind: 'scrub' }; scrubTo(xt(x)); return; }
   const clip = clipAt(x, y);
@@ -1283,6 +1281,7 @@ cv.addEventListener('pointerdown', e => {
     drag = { kind: 'stroke', x0: x, line: lineAt(x, y), bounds, samples: [[bounds ? clamp(xt(x), ...bounds) : xt(x), yc(y)]] };
     return;
   }
+  if (S.tool === 'notes' && inRoll(y) && e.altKey) { startPaint(x, y, e.shiftKey); return; }
   if (S.tool === 'notes' && inRoll(y)) { drag = { kind: 'box', x0: x, y0: y, x, y, add: e.shiftKey }; return; }
   drag = { kind: 'sel', x0: x, t0: xt(x) };
 });
@@ -1323,6 +1322,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (drag?.kind === 'scrub') { scrubTo(xt(x)); return; }
   if (drag?.kind === 'clip') { dragClip(e, x, y); return; }
+  if (drag?.kind === 'paint') { paintTo(x, y); return; }
   if (drag?.kind === 'box') { Object.assign(drag, { x, y }); draw(); return; }
   if (drag?.kind === 'note' && dragNoteTime(e, x, y)) return;
   if (drag?.kind === 'note') {
@@ -1337,7 +1337,8 @@ cv.addEventListener('pointermove', e => {
       if (Math.abs(dy) < 0.5) drag.pitch = drag.c0;
       else if (drag.notes.size > 1 && (free || noteSnap.value === 'chromatic')) {
         drag.pitch = drag.c0 + (free ? Math.round(shift) : Math.round(shift / 100) * 100);
-      } else drag.pitch = nearestPitchGrid(drag.c0 + shift, free ? 'free' : noteSnap.value);
+      } else drag.pitch = nearestPitchGrid(drag.c0 + shift, free ? 'free' : noteSnap.value, noteMiddle(drag.n));
+      holdTone(drag.pitch);
       draw();
       const detail = drag.notes.size > 1 ? `${plural(drag.notes.size, 'note')} · ${Math.round(drag.pitch - drag.c0)}¢ shift`
         : `${noteName(drag.pitch)}${fmtC(drag.pitch)}  (sung ${noteName(drag.n.centre)}${fmtC(drag.n.centre)})`;
@@ -1347,7 +1348,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (drag?.kind === 'sel') { const t = xt(x); if (Math.abs(x - drag.x0) > 3) { S.noteSelection.clear(); S.sel = { a: clamp(Math.min(drag.t0, t), 0, S.sess.duration), b: clamp(Math.max(drag.t0, t), 0, S.sess.duration) }; S.selItem = S.editingId = null; updateSel(); draw(); } }
   if (S.sess && x >= GUT && x <= W && y >= 0 && y <= H && !drag) {
-    const note = noteAt(x, y), t = xt(x), lines = [fmt(t) + (inRoll(y) ? ' · ' + noteName(yc(y)) : '')];
+    const note = noteAt(x, y), t = xt(x), lines = [fmt(t) + (inRoll(y) ? ' · ' + noteName(yc(y)) : '') + barLabel(t)];
     const clip = clipAt(x, y);
     if (y >= rollBot()) lines.push('Drag to scrub');
     if (clip) lines.push('Pasted: drag to move or transpose, Backspace removes it');
@@ -1382,10 +1383,12 @@ async function finishCanvasEdit(e) {
   }
 }
 function finishCanvasGesture(e) {
+  releaseTone();
   if (!drag) return;
   const d = drag; drag = null;
   if (d.kind === 'scrub') { updateSel(); draw(); return; }
   if (d.kind === 'clip') return finishClip(d, e);
+  if (d.kind === 'paint') { updateSel(); draw(); return; }
   if (d.kind === 'box') return finishBox(d, e);
   if (d.kind === 'note') {
     if (e.type !== 'pointerup') { draw(); return; }
@@ -1481,11 +1484,11 @@ function setTool(t) {
     b.setAttribute('aria-pressed', active);
   });
   if (t === 'notes') focusNote();
-  $('#noteSnapWrap').hidden = $('#selectBy').hidden = !isNoteTool();
+  $('#noteSnapWrap').hidden = $('#auditionWrap').hidden = $('#selectBy').hidden = !isNoteTool();
   $('#drawNoteWrap').hidden = t !== 'draw';
-  $('#snapWrap').hidden = t !== 'draw' && t !== 'timing';
-  $('#snapWrap').title = t === 'timing'
-    ? "Snap moved pins to the backing track's beats and half-beats. Hold Shift to move a pin freely."
+  $('#snapWrap').hidden = t !== 'draw' && t !== 'timing' && !(t === 'notes' && S.beats);
+  $('#snapWrap').title = t === 'timing' || t === 'notes'
+    ? 'Snap timing to beats and half-beats. Hold Shift to move freely.'
     : "Pull drawn points to semitones in your take's tuning. Hold Shift to place a point freely.";
   updateGuide();
   draw();
@@ -1642,10 +1645,11 @@ function play(src, ta, tb, from = ta) {
   S.play = { node, src, ta, tb, oa, ob, os, t: when, loop };
   S.play.backing = startBacking(S.play, when);
   S.play.click = startClick(S.play, when);
-  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play.click?.node.stop(); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
+  S.play.chords = startChords(S.play, when);
+  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play.click?.node.stop(); S.play.chords?.node.stop(); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
   S.lastSource = src; highlightPlay(); tick(node);
 }
-function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); p.click?.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
+function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); p.click?.node.stop(); p.chords?.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
 // The backing track shares the take's timeline, so it follows Mine and Fixed. The reference runs on its own
 // time-warped clock and would drift against it, so it plays alone.
 function startBacking(p, when) {
@@ -1871,7 +1875,7 @@ function updateSel() {
     if (next) {
       const go = el('button', 'btn sm next-issue');
       go.type = 'button';
-      go.append(el('span', null, `Review ${S.edits.length ? 'next' : 'first'} issue · ${kindLabel(next.kind)} at ${fmt(next.start)}`), el('kbd', null, ']'));
+      go.append(el('span', null, `Review ${S.edits.length ? 'next' : 'first'} issue · ${kindLabel(next.kind)} at ${fmt(next.start)}`), el('kbd', null, keyFor(']')));
       go.onclick = () => { const card = pickFlag(next); card?.querySelector('.item-main').focus({ preventScroll: true }); };
       hint.append(go);
     }
@@ -1951,7 +1955,7 @@ function updateGuide() {
   $('#btnCopyNotes').hidden = $('#btnDuplicateNotes').hidden = !isNoteTool() || !S.noteSelection.size;
   $('#btnPasteNotes').hidden = !isNoteTool() || !S.clipboard;
   if (!S.sess) return;
-  const kbd = k => el('kbd', null, k), b = t => el('b', null, t);
+  const kbd = k => el('kbd', null, defaultShown.has(k) ? keyFor(defaultShown.get(k)) : k), b = t => el('b', null, t);
   guide.classList.toggle('is-review', S.preview.length > 0);
   if (group) {
     text.replaceChildren(`${plural(S.noteSelection.size, 'note')} selected. Drag one to move all.`);
@@ -1972,7 +1976,7 @@ function updateGuide() {
   } else if (S.tool === 'notes' && S.noteSelection.size) {
     text.replaceChildren('Drag for pitch or timing, or an edge for length.');
   } else if (S.tool === 'notes') {
-    text.replaceChildren('Drag a note up or down for pitch, sideways for timing, or by an edge for length. Drag empty space to select. ', kbd('Alt'), '-double-click splits a note; ', kbd('Alt'), '-drag an edge moves its boundary.');
+    text.replaceChildren('Drag a note for pitch or timing, an edge for length. Drag empty space to select, ', kbd('Alt'), '-drag to paint over notes.');
   } else if (hasSelection()) {
     text.replaceChildren('Press ', kbd('Space'), ' to hear the selection, choose a target pitch, then ', b('Preview fix'), ' ', kbd('P'), '.');
   } else if (S.exported) {
@@ -2012,7 +2016,7 @@ function buildCandidate() {
   }
   const groups = timingsIn(edit.start, edit.end);
   if (method === 'timing' && !groups.some(movedPins)) {
-    toast('Move a syllable first: press T, click to pin the syllables that are in time, then drag the late one.', 4800);
+    toast(`Move a syllable first: press ${keyFor('t')}, click to pin the syllables that are in time, then drag the late one.`, 4800);
     return null;
   }
   if (groups.length) {
@@ -2024,7 +2028,7 @@ function buildCandidate() {
     const focus = S.curves.find(c => c.id === S.curveFocus);
     const curves = curvesIn(edit.start, edit.end).filter(c => !focus || sameCurveBounds(c.bounds, focus.bounds));
     if (!curves.length) {
-      toast('Draw a pitch line in this range first: press G, then drag across the roll.', 4200);
+      toast(`Draw a pitch line in this range first: press ${keyFor('g')}, then drag across the roll.`, 4200);
       return null;
     }
     edit.start = +Math.max(0, Math.min(edit.start, ...curves.map(c => curveStart(c) - curvePad(c)))).toFixed(3);
@@ -2564,8 +2568,8 @@ $('#noteInspectorForm').onsubmit = editorAction('numeric pitch change', e => {
   return applyInspectorPitch(targets);
 });
 $('#btnCenterNotes').onclick = editorAction('center selected notes', () => {
-  const mode = noteSnap.value === 'key' ? 'key' : 'chromatic';
-  return applyInspectorPitch(inspectedNotes.map(note => noteNumber(nearestPitchGrid(S.manual[note.i] ?? note.centre, mode))));
+  const mode = noteSnap.value === 'free' ? 'chromatic' : noteSnap.value;
+  return applyInspectorPitch(inspectedNotes.map(note => noteNumber(nearestPitchGrid(S.manual[note.i] ?? note.centre, mode, noteMiddle(note)))));
 });
 
 $('#btnPreview').onclick = editorAction('preview', async () => {
@@ -2634,6 +2638,7 @@ function openCenterPitch(edit = latestCentering(), useSavedNotes = false) {
   $('#centerKeyOption').textContent = `Song key (${S.sess.key.name})`;
   const offset = Math.round(S.sess.key.offset || 0);
   $('#centerTakeTuning').textContent = `Detected take tuning (${offset > 0 ? '+' : ''}${offset}¢)`;
+  $('#centerGrid option[value=chord]').disabled = !S.sess.song.chords.length;
   $('#centerGrid').value = edit?.centering?.grid ?? 'chromatic';
   $('#centerTuning').value = edit?.centering?.tuning ?? 'a440';
   $('#centerAmount').value = edit?.strength ?? S.sess.defaults.strength;
@@ -3189,19 +3194,20 @@ function refreshAll() {
 $('#expFolder').value = localStorage.getItem('vf_folder') || '';
 $('#btnExport').onclick = async () => {
   if (!S.edits.length) return;
+  const parts = $('#expParts').value;
   if (S.preview.length && !window.confirm('A preview is still waiting for Accept or Discard. Export only the accepted fixes?')) return;
   const folder = $('#expFolder').value.trim();
   localStorage.setItem('vf_folder', folder);
   busy(true, 'Exporting your fixed take…');
   try {
     const response = await api(`/api/session/${S.sess.sid}/export`, {
-      edits: S.edits, folder: folder || null, name: $('#expName').value.trim() || null,
+      edits: S.edits, parts, backing_gain: S.backing.gain, folder: folder || null, name: $('#expName').value.trim() || null,
       ...($('#expRange').checked && hasSelection() ? { start: S.sel.a, end: S.sel.b } : {}),
     });
     const link = el('a', 'btn sm success');
     link.href = response.download;
     link.download = decodeURIComponent(response.download.split('/').pop());
-    link.append(icon('download'), desktop ? 'Save WAV…' : 'Download again');
+    link.append(icon('download'), desktop ? 'Save file…' : 'Download again');
     const result = $('#expResult');
     const name = decodeURIComponent(response.download.split('/').pop());
     result.replaceChildren(el('strong', null, `Exported ${name}`));
@@ -3210,9 +3216,9 @@ $('#btnExport').onclick = async () => {
     S.exported = true;
     updateGuide();
     link.click();
-    toast(desktop ? 'WAV exported. Choose where to save it.' : 'WAV exported and downloading.', 3200, 'success');
+    toast(desktop ? 'Exported. Choose where to save it.' : 'Exported and downloading.', 3200, 'success');
   } catch (error) {
-    toast('Could not export the WAV. ' + error.message, 6000);
+    toast('Could not export. ' + error.message, 6000);
     $('#exportOptions').open = true;
   } finally {
     busy(false);
@@ -3303,7 +3309,8 @@ const shortcutGroups = [
   ['Playback', [
     ['Space', 'Play or stop', togglePlay],
     ['1', 'Listen to mine', '#playMine'], ['2', 'Listen to the reference', '#playOrig'], ['3', 'Listen to the preview or fixed take', '#playFixed'],
-    ['l', 'Toggle loop', '#loop'], ['b', 'Play with or without the backing track', toggleBacking], ['k', 'Click track on the backing beats', toggleClick],
+    ['l', 'Toggle loop', '#loop'], ['b', 'Play with or without the backing track', toggleBacking], ['k', 'Click track on the beats', toggleClick],
+    ['j', 'Play the chords under the take', () => toggleChords()],
     ['Escape', 'Stop, or clear the selection', escapeEditor],
   ]],
   ['Files and export', [
@@ -3313,6 +3320,7 @@ const shortcutGroups = [
   ['Timeline and issues', [
     ['⌘Z / Ctrl+Z', 'Undo the last editor change'],
     ['⌘C / Ctrl+C', 'Copy the selected notes'], ['⌘V / Ctrl+V', 'Paste at the playhead'], ['⌘D / Ctrl+D', 'Duplicate right after the selection'],
+    ['Shift+t', 'Song setup: tempo, bars and chords', '#btnSong'],
     ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'], ['t', 'Timing tool', '[data-tool=timing]'],
     ['Backspace', 'Delete the selected drawn line, timing pin or pasted notes', editorAction('delete line or pin', deleteFocused)],
     ['ArrowLeft', 'Move cursor or focus previous note', () => moveCursor(-1, false), true],
@@ -3347,26 +3355,81 @@ const shortcutGroups = [
     ['Shift+3', 'Show fixes', () => focusList('edits')], ['?', 'Show shortcuts', '#btnShortcuts'],
   ]],
 ];
-const shortcuts = new Map(shortcutGroups.flatMap(([, commands]) => commands.map(command => [command[0], command])));
+// A command is known by its default key. Only keys that differ from the default are stored.
+const KEYS_STORE = 'vf_keys', customKeys = JSON.parse(localStorage.getItem(KEYS_STORE) || '{}');
+const commands = shortcutGroups.flatMap(([, list]) => list).filter(command => command[2]);
+const canRebind = key => !/^(Space|Enter|Escape|Tab|(Shift\+)?Arrow.*)$/.test(key);
+const boundKey = id => customKeys[id] ?? id;
 const displayKey = key => key.replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('ArrowUp', '↑').replace('ArrowDown', '↓').replace('Escape', 'Esc')
   .replace(/(^|\+)([a-z])$/i, (_, prefix, letter) => prefix + letter.toUpperCase());
-for (const [name, commands] of shortcutGroups) {
-  const section = el('section');
-  const list = el('dl');
-  for (const [key, description, action] of commands) {
-    const row = el('div', 'shortcut-row');
-    const keys = el('dd');
-    for (const [i, part] of displayKey(key).split('+').entries()) { if (i) keys.append(' '); keys.append(el('kbd', null, part)); }
-    if (typeof action === 'string') {
-      const control = $(action);
-      if (control) control.setAttribute('aria-keyshortcuts', displayKey(key));
-    }
-    row.append(el('dt', null, description), keys);
-    list.append(row);
-  }
-  section.append(el('h3', null, name), list);
-  $('#shortcutList').append(section);
+const keyFor = id => displayKey(boundKey(id));
+const defaultShown = new Map(commands.filter(c => canRebind(c[0])).map(c => [displayKey(c[0]), c[0]]));
+const keyTips = $$('[title]').filter(node => [...node.title.matchAll(/\(([^()]{1,9})\)/g)].some(m => defaultShown.has(m[1])))
+  .map(node => ({ node, title: node.title }));
+const keyBadges = $$('button kbd').filter(node => defaultShown.has(node.textContent)).map(node => ({ node, id: defaultShown.get(node.textContent) }));
+let shortcuts = new Map(), capturing = null;
+function keyCombo(event) {
+  const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  const digit = event.code.match(/^Digit([1-3])$/)?.[1];
+  return event.shiftKey && (digit || /^[a-z]$|^Arrow/.test(key)) ? 'Shift+' + (digit || key) : key;
 }
+function applyKeys() {
+  shortcuts = new Map(commands.map(command => [boundKey(command[0]), command]));
+  for (const [id, , action] of commands) if (typeof action === 'string') $(action)?.setAttribute('aria-keyshortcuts', keyFor(id));
+  for (const { node, title } of keyTips) node.title = title.replace(/\(([^()]{1,9})\)/g, (all, key) => defaultShown.has(key) ? `(${keyFor(defaultShown.get(key))})` : all);
+  for (const { node, id } of keyBadges) node.textContent = keyFor(id);
+  $('#resetKeys').hidden = !Object.keys(customKeys).length;
+  $('#shortcutList').replaceChildren(...shortcutGroups.map(([name, list]) => {
+    const section = el('section'), rows = el('dl');
+    for (const [id, description, action] of list) {
+      const row = el('div', 'shortcut-row'), keys = el('dd'), shown = capturing === id ? ['Press a key…'] : keyFor(id).split('+');
+      let holder = keys;
+      if (action && canRebind(id)) {
+        holder = el('button', 'key-button');
+        holder.type = 'button';
+        holder.title = 'Change this shortcut';
+        holder.dataset.key = id;
+        holder.onclick = () => { capturing = id; applyKeys(); $(`[data-key="${CSS.escape(id)}"]`).focus(); };
+        keys.append(holder);
+      }
+      if (customKeys[id] || capturing === id) row.classList.add('custom');
+      for (const [i, part] of (shown.length === 2 && !shown[1] ? ['+'] : shown).entries()) { if (i) holder.append(' '); holder.append(el('kbd', null, part)); }
+      row.append(el('dt', null, description), keys);
+      rows.append(row);
+    }
+    section.append(el('h3', null, name), rows);
+    return section;
+  }));
+}
+// Taking a key another command uses swaps the two, so nothing is left without a key.
+function captureKey(event) {
+  if (!capturing || ['Shift', 'Meta', 'Control', 'Alt'].includes(event.key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const id = capturing, key = keyCombo(event), status = $('#shortcutStatus');
+  const other = shortcuts.get(key);
+  if (event.key !== 'Escape') {
+    if (event.metaKey || event.ctrlKey || event.altKey || !canRebind(key)) { status.textContent = 'Use a letter, number or symbol, with or without Shift.'; return; }
+    const set = (command, value) => { if (value === command) delete customKeys[command]; else customKeys[command] = value; };
+    if (other && other[0] !== id) set(other[0], boundKey(id));
+    set(id, key);
+    localStorage.setItem(KEYS_STORE, JSON.stringify(customKeys));
+    status.textContent = other && other[0] !== id ? `${displayKey(key)} is now set. “${other[1]}” moved to ${keyFor(other[0])}.` : '';
+  }
+  capturing = null;
+  applyKeys();
+  $(`[data-key="${CSS.escape(id)}"]`).focus();
+}
+shortcutDialog.addEventListener('keydown', captureKey, true);
+shortcutDialog.addEventListener('cancel', event => { if (capturing) event.preventDefault(); });
+shortcutDialog.addEventListener('close', () => { capturing = null; $('#shortcutStatus').textContent = ''; applyKeys(); });
+$('#resetKeys').onclick = () => {
+  for (const id of Object.keys(customKeys)) delete customKeys[id];
+  localStorage.removeItem(KEYS_STORE);
+  $('#shortcutStatus').textContent = 'All shortcuts are back to their defaults.';
+  applyKeys();
+};
+applyKeys();
 
 window.addEventListener('keydown', event => {
   const target = event.target;
@@ -3380,10 +3443,8 @@ window.addEventListener('keydown', event => {
   if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !$('#workspace').hidden && noteClipboardKey(event)) return;
   if (event.ctrlKey || event.metaKey) return;
   if (target.closest('input[type=range], input[type=radio]') && event.key.startsWith('Arrow')) return;
-  const key = event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  const digit = event.code.match(/^Digit([1-3])$/)?.[1];
-  const shifted = event.shiftKey && (digit || /^[a-z]$|^Arrow/.test(key));
-  const command = shortcuts.get(shifted ? 'Shift+' + (digit || key) : key);
+  const key = event.key === ' ' ? 'Space' : event.key;
+  const command = shortcuts.get(keyCombo(event));
   if (!command || ($('#workspace').hidden && !['o', 'Shift+o', 'a', '?'].includes(command[0]))) return;
   if (key === 'Enter' && target.closest('button, a, summary')) return;
   if (key === 'Space' && target.closest('a, summary')) return;

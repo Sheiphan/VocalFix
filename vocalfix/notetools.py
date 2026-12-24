@@ -247,6 +247,26 @@ def unvoiced_events(audio, f0):
     return sorted(out, key=lambda e: e["start"])
 
 
+def mark_events(events, detected, kind, start, end):
+    """The events with start..end marked as one kind, cleared ("none"), or put back as detected ("auto")."""
+    out = []
+    for e in events:
+        for a, b in ((e["start"], min(e["end"], start)), (max(e["start"], end), e["end"])):
+            if b - a >= 0.01:
+                out.append({**e, "start": round(a, 3), "end": round(b, 3)})
+    if kind == "auto":
+        fresh = [(e["kind"], max(e["start"], start), min(e["end"], end)) for e in detected]
+    else:
+        fresh = [] if kind == "none" else [(kind, start, end)]
+    joined = []
+    for e in sorted(out + [{"kind": k, "start": a, "end": b} for k, a, b in fresh if b > a], key=lambda e: e["start"]):
+        if joined and joined[-1]["kind"] == e["kind"] and e["start"] - joined[-1]["end"] < 0.001:
+            joined[-1] = {**joined[-1], "end": max(joined[-1]["end"], e["end"])}
+        else:
+            joined.append(e)
+    return joined
+
+
 def event_note(event, notes):
     """The uid of the note an event belongs to: the one it sits in, else the one it leads into, else the last."""
     mid = (event["start"] + event["end"]) / 2

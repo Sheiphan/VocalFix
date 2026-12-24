@@ -21,7 +21,7 @@ Use it to polish an isolated vocal, adjust individual notes, or compare a cover 
 - **Keep your expression** — adjust correction strength, vibrato, drift, note entry and exit; protect phrases you want to leave alone.
 - **Timing edits** — pin syllables that are already in time and move the ones that need attention. You can edit timing on its own or alongside pitch.
 - **Listen before accepting** — compare the original and fixed take, review suggested fixes in batches, and check potential artifacts after rendering.
-- **Hear it in context** — add a backing track, see detected beats, and use a click while editing. Export your vocal as a WAV for your DAW.
+- **Hear it in context** — add a backing track, set the tempo, bars and chords, and use a click while editing. Export your vocal, a mix, or separate voice and breath files.
 - **Optional lyric alignment** — paste English or Hindi lyrics to estimate word timings and preview timing suggestions against a reference.
 - **Undo editor changes** — use the Undo button, Cmd+Z, or Ctrl+Z to step back through edits in the current session.
 - **Multiple renderers** — compare HiFiGAN and TD-PSOLA.
