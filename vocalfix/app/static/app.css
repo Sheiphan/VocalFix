@@ -992,3 +992,5 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
   .desk #trackBar { padding-block: 3px; }
   .desk #trackBar .btn, .desk .track-chip { min-height: 0; height: 24px; padding-block: 0; }
 }
+/* Beside the buttons the hint gets too narrow to read, so it takes its own line under the heading. Short windows hide it. */
+@media (min-height: 921px) and (max-width: 1700px) { #pSel.has-sel:not(.reviewing) #selectionHint { order: 4; flex-basis: 100%; } }
