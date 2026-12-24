@@ -65,7 +65,7 @@ const noteMiddle = note => { const [a, b] = noteSpan(note); return (a + b) / 2; 
 function drawChords(top, bot) {
   const { chords } = S.sess.song;
   if (!chords.length) return;
-  const y = top - chordLane(), rh = rowH(), rows = noteSnap.value === 'chord' && isNoteTool();
+  const y = top - chordLane(), rows = hasPitchAnalysis() && noteSnap.value === 'chord' && isNoteTool();
   g.fillStyle = '#141420'; g.fillRect(0, y, W, chordLane() - 1);
   g.font = '600 9px system-ui, -apple-system, sans-serif';
   g.fillStyle = '#a09db8'; g.fillText('CHORDS', 8, y + 12);
@@ -76,11 +76,20 @@ function drawChords(top, bot) {
     g.fillStyle = S.sel && S.sel.a === c.start && S.sel.b === c.end ? '#5ee0d666' : '#5ee0d626';
     noteBlock(x0 + 1, y + 1, Math.max(2, x1 - x0 - 2), chordLane() - 3); g.fill();
     if (x1 - x0 > g.measureText(c.name).width + 8) { g.fillStyle = '#c9fffa'; g.fillText(c.name, x0 + 5, y + 12.5); }
-    if (rows) for (let m = S.range.lo - 1; m <= S.range.hi + 1; m++) {
-      if (!c.pcs.includes(((m % 12) + 12) % 12)) continue;
-      const y0 = cy(m * 100 + rollOffset()) - rh / 2;
-      g.fillStyle = '#5ee0d612';
-      g.fillRect(x0, Math.max(top, y0), x1 - x0, Math.min(bot, y0 + rh) - Math.max(top, y0));
+    if (rows) {
+      const edges = [c.start, ...(S.sess.key.changes ?? []).map(k => k.start).filter(t => t > c.start && t < c.end), c.end];
+      for (let i = 0; i < edges.length - 1; i++) {
+        const left = Math.max(x0, tx(edges[i])), right = Math.min(x1, tx(edges[i + 1]));
+        if (right <= left) continue;
+        const key = keyAt(edges[i]);
+        for (let m = S.range.lo - 1; m <= S.range.hi + 1; m++) {
+          if (!c.pcs.includes(((m % 12) + 12) % 12)) continue;
+          const [a, b] = pitchRowBounds(m, key), y0 = Math.max(top, a), y1 = Math.min(bot, b);
+          if (y1 <= y0) continue;
+          g.fillStyle = '#5ee0d612';
+          g.fillRect(left, y0, right - left, y1 - y0);
+        }
+      }
     }
   }
 }
@@ -362,6 +371,22 @@ $('#btnTempoMap').onclick = () => exportMidi(true);
 
 // ------------------------------------------------------------------ keys: suggestions, tunings and changes
 const keyAt = t => (S.sess.key.changes ?? []).findLast(c => t != null && c.start <= t) ?? S.sess.key;
+const octaveInputs = Array.from({ length: 9 }, (_, octave) => {
+  const label = el('label', null, `A${octave}`), input = el('input');
+  Object.assign(input, { type: 'number', min: '-100', max: '100', step: 'any', value: '0', readOnly: octave === 4 });
+  label.append(input);
+  $('#keyOctaves').append(label);
+  return input;
+});
+const setOctaves = (values = []) => octaveInputs.forEach((input, i) => { input.value = values[i] ?? 0; });
+const readOctaves = () => octaveInputs.map(input => Number(input.value));
+$('#stretchPreset').onclick = () => setOctaves([-32, -20, -11, -4, 0, 4, 11, 21, 35]);
+$('#stretchClear').onclick = () => setOctaves();
+function pitchStretch(midi, stretch) {
+  if (!stretch) return 0;
+  const at = clamp((midi - 21) / 12, 0, 8), lo = Math.floor(at), hi = Math.ceil(at);
+  return stretch[lo] + (at - lo) * (stretch[hi] - stretch[lo]);
+}
 function showKeyTools() {
   const { key, key_options: options, song } = S.sess, here = playheadT();
   $('#keyWhere').value = 'song';
@@ -369,6 +394,8 @@ function showKeyTools() {
   $('#keyWhere option[value=here]').disabled = here < 0.01;
   $('#keyTemperament').value = key.temperament ?? 'equal';
   $('#keyCents').value = (key.cents ?? Array(12).fill(0)).join(', ');
+  setOctaves(key.stretch);
+  $('#keyStretch').open = Boolean(key.stretch);
   const ideas = [...(song.key_hint ? [{ ...song.key_hint, why: ' (from the chords)' }] : []), ...options.filter(o => o.name !== song.key_hint?.name)];
   $('#keyIdeas').replaceChildren(...ideas.map(({ name, tonic, scale, why = '' }) => {
     const chip = el('button', 'chip', name + why);
@@ -389,12 +416,12 @@ function readCents() {
   return cents.length === 12 && cents.every(c => Math.abs(c) <= 100) ? cents : null;
 }
 function drawKeyChanges(top, bot) {
-  const changes = S.sess.key.changes ?? [], rh = rowH();
+  const changes = S.sess.key.changes ?? [];
   changes.forEach((key, i) => {
     const x0 = Math.max(GUT, tx(key.start)), x1 = Math.min(W, tx(changes[i + 1]?.start ?? S.sess.duration));
     if (x1 <= x0) return;
     for (let m = S.range.lo - 1; m <= S.range.hi + 1; m++) {
-      const y = cy(m * 100 + rollOffset()) - rh / 2, pc = ((m % 12) + 12) % 12;
+      const [y, end] = pitchRowBounds(m, key), rh = end - y, pc = ((m % 12) + 12) % 12;
       g.fillStyle = key.scale_pcs.includes(pc) ? '#171723' : '#101019'; g.fillRect(x0, y, x1 - x0, rh);
       if (pc === key.tonic) { g.fillStyle = '#ab7aff1c'; g.fillRect(x0, y, x1 - x0, rh); }
       g.fillStyle = pc === 0 ? '#ffffff14' : '#ffffff06'; g.fillRect(x0, y + rh - 1, x1 - x0, 1);
@@ -416,9 +443,9 @@ async function saveSettings(settings) {
 }
 // Where each note is felt to start, the glide into it, and the consonant or breath that travels with it.
 function drawNoteDetails() {
-  const rh = rowH(), { notes, events } = S.sess, shown = notes.filter(n => n.centre != null && tx(n.end) > GUT && tx(n.start) < W);
+  const rh = hasPercussion() ? 23 : rowH(), { notes, events } = S.sess, shown = notes.filter(n => isSourceNote(n) && tx(n.end) > GUT && tx(n.start) < W);
   for (const n of shown) {
-    const [start, end] = noteSpan(n), y = cy(S.manual[n.i] ?? n.centre), x = tx(start + n.onset - n.start);
+    const [start, end] = noteSpan(n), y = noteY(n), x = tx(start + n.onset - n.start);
     g.fillStyle = n.onset_set ? '#ffd166' : '#e1edff';
     g.beginPath(); g.moveTo(x - 4, y + rh * 0.35 + 7); g.lineTo(x + 4, y + rh * 0.35 + 7); g.lineTo(x, y + rh * 0.35 + 1); g.closePath(); g.fill();
     g.fillStyle = '#ffffff50'; g.fillRect(tx(start), y - rh * 0.5, 1, rh); g.fillRect(tx(end) - 1, y - rh * 0.5, 1, rh);

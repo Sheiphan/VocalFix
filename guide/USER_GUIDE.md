@@ -47,6 +47,8 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 2. Optional: for a cover, add the original singer's isolated vocal under **Add reference vocal**. VocalFix lines it up with your take (see [Match a reference vocal](#match-a-reference-vocal-covers)).
 3. Click **Analyse take**. VocalFix finds the pitch, the notes, the key and your tuning offset, then lists the spots worth checking.
 
+Use **Analyse as → Percussion** to edit rhythmic hits. Drag a hit sideways or resize it from an edge. **Shape** lets you adjust level, fades and timing, and **Note tools → Quantize timing** moves hits toward the beat. Use **Analyse as → Mixed audio (mono timing)** to retime a whole recording with the **Timing** tool and length controls. Both modes work on a mono copy of your audio.
+
 ![A take chosen and ready to analyse](images/02-welcome-ready.png)
 
 To swap a file, click it to replace it, or use × to remove it. **How it works** gives a short tour, and **Shortcuts** lists every key.
@@ -207,8 +209,10 @@ Each changed setting has its own reset. With several notes selected, only the se
 | Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants**. To correct the detection, select the sound first, then mark it as a sibilant, a breath or neither |
 | Vary for a double | Adds small random pitch and timing changes |
 | Length and arrangement | Adds time at the playhead, takes out the selection, or adds room at the end. See [Make the take longer or shorter](#make-the-take-longer-or-shorter) |
-| Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key. It suggests likely keys and scales, using your chords if you entered them. Choose **From the playhead on** for a key change, or a just, Pythagorean or custom tuning. A custom tuning is 12 numbers in cents, one for each semitone up from the tonic |
+| Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key. It suggests likely keys and scales, using your chords if you entered them. Choose **From the playhead on** for a key change, or a just, Pythagorean or custom tuning. A custom tuning is 12 numbers in cents, one for each semitone up from the tonic. |
 | Detection settings | Sets how far off a note must be to become an issue, and how readily sibilants and breaths are found |
+
+In **Scale and tuning → Stretch tuning**, set offsets in cents from A0 through A8 or start with **Piano preset**. VocalFix interpolates between the octave offsets and keeps the stretch at A4 at zero. Song key and chord snapping, issue detection, and Correct Pitch with the Song key or Chords grid use these offsets. **Clear stretch** restores even octave spacing.
 
 Under **Export → What to export, name and folder** you can also export only the selected range, or the notes as MIDI.
 
@@ -410,6 +414,16 @@ Click **Add track** at the top of the editor (Shift+V). One song can hold a lead
 Click a track's name above the toolbar to edit it. The others' notes stay visible behind yours, and play along unless you press **V**. In **Tracks** you set each one's volume, pan, mute and solo; double-click a slider to reset it. **Remove** takes a track out of the song but keeps it in **Sessions**.
 
 **Note tools** can follow another track: **Quantize timing → Another track** tightens a double to the lead, and **Harmony from another track** sets selected notes to an interval from it.
+
+### Edit several tracks at once
+
+Click **Edit all tracks** above the toolbar (Shift+E). Every track's notes can now be selected and dragged, together or one at a time. Click a note, Shift-click to add more, drag a box around several, or use **Select notes… → All**.
+
+- Drag any selected note to move them all in pitch or time, or drag an edge to change their length.
+- **Shape**, **Note inspector**, **Correct Pitch** and **Note tools** apply to everything selected. Leveling and quantizing work out each track separately.
+- These changes are saved on every track right away, without a preview to accept. One **Undo** takes them back everywhere. If another track has newer fixes, VocalFix asks you to undo those first.
+
+Splitting, merging, copying, drawing and timing pins still work on the open track only.
 
 Under **Tracks → Export**, save the **Vocal mix** in stereo as you set it, or **Each track as a file**, all starting together. Both use accepted fixes only.
 

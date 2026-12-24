@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=26">
+  <link rel="stylesheet" href="app.css?v=28">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -87,7 +87,7 @@
   <div class="studio-art" aria-hidden="true"></div>
   <div class="welcome-card">
     <h2 id="welcomeTitle">New session<span>.</span></h2>
-    <p class="lede">Start with an isolated vocal. Fine-tune the pitch, compare changes by ear, then export your mix-ready WAV.</p>
+    <p class="lede">Open a vocal, percussion track or mix. Preview your edits and export a WAV.</p>
     <div class="take-wrap">
       <button class="drop" type="button" id="dropTake" data-pick="take">
         <span class="signal" aria-hidden="true"><span><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg></span></span>
@@ -98,6 +98,7 @@
       <button class="icon-btn" id="clearTake" aria-label="Remove take" title="Remove take" hidden><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <button class="btn" type="button" id="btnRecord" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg> Record a take instead</button>
+    <div class="field-row"><label for="takeSource">Analyse as</label><select id="takeSource"><option value="vocal">Vocal</option><option value="percussive">Percussion</option><option value="complex">Mixed audio (mono timing)</option></select></div>
     <div class="reference-wrap">
       <button class="drop" type="button" id="dropOrig" data-pick="orig">
         <span class="ref-icon"><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg></span>
@@ -120,7 +121,7 @@
   <div class="desk">
   <section id="editor" aria-label="Pitch editor">
     <div class="track-head">
-      <h2><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> Pitch editor</h2>
+      <h2><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> <span id="editorTitle">Pitch editor</span></h2>
       <div class="session-meta" id="info" aria-live="polite"></div>
       <button class="btn sm ghost" id="btnTracks" type="button" aria-haspopup="dialog" title="Add doubles and harmonies, and mix them (Shift+V)" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span>Add track</span></button>
       <button id="motion" type="button" title="Toggle playback animations" aria-pressed="true" aria-label="Playback animations"><canvas width="228" height="56" id="spectrum" aria-hidden="true"></canvas></button>
@@ -149,7 +150,7 @@
       <div class="toolbar-right">
         <div class="seg" role="group" aria-label="Editing tool">
           <button class="seg-btn tool active" type="button" data-tool="select" title="Drag a note up or down. Drag across the editor to select a phrase (S)." aria-pressed="true" disabled><svg class="ico" aria-hidden="true"><use href="#i-select"/></svg>Select<kbd>S</kbd></button>
-          <button class="seg-btn tool" type="button" data-tool="notes" title="Move notes: drag a note up or down. Shift for fine steps, double-click to reset (N)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg>Move notes<kbd>N</kbd></button>
+          <button class="seg-btn tool" type="button" data-tool="notes" title="Move notes: drag a note up or down. Shift for fine steps, double-click to reset (N)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-notes"/></svg><span id="moveNotesLabel">Move notes</span><kbd>N</kbd></button>
           <button class="seg-btn tool" type="button" data-tool="draw" title="Draw pitch: drag across the roll to sketch the pitch you want, then drag its points to refine it (G)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg>Draw<kbd>G</kbd></button>
           <button class="seg-btn tool" type="button" data-tool="timing" title="Timing: click to pin a syllable that is in time, drag a pin left or right to move that syllable. Pins either side hold (T)" aria-pressed="false" disabled><svg class="ico" aria-hidden="true"><use href="#i-timing"/></svg>Timing<kbd>T</kbd></button>
         </div>
@@ -173,14 +174,14 @@
       <input type="range" id="scroll" min="0" max="1000" value="0" aria-label="Scroll timeline" disabled>
       <div class="legend" role="group" aria-label="Show or hide layers">
         <span class="legend-title">Show</span>
-        <span class="layer static"><i class="swatch mine"></i>Your pitch</span>
-        <button class="layer" type="button" data-layer="notes" aria-pressed="true"><i class="swatch notes"></i>Notes</button>
+        <span class="layer static" data-vocal-only><i class="swatch mine"></i>Your pitch</span>
+        <button class="layer" type="button" data-layer="notes" aria-pressed="true"><i class="swatch notes"></i><span id="notesLayerLabel">Notes</span></button>
         <button class="layer" type="button" data-layer="reference" aria-pressed="true" id="legendReference" hidden><i class="swatch reference"></i>Reference</button>
         <button class="layer" type="button" data-layer="flags" aria-pressed="true"><i class="swatch flag"></i>Issues</button>
         <button class="layer" type="button" data-layer="marks" aria-pressed="true"><i class="swatch mark"></i>My marks</button>
-        <span class="layer static" title="Lines you drew with the Draw tool"><i class="swatch drawn"></i>Drawn</span>
+        <span class="layer static" data-vocal-only title="Lines you drew with the Draw tool"><i class="swatch drawn"></i>Drawn</span>
         <span class="layer static" title="Timing pins: a pin that moved shows where the syllable was sung and where it will land"><i class="swatch timing"></i>Timing</span>
-        <span class="layer static" title="The pitch the fix aims for"><i class="swatch fixed"></i>Target pitch</span>
+        <span class="layer static" data-vocal-only title="The pitch the fix aims for"><i class="swatch fixed"></i>Target pitch</span>
         <button class="layer" type="button" data-layer="scale" aria-pressed="true" title="Shade the rows outside the song key, lined up with the session tuning"><i class="swatch scale"></i>Scale</button>
         <button class="layer" type="button" data-layer="beats" aria-pressed="true" title="Bars and beats from Song setup"><i class="swatch beats"></i>Beats</button>
         <button class="layer" type="button" data-layer="tracks" aria-pressed="true" title="The notes of the song's other tracks" id="legendTracks" hidden><i class="swatch tracks"></i>Other tracks</button>
@@ -447,7 +448,7 @@
   <div class="shortcut-heading"><h2 id="shapeTitle">Shape notes</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
   <p class="hint" id="shapeInfo"></p>
   <form id="shapeForm">
-    <h3>Pitch movement</h3>
+    <h3 data-vocal-only>Pitch movement</h3>
     <div class="shape-row"><label class="knob" title="Fast pitch movement. 0% flattens it; below 0% inverts it."><span>Vibrato</span><input type="range" data-shape="vibrato" min="-1" max="2" step="0.05" value="1"><output></output></label><button type="button" class="icon-btn" data-reset="vibrato" aria-label="Reset vibrato" title="Reset vibrato"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
     <div class="shape-row"><label class="knob" title="Slow pitch movement through the note"><span>Drift</span><input type="range" data-shape="drift" min="-1" max="2" step="0.05" value="1"><output></output></label><button type="button" class="icon-btn" data-reset="drift" aria-label="Reset drift" title="Reset drift"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
     <div class="shape-row"><label class="knob" title="The scoop into the note"><span>Entry</span><input type="range" data-shape="entry" min="0" max="1.5" step="0.05" value="1"><output></output></label><button type="button" class="icon-btn" data-reset="entry" aria-label="Reset entry" title="Reset entry"><svg aria-hidden="true"><use href="#i-refresh"/></svg></button></div>
@@ -531,6 +532,15 @@
       <div class="field-row"><label for="keyTemperament">Tuning</label><select id="keyTemperament"><option value="equal">Equal (piano)</option><option value="just">Just, pure chords</option><option value="pythagorean">Pythagorean, pure fifths</option><option value="custom">Custom</option></select></div>
       <div class="field-row" id="keyCentsRow"><label for="keyCents">Cents, step by step</label><input id="keyCents" type="text" spellcheck="false" title="12 numbers, from the tonic up in semitones: how far each sits from a piano's tuning"></div>
       <div class="field-row"><label for="keyReference">Concert A (Hz)</label><input id="keyReference" type="number" min="427" max="453" step="0.1"></div>
+      <details id="keyStretch">
+        <summary>Stretch tuning</summary>
+        <p class="hint">Set the offset in cents at each octave. A4 has zero stretch and the pitches between octaves follow the curve.</p>
+        <div id="keyOctaves" role="group" aria-label="Octave offsets in cents"></div>
+        <div class="shape-actions">
+          <button class="btn sm" type="button" id="stretchPreset">Piano preset</button>
+          <button class="btn sm" type="button" id="stretchClear">Clear stretch</button>
+        </div>
+      </details>
     </div>
     <div class="center-actions"><button class="btn sm" type="button" id="toolsReset">Reset</button><button class="btn primary" type="submit" id="toolsApply">Preview</button></div>
   </form>
@@ -597,11 +607,12 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=37"></script>
-<script src="notetools.js?v=9"></script>
-<script src="song.js?v=4"></script>
-<script src="tracks.js?v=2"></script>
+<script src="app.js?v=44"></script>
+<script src="notetools.js?v=14"></script>
+<script src="song.js?v=7"></script>
+<script src="tracks.js?v=3"></script>
 <script src="library.js?v=4"></script>
 <script src="arrange.js?v=1"></script>
+<script src="together.js?v=3"></script>
 </body>
 </html>

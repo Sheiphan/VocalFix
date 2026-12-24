@@ -393,7 +393,7 @@ def apply_gain(audio, env, to_source=None):
 
 
 # ---------------------------------------------------------------- pitch shape
-def shape_correction(track, notes, shapes, cfg, amount=1.0, glide_ms=90):
+def shape_correction(track, notes, shapes, cfg, amount=1.0, glide_ms=90, *, pitch_only=None):
     """Cents to add for each note's own modulation, drift, entry, exit and pitch offset."""
     cents = track.cents if hasattr(track, "cents") else core.hz_to_cents(track.f0)
     out, groups = np.zeros(len(cents)), np.full(len(cents), -1)
@@ -409,7 +409,10 @@ def shape_correction(track, notes, shapes, cfg, amount=1.0, glide_ms=90):
         i0, i1 = round(note.start * FS), min(len(cents), round(note.end * FS))
         dev = np.where(voiced, cents - note.centre, 0.0)
         shaped = targetmod.shape_expression(dev, cents, [note], cfg, expression)
-        out[i0:i1] = amount * np.where(voiced[i0:i1], shaped[i0:i1] - dev[i0:i1] + s.pitch, 0.0)
+        movement = shaped[i0:i1] - dev[i0:i1]
+        if pitch_only is not None:
+            movement[pitch_only[i0:i1]] = 0
+        out[i0:i1] = amount * np.where(voiced[i0:i1], movement + s.pitch, 0.0)
         groups[i0:i1] = i
         touched.append((note.start, note.end))
     if touched:

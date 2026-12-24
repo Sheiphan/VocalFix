@@ -111,7 +111,7 @@ def at(key, t):
 
 def nearest(key, cents, t, offset=0.0):
     now = at(key, t)
-    return nearest_scale_cents(cents, now["scale_pcs"], offset, now.get("bend"))
+    return nearest_scale_cents(cents, now["scale_pcs"], offset, now.get("bend"), now.get("stretch"))
 
 
 def options(key, limit=4):
@@ -152,14 +152,24 @@ def scale_ideas(notes, key, scales, limit=2):
     return [{"name": f"{NAMES[t]} {scale}", "tonic": t, "scale": scale} for _, t, scale in found[:limit]]
 
 
-def nearest_scale_cents(cents, scale_pcs, offset=0.0, bend=None):
+A_OCTAVES = tuple(range(21, 118, 12))  # A0 through A8
+
+
+def grid_pitch(midi, offset=0.0, bend=None, stretch=None):
+    """Grid pitch in cents. Interpolate stretch offsets between successive A's."""
+    step = bend[midi % 12] if bend is not None else 0.0
+    extra = float(np.interp(midi, A_OCTAVES, stretch)) if stretch is not None else 0.0
+    return midi * 100 + offset + step + extra
+
+
+def nearest_scale_cents(cents, scale_pcs, offset=0.0, bend=None, stretch=None):
     """Nearest scale note (in cents) to `cents`. offset != 0 keeps a sharp/flat take in its own tuning."""
-    base = np.round((cents - offset) / 100)
+    base = int(np.round((cents - offset) / 100))
     best = None
-    for k in range(-6, 7):                          # a pentatonic or single-note scale can be far away
+    for k in range(-8, 9):                          # a single-note scale can be far away, especially when stretched
         cand = base + k
-        if int(cand) % 12 in scale_pcs:
-            c = cand * 100 + offset + (bend[int(cand) % 12] if bend else 0)
+        if cand % 12 in scale_pcs:
+            c = grid_pitch(cand, offset, bend, stretch)
             if best is None or abs(c - cents) < abs(best - cents):
                 best = c
     return float(best)
