@@ -37,7 +37,6 @@ def desktop_session(tmp_path, monkeypatch):
                                                       "reference_name": None, "reference_path": None}))
     s = SimpleNamespace(dir=folder, take=np.zeros(4410), beats=None)
     monkeypatch.setitem(server.SESSIONS, "sid", s)
-    monkeypatch.setattr(server, "DESKTOP", True)
     monkeypatch.setattr(server, "APP_DIR", tmp_path)
     monkeypatch.setattr(server, "LAST_SESSION", tmp_path / "last.json")
     (tmp_path / "last.json").write_text(json.dumps({"sid": "sid", "take_name": "t.wav"}))

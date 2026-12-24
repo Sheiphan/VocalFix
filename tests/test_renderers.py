@@ -4,29 +4,11 @@ import numpy as np
 
 from vocalfix import core
 from vocalfix.app import server
-from vocalfix.render import soulx_engine, td_psola
+from vocalfix.render import td_psola
 
 
-def test_soulx_tracks_the_target_window_and_keeps_voicing_gaps():
-    times = np.arange(7) * 0.01
-    f0 = np.array([210, 210, 0, 0, 240, 240, 240])
-    np.testing.assert_allclose(soulx_engine.to_50hz(times, f0, 3, start=0.01), [210, 0, 240])
-
-
-def test_soulx_overlaps_long_windows_without_changing_their_length(monkeypatch):
-    starts = []
-
-    def convert(audio, times, f0_new, start, prompt, prompt_f0):
-        starts.append(start)
-        return np.full_like(audio, len(starts))
-
-    monkeypatch.setattr(soulx_engine, "CHUNK_SAMPLES", 8)
-    monkeypatch.setattr(soulx_engine, "OVERLAP_SAMPLES", 3)
-    monkeypatch.setattr(soulx_engine, "_convert_chunk", convert)
-    audio = np.zeros(17)
-    rendered = soulx_engine._render_window(audio, audio, audio, 1, 16, prompt=audio, prompt_f0=audio)
-    assert starts == [1, 6, 11]
-    np.testing.assert_array_equal(rendered, [1, 1, 1, 1, 1, 1, 1.5, 2, 2, 2, 2, 2.5, 3, 3, 3])
+def test_fixes_saved_with_the_removed_soulx_renderer_use_hifigan():
+    assert server.Edit(id="old", start=0, end=1, engine="soulx").engine == "hifigan"
 
 
 def test_psola_shifts_pitch_without_changing_timing():
@@ -50,7 +32,7 @@ def test_engine_routing_keeps_the_same_target_and_preserves_outer_audio(monkeypa
     track = SimpleNamespace(f0=np.full_like(times, 220), times=times)
     t = np.arange(sr, dtype=np.float64) / sr
     take = np.sin(2 * np.pi * 220 * t).astype(np.float32) / 2
-    session = SimpleNamespace(take=take, an=SimpleNamespace(track=track))
+    session = SimpleNamespace(take=take, an=SimpleNamespace(track=track, notes=[]))
     calls = []
 
     def renderer(name, phase):

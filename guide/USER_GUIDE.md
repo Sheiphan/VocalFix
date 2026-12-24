@@ -12,8 +12,10 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Listen and move around](#listen-and-move-around)
 - [Review the issues VocalFix found](#review-the-issues-vocalfix-found)
 - [Fix a phrase](#fix-a-phrase)
+- [Center pitch across the take](#center-pitch-across-the-take)
 - [Compare and fine-tune a preview](#compare-and-fine-tune-a-preview)
 - [Move notes by hand](#move-notes-by-hand)
+- [Shape, split and time individual notes](#shape-split-and-time-individual-notes)
 - [Draw the pitch you want](#draw-the-pitch-you-want)
 - [Shape your expression](#shape-your-expression)
 - [Choose a renderer](#choose-a-renderer)
@@ -49,6 +51,14 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 To swap a file, click it to replace it, or use × to remove it. **How it works** gives a short tour, and **Shortcuts** lists every key.
 
 ![How it works: a short tour inside the app](images/26-how-it-works.png)
+
+### Record a take
+
+Click **Record a take instead** on the start screen. Choose a microphone, set a tempo and count-in, and add a backing track if you want to sing along. Wear headphones, so only your voice is recorded. Listen back, then click **Analyse this take**. The first time, your browser or Mac asks for microphone access.
+
+### Reopen earlier sessions
+
+Click **Sessions** at the top to search, rename or reopen earlier work. Accepted fixes are saved as you go. Sessions made in the browser before this version aren't listed.
 
 ## A tour of the studio
 
@@ -110,7 +120,7 @@ Each issue has a type, a time range and a reason, such as "unsteady by 111 c onc
 2. Choose a **target pitch**:
    - **Song key** pulls each note toward the nearest note in the detected key.
    - **Reference** matches the reference singer (only when you've added one).
-   - **My notes** uses the notes you moved with [Move notes](#move-notes-by-hand).
+   - **My notes** uses the notes you [dragged to a new pitch](#move-notes-by-hand).
    - **Drawn line** follows a line you drew with [Draw](#draw-the-pitch-you-want).
    - **Keep pitch** leaves your pitch alone. Use it to [change timing only](#move-words-onto-the-beat).
 3. Set **Strength**. At 100% notes move all the way to the target. The default, 80%, keeps some of your own pitch, which usually sounds more natural.
@@ -138,16 +148,64 @@ The dashed green line shows the new target straight away, before the audio catch
 
 Going back to a strength you've already heard is instant: VocalFix keeps your last few versions.
 
+## Center pitch across the take
+
+1. Click **Correct Pitch** in the pitch correction panel. Choose **Whole take**, **Selected range**, or **Selected notes**. To supply a selection, drag out a time range or Shift-click the note blocks before opening Correct Pitch.
+2. Set **Pitch center** to choose how far notes move toward the nearest semitone. Choose **Song key** to target scale notes instead. **A440** corrects to standard tuning. **Detected take tuning** keeps the tuning offset measured in the recording.
+3. Set **Drift reduction** independently to reduce slow pitch wander while keeping vibrato and scoops.
+4. Click **Preview correction** to listen, then **Accept fix** to keep it or **Discard** to revert. Reopen **Correct Pitch settings** to revise the same pass.
+
+Correct Pitch skips protected phrases, notes with uncertain pitch, and notes covered by existing pitch edits. Turn on **Include notes you already corrected** to center those too, on top of their fix. **Correct larger errors first at low amounts** moves the worst notes further than the nearly right ones. You can still drag individual notes or draw a contour over the correction afterward.
+
 ## Move notes by hand
 
 ![A note dragged up a semitone with Move notes](images/09-move-notes.png)
 
-1. Choose **Move notes** (N).
-2. Drag a note up or down. It snaps to semitones in your take's own tuning. Hold **Shift** for 1-cent steps.
-3. The moved note turns orange and shows its new name. The selection and the **My notes** target are set for you.
-4. Click **Preview fix**.
+1. In the default **Select** tool, grab a note and drag it up or down. It snaps to semitones in your take's own tuning. Hold **Shift** for 1-cent steps.
+2. Release the note to render and play a preview. The moved note turns orange, shows its new name and sets the **My notes** target.
+3. Use **Before** and **After** to compare, then choose **Accept fix** or **Discard**. Double-click a moved note to reset its target to what you sang.
 
-From the keyboard: **←** and **→** focus the previous or next note, **↑** and **↓** move it a semitone, and **Shift + ↑/↓** moves it 1 cent. Double-click a moved note to put it back where you sang it.
+Drag horizontally or start in empty space to select a phrase. For keyboard note editing, choose **Move notes** (N). **←** and **→** focus the previous or next note, **↑** and **↓** move it a semitone, and **Shift + ↑/↓** moves it 1 cent.
+
+To move several notes together, **Shift**-click their note blocks, or drag across a phrase and click **Select notes in range**. Drag any highlighted note up or down. All selected notes move by the same pitch step, then play in one preview. Click empty space to clear the group.
+
+For a precise target, select a note and open **Note inspector**. Enter a note name with optional cents, such as `A3 +25c`, or a frequency, such as `220 Hz`. Use **Relative cents** to shift the selected notes by the same amount. Click **Preview pitch** to listen. At 100% Strength the correction uses the full requested shift.
+
+The note snap menu offers **Chromatic**, **Song key**, and **Free pitch**. The two grids use your take's detected tuning. **Center on grid** in the inspector centers each selected note on the active grid and previews it. With **Free pitch** selected, the button uses the chromatic grid.
+
+## Shape, split and time individual notes
+
+**Select notes.** In **Move notes** (N), drag a box around notes, click a pitch on the left ruler, or use the **Select notes…** menu (same pitch, off key, quiet, short and more).
+
+**Timing and length.** In **Move notes**, drag a note sideways to move it, or drag an edge to change its length. A note that touches its neighbour shares that boundary, so both follow. Hold **Shift** to ignore beat snapping.
+
+**Shape.** Select notes and click **Shape** under the roll:
+
+- **Pitch movement:** vibrato (below 0% inverts it), drift, entry and exit.
+- **Level:** gain, fades and their shape, nearby sibilants and breaths, and mute.
+- **Tone and time:** formant (tone without pitch), start, end and attack speed.
+
+Each changed setting has its own reset. With several notes selected, only the settings you touch change. The result is a preview: compare it, then accept or discard it.
+
+**Fix the detected notes.** **Split** cuts at the playhead and **Merge** joins neighbours. **Alt**-double-click also splits, and **Alt**-dragging an edge moves the boundary without changing the audio's timing. In **Shape**, correct a wrong octave, split a trill, or choose how the pitch glides into the note. **Hard separation** removes the glide.
+
+**Copy, paste and duplicate.** Select notes in **Select** or **Move notes**, then use the links under the roll or **⌘C**, **⌘V** and **⌘D** (Ctrl on other keyboards). Paste puts them at the playhead, over whatever was there; Duplicate repeats them right after themselves. Pasted notes are teal: drag one sideways to move it, up or down to transpose, or press **Backspace** to remove it. Later fixes to the original notes carry over to the copies.
+
+**Scrub.** Drag along the time ruler under the roll to hear the take as you move.
+
+**Scale rows.** The roll shades notes outside the song key and marks the tonic. Turn it off with **Show → Scale**.
+
+**Note tools** works on the selected notes, or the whole take if none are selected:
+
+| Tool | What it does |
+| --- | --- |
+| Level the volume | Raises quiet notes and lowers loud ones, separately |
+| Quantize timing | Moves notes toward the backing track's beats, a tempo, or the reference vocal |
+| Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants** |
+| Vary for a double | Adds small random pitch and timing changes |
+| Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key |
+
+Under **Export → File name and folder** you can also export only the selected range, or the notes as MIDI.
 
 ## Draw the pitch you want
 
@@ -155,9 +213,11 @@ Use **Draw** (G) for slides, runs and bends that whole-note targets can't expres
 
 1. Choose **Draw**, then drag across the piano roll to sketch the pitch you want.
 
+   To keep the correction inside one note, turn on **Within note** and start the stroke on that note's block. The line stops at the note's boundary even if you drag past it.
+
    ![Drawing a pitch line across a note](images/10-draw-stroke.png)
 
-2. When you let go, the stroke becomes a smooth line with a few points you can edit.
+2. When you let go, VocalFix smooths small pointer jitters and turns the stroke into a line with editable points. You can draw in either direction.
 
    ![The finished line with editable points, and Snap on](images/11-draw-line.png)
 
@@ -165,13 +225,13 @@ Use **Draw** (G) for slides, runs and bends that whole-note targets can't expres
    - drag a point to move it;
    - double-click the line to add a point;
    - **Alt**-click a point to delete it;
-   - **Alt**-drag across the line to smooth it;
+   - **Alt**-drag along a line to soften a local bend;
    - **Backspace** deletes the selected line;
-   - draw over part of a line to redraw just that stretch.
-4. Turn on **Snap** to pull points to semitones in your tuning; hold **Shift** to place a point freely.
+   - draw over part of a line to redraw that stretch and blend into the existing line on either side.
+4. Turn on **Snap** to pull points to semitones in your tuning. Hold **Shift** when placing a point or finishing a stroke to draw freely.
 5. Click **Preview fix**. A drawn line starts at 100% strength, because a line you drew is an exact instruction.
 
-While a drawn line is previewed, drag its points and the audio updates as it loops. Each end of the line blends smoothly into what you sang. Your own vibrato is kept on top of the line; turn **Humanize** down to follow the line exactly. An accepted line is stored in its fix: reopen the fix to edit it. **Discard** keeps your drawing.
+While a drawn line is previewed, drag its points and the audio updates as it loops. **Glide** adjusts the blend into and out of the drawn line, including around breaths. Your own vibrato is kept on top of the line. Turn **Humanize** down to follow the line more closely. An accepted line is stored in its fix. Reopen the fix to edit it. **Discard** keeps your drawing.
 
 ## Shape your expression
 
@@ -186,8 +246,8 @@ Open **Expression & glide** under Strength, or **Adjust settings** during a prev
 | Drift | Keep the slow drift through the body of each note. 0% holds the note steady and keeps your vibrato. |
 | Entry | Keep the scoop into each note. 0% lands straight on the note. |
 | Exit | Keep the fall or slide at the end of each note. 0% holds the note to its end. |
-| Glide | How quickly the pitch moves from one note to the next. |
-| Shorten slow scoops into notes | Speeds up a long, slow approach to a note. |
+| Glide | How gradually correction blends between notes, between touching fixes, and at the edges of a drawn line. The default is 90 ms. Larger shifts can take longer to ease in. |
+| Shorten slow scoops into notes | Optional. Speeds up a long, slow approach to a note. |
 
 **Drift**, **Entry**, **Exit** and the scoop option shape your own notes, so they work with **Song key** and **My notes**. **Vibrato** also works with **Drawn line** and **Reference notes**. **Keep pitch** changes no pitch, so it greys out the pitch settings.
 
@@ -197,7 +257,6 @@ The renderer is the engine that re-sings your voice at the new pitch. Choose it 
 
 - **HiFiGAN** (recommended): natural and fast.
 - **TD-PSOLA**: very fast; good for small corrections.
-- **SoulX-Singer** (experimental): re-synthesises the phrase using a sample of your voice. It's slower and only appears if it's installed.
 
 The renderer you accept with is saved with that fix, and one export can mix renderers.
 
@@ -329,7 +388,7 @@ After analysis you'll see:
 
 Choose **Reference** as the target, then pick what to match:
 
-- **Reference notes** (the default) moves your notes onto the reference singer's notes and keeps some of your own movement.
+- **Reference notes** (the default) moves the centres of your notes toward the guide. Your pitch contour supplies the slides between notes.
 - **Full pitch curve** copies the reference's whole curve, including its slides and vibrato.
 
 ![The Reference target with Match: Reference notes](images/30-reference-target.png)
@@ -445,5 +504,4 @@ Shortcuts pause while you type in a text field.
 - **No issues found.** Your take may already be in tune. You can still select any phrase and fix it.
 - **A word won't move.** Pin its neighbours first: without pins, the whole phrase flexes. Check that the phrase isn't protected.
 - **No beat grid or click.** VocalFix couldn't find a steady beat in the backing. A track with clear drums works best.
-- **SoulX is slow.** It re-synthesises the whole phrase. Use HiFiGAN while you work, and switch to SoulX for the final pass if you prefer its sound.
 - **The reference sounds out of place.** It needs to be an isolated vocal. A full mix won't line up well.

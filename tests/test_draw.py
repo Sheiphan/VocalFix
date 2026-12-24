@@ -73,6 +73,21 @@ def test_unvoiced_frames_stay_unvoiced():
     assert np.all(np.isnan(new[140:160]))
 
 
+def test_draw_glide_starts_on_voiced_frames_and_leaves_a_breath_intact():
+    sung = np.full(160, 5700.0)
+    sung[:30] = sung[70:80] = np.nan
+    curve = [[[0.1, 5790], [1.5, 5790]]]
+    short, long = cfg(humanize=0), cfg(humanize=0)
+    short["repair"]["transition_ms"], long["repair"]["transition_ms"] = 10, 180
+    fast, slow = [core.hz_to_cents(targetmod.from_curves(track_of(sung), curve, settings))
+                  for settings in (short, long)]
+    assert np.isnan(slow[70:80]).all()
+    np.testing.assert_allclose(slow[[30, 69, 80, 150]], 5700)
+    np.testing.assert_allclose(slow[[50, 115]], 5790)
+    assert slow[34] < fast[34]
+    assert slow[84] < fast[84]
+
+
 def test_monotone_line_never_overshoots_its_points():
     pts = [[0.0, 5700], [0.1, 5700], [0.15, 5900], [0.5, 5900]]
     line = targetmod.line_from_points(pts, np.arange(0, 51) / FS)
@@ -85,3 +100,16 @@ def test_curve_edits_need_a_line():
         server._edit_f0(s, server.Edit(id="d", start=0, end=1, method="curve", curves=[[[0.2, 5700]]]))
     f0 = server._edit_f0(s, server.Edit(id="d", start=0, end=1, method="curve", curves=[[[0.2, 5700], [0.8, 5700]]]))
     assert len(f0) == 300
+
+
+def test_note_bound_curve_keeps_pitch_and_waveform_outside_its_note(monkeypatch):
+    sung = np.full(200, 5700.0)
+    take = SimpleNamespace(an=SimpleNamespace(track=track_of(sung), notes=[]), take=np.full(server.SR * 2, 0.25))
+    monkeypatch.setattr(server, "RENDERERS", {"hifigan": lambda audio, times, f0, a, b: audio[a:b] * 0.7})
+    edit = server.Edit(id="within-note", start=0, end=2, method="curve", strength=1, humanize=0,
+                       curves=[[[0.2, 5800], [1.7, 5800]]], curve_bounds=[(0.5, 1.1)])
+    out = server._render_full(take, [edit])
+    assert out["rendered"] == [(0.5, 1.1)]
+    np.testing.assert_allclose(core.hz_to_cents(out["f0"])[[40, 80, 120]], [5700, 5800, 5700])
+    end = int(1.1 * server.SR)
+    np.testing.assert_array_equal(out["out"][end:], take.take[end:])

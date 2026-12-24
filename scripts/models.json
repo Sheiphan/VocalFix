@@ -28,32 +28,6 @@
       }
     }
   ],
-  "soulx": [
-    {
-      "url": "https://huggingface.co/Mauznemo/SoulX-Singer-SVC-ONNX/resolve/26c74976d80fa66d44430662fb85ed9edc62eb08/svc-frontend.onnx",
-      "files": {
-        "soulx/svc-frontend.onnx": "01c54ddc77bb439b1df1b5b224e3216e6ec1409b31c35b1ed8b87776efb076ff"
-      }
-    },
-    {
-      "url": "https://huggingface.co/Mauznemo/SoulX-Singer-SVC-ONNX/resolve/26c74976d80fa66d44430662fb85ed9edc62eb08/svc-dit.onnx",
-      "files": {
-        "soulx/svc-dit.onnx": "3614848e175b5e6d4b225b8f79cc75d3d1d0d4e018c7d831fd7935ea7026f432"
-      }
-    },
-    {
-      "url": "https://huggingface.co/pacoloco71/SoulX-Singer-ONNX/resolve/af26785272d913271b976fbe2ace1a06368e020c/vocos.onnx",
-      "files": {
-        "soulx/vocos.onnx": "47122b263290a109c8a453e004f8b2491f426cf0a8e72a23d242a39b7ba1c312"
-      }
-    },
-    {
-      "url": "https://huggingface.co/onnx-community/whisper-base_timestamped/resolve/608c49e61301901684bc36cac8f74b95ff6b5a8e/onnx/encoder_model.onnx",
-      "files": {
-        "whisper_base/encoder_model.onnx": "7fcea817bb2be4d86729b521e5a7fcbec28fa743edfed67e882b33ff15852540"
-      }
-    }
-  ],
   "lyrics": [
     {
       "url": "https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt",

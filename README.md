@@ -12,7 +12,7 @@ VocalFix is a local vocal editor for singers who want to tune a performance with
 
 Pitch correction is not just about putting every note on a grid. A slide into a note, a little vibrato, or a deliberate change in timing can be part of the performance. VocalFix helps you find places to listen again and gives you room to decide what to change.
 
-Use it to polish an isolated vocal, adjust individual notes, or compare a cover against an isolated reference vocal. Your audio is processed locally; the editor runs in your browser on your own machine.
+Use it to polish an isolated vocal, adjust individual notes, or compare a cover against a reference vocal. On Apple Silicon, optional separation can extract a reference vocal from a full song. Your audio is processed locally; the editor runs in your browser on your own machine.
 
 ## Features
 
@@ -24,7 +24,7 @@ Use it to polish an isolated vocal, adjust individual notes, or compare a cover 
 - **Hear it in context** — add a backing track, see detected beats, and use a click while editing. Export your vocal as a WAV for your DAW.
 - **Optional lyric alignment** — paste English or Hindi lyrics to estimate word timings and preview timing suggestions against a reference.
 - **Undo editor changes** — use the Undo button, Cmd+Z, or Ctrl+Z to step back through edits in the current session.
-- **Multiple renderers** — compare HiFiGAN, TD-PSOLA, and the optional experimental SoulX-Singer renderer.
+- **Multiple renderers** — compare HiFiGAN and TD-PSOLA.
 
 ## Get started
 
@@ -33,7 +33,7 @@ Use it to polish an isolated vocal, adjust individual notes, or compare a cover 
 - [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 - Python 3.11. The project uses `uv` to manage its Python environment and dependencies.
 - An internet connection for initial dependency and model downloads. The base models require approximately 276 MiB of download space.
-- An isolated vocal recording. For cover matching, use an isolated reference vocal on a similar timeline; a full mixed song is not the intended reference input.
+- An isolated vocal recording. For cover matching, use an isolated reference vocal on a similar timeline, or enable the optional Apple Silicon song separator below.
 
 ### Install and run
 
@@ -51,7 +51,7 @@ Model setup verifies downloaded files against pinned hashes. To check installed 
 
 ### Your first edit
 
-1. Open **New session**, add your isolated vocal, and select **Analyse take**. To make a cover, add an isolated **Reference vocal** before analysing.
+1. Open **New session**, add your isolated vocal, and select **Analyse take**. To make a cover, add a **Reference vocal** before analysing. To use a full song instead, install and enable [song separation](#extract-a-reference-vocal-from-a-song) first.
 2. Choose a suggested issue or select a region on the timeline. Pick a target: song key, reference, your own notes, a drawn line, or **Keep pitch** for timing-only edits.
 3. Select **Preview fix**. Compare the original and fixed audio, adjust strength and expression, and accept or discard the result. Protect any phrase you want batch fixes to leave alone.
 4. Add a backing track if you want to listen in context, then select **Export WAV**. The export is a mono, 44.1 kHz, 24-bit vocal, starting at the same timeline position as your take; the backing track is not included.
@@ -59,6 +59,18 @@ Model setup verifies downloaded files against pinned hashes. To check installed 
 For a detailed walkthrough, screenshots, keyboard shortcuts, and explanations of the editing tools, see the **[user guide](guide/USER_GUIDE.md)**.
 
 ## Optional models
+
+### Extract a reference vocal from a song
+
+On an Apple Silicon Mac, install the optional local HTDemucs separator:
+
+```sh
+uv sync --locked --extra separation
+```
+
+Restart VocalFix, open **New session**, add your isolated take and a full song as the reference, and check **Extract vocals from a full reference song** before analysing. The first use downloads approximately 168 MB of model weights from Hugging Face into its cache; later uses can use the cached files. Separation runs locally and can take several minutes. Review the extracted reference: backing instruments, harmonies, or separation artifacts may affect pitch matching. The uploaded song is not modified.
+
+When building the Mac app, install the extra before running the build command. The model is downloaded on first use rather than included in the bundle. Existing standalone app builds must be rebuilt to include the separator.
 
 ### Lyric alignment
 
@@ -70,14 +82,6 @@ uv run --locked python scripts/setup_models.py --with-lyrics
 
 In **Review → Lyrics**, paste the words, select English or Hindi, and choose **Align words**. Hindi supports Devanagari and common romanized spellings. Auto / mixed selects Hindi when the supplied lyrics contain Devanagari and English otherwise. Estimates, unmatched words, ambiguous repeats, and low-confidence results are presented for review; recognition can also flag extra words. Alignment runs locally and results are available in the current editor session. With a reference loaded, **Timing suggestions** lets you preview a word shift, adjust its timing pin, and accept or discard the change.
 
-### Experimental SoulX-Singer renderer
-
-```sh
-uv run --locked python scripts/setup_models.py --with-soulx
-```
-
-Restart the app after setup. The optional download adds approximately 1.4 GiB. SoulX-Singer re-synthesizes the vocal using a voice sample from your take and can take longer to render.
-
 ## Apple Silicon Mac beta
 
 After completing setup and installing Xcode Command Line Tools, build a personal macOS 13+ app with its own Python runtime and local models:
@@ -86,11 +90,11 @@ After completing setup and installing Xcode Command Line Tools, build a personal
 uv run --locked python scripts/build_macos_app.py
 ```
 
-Open `dist/VocalFix.app` in Finder. Add `--with-soulx` or `--with-lyrics` to the build command to include the corresponding models after installing them; use `--replace` to rebuild an existing beta. The app supports **Reopen last session**, saves sessions in `~/Library/Application Support/VocalFix`, and keeps caches in `~/Library/Caches/VocalFix`.
+Open `dist/VocalFix.app` in Finder. Add `--with-lyrics` to the build command to include the lyric model after installing it; use `--replace` to rebuild an existing beta. The app supports **Reopen last session**, saves sessions in `~/Library/Application Support/VocalFix`, and keeps caches in `~/Library/Caches/VocalFix`.
 
 ## Local files and sessions
 
-The browser editor stores sessions under `outputs/app/<session>/` and feedback in `outputs/app/feedback.jsonl`. After restarting the browser server, open and analyse the audio again to start a new session. Backing tracks need to be added again after reloading the browser; the Mac app keeps them with saved sessions. Recordings, downloaded models, generated files, and app builds are excluded from Git.
+The browser editor stores sessions under `outputs/app/<session>/` and feedback in `outputs/app/feedback.jsonl`. Reopen earlier work from **Sessions**, including accepted fixes and the backing track. Recordings, downloaded models, generated files, and app builds are excluded from Git.
 
 ## Development
 
@@ -117,7 +121,7 @@ VocalFix builds on work from the following projects:
 - [GAME](https://github.com/openvpi/GAME/releases/tag/v1.0.3) — note extraction workflow.
 - [DiffSinger](https://github.com/openvpi/DiffSinger) — PC-NSF-HiFiGAN generator architecture. [Apache 2.0 license](licenses/DiffSinger-Apache-2.0.txt).
 - [Whisper](https://github.com/openai/whisper) — optional multilingual model used for lyric alignment.
-- [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer) — optional ONNX renderer. [Apache 2.0 license](licenses/SoulX-Singer-Apache-2.0.txt).
+- [HTDemucs](https://huggingface.co/jasonvassallo/demucs-htdemucs-mlx) — optional Apple Silicon vocal separation, using the MLX conversion and `mlx-audiogen`. Review the model card and the separate terms for the weights and inference library.
 
 **Model weights and dependencies have their own terms, separate from the licenses for their source code.** The downloaded [OpenVPI vocoder checkpoint](https://github.com/openvpi/vocoders/releases/tag/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02) includes notices describing CC BY-NC-SA 4.0 terms; see `NOTICE.txt` in its model directory. Review all applicable terms for your intended use, especially before commercial use or redistribution.
 

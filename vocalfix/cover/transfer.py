@@ -1,17 +1,19 @@
 """Turn the original's pitch into a target pitch line for my take.
 
 modes:
-  notes  (default) the original's NOTES (GAME + dwell centre) become my targets; my own vibrato and
-         small movement ride on top (humanize). Note changes glide over transition_ms.
+  notes  (default) move the centre of each sung note toward the guide's note centre.
+         Keep the sung contour, blending changes in the correction across note joins.
   curve  the original's full pitch line (its slides and vibrato too), mapped onto my timing.
 Both: shifted by whole octaves if I sing in another octave (and `transpose` semitones if asked);
 frames where I'm voiced but the original has no note nearby keep my own pitch.
 """
 import numpy as np
+from scipy.signal import medfilt
 
 from vocalfix import core
-from scipy.signal import medfilt
+from vocalfix.analysis.notes import _dwell_centre
 from vocalfix.cover.align import warp
+from vocalfix.curve.target import glide_joins
 
 
 def octave_shift(my_cents, orig_cents_warped):
@@ -21,12 +23,12 @@ def octave_shift(my_cents, orig_cents_warped):
     return int(1200 * np.round(np.median(my_cents[m] - orig_cents_warped[m]) / 1200))
 
 
-def _note_line(orig_notes, n_orig):
-    line = np.full(n_orig, np.nan)
-    for nt in orig_notes:
+def _note_indices(orig_notes, n_orig):
+    indices = np.full(n_orig, np.nan)
+    for index, nt in enumerate(orig_notes):
         if np.isfinite(nt.centre):
-            line[int(round(nt.start * 100)):min(n_orig, int(round(nt.end * 100)))] = nt.centre
-    return line
+            indices[int(round(nt.start * 100)):min(n_orig, int(round(nt.end * 100)))] = index
+    return indices
 
 
 def _fill_nearby(x, max_gap):
@@ -55,29 +57,51 @@ def build(my_track, orig_track, orig_notes, mapping, cfg, mode="notes", transpos
         tgt = _fill_nearby(orig_curve_w, gap) + shift
         new = tgt
     else:
-        note_w = warp(_note_line(orig_notes, len(orig_track.cents)), mapping)
-        tgt = _fill_nearby(note_w, gap) + shift
-        # smooth note changes, but only within runs of defined target
-        k = max(1, int(rc["transition_ms"] / 1000 / core.FRAME_S))
-        filled = np.where(np.isfinite(tgt), tgt, np.nan)
-        idx = np.arange(n)
-        ok = np.isfinite(filled)
-        if ok.any():
-            interp = np.interp(idx, idx[ok], filled[ok])
-            win = np.hanning(k + 2)[1:-1]
-            win /= win.sum()
-            sm = np.convolve(np.pad(interp, (k // 2, k - 1 - k // 2), mode="edge"), win, mode="valid")
-            tgt = np.where(ok, sm, np.nan)
-        # my own movement on top: deviation from my slow line (vibrato, small wobble), clamped
-        # median filter keeps my note jumps as steps (a moving average would smear them into spikes)
-        filled_my = np.where(np.isfinite(my), my, np.interp(idx, idx[np.isfinite(my)], my[np.isfinite(my)]))
-        slow = medfilt(filled_my, 2 * int(0.10 / core.FRAME_S) + 1)
-        dev = np.clip(np.where(np.isfinite(my), my - slow, 0), -40, 40)
-        new = tgt + rc["humanize"] * rc.get("vibrato", 1.0) * dev
+        ids = warp(_note_indices(orig_notes, len(orig_track.cents)), mapping)
+        nearby = _fill_nearby(ids, gap)
+        voiced = np.isfinite(my)
+        centres = np.asarray([note.centre + shift for note in orig_notes])
+        corrections = np.full(len(centres), np.nan)
+        tgt = np.full(n, np.nan)
+        offsets = np.zeros(n)
+        # Each guide note owns a span of the take. Estimate the pitch the
+        # singer dwells on from its body, away from the attack and release.
+        note_ids = np.where(np.isfinite(ids), ids, -1).astype(int)
+        edges = np.r_[0, np.flatnonzero(note_ids[1:] != note_ids[:-1]) + 1, n]
+        for a, b in zip(edges, edges[1:]):
+            if a == b or note_ids[a] < 0:
+                continue
+            index = note_ids[a]
+            margin = min(10, (b - a) // 5)
+            body = my[a + margin:b - margin]
+            body = body[np.isfinite(body)]
+            if len(body) < 4:
+                continue
+            corrections[index] = centres[index] - _dwell_centre(body)
+        matched = np.flatnonzero(np.isfinite(nearby))
+        matches = nearby[matched].astype(int)
+        valid = np.isfinite(corrections[matches])
+        matched, matches = matched[valid], matches[valid]
+        tgt[matched] = centres[matches]
+        offsets[matched] = corrections[matches]
+        offsets = glide_joins(offsets, voiced, offsets, rc["transition_ms"])
+        keep = rc["humanize"] * rc.get("vibrato", 1.0)
+        if keep != 1.0 and voiced.any():
+            # Expression changes only the small fluctuations. The original
+            # slide still supplies the larger pitch movement between notes.
+            idx = np.arange(n)
+            filled = np.interp(idx, idx[voiced], my[voiced])
+            window = min(2 * int(0.10 / core.FRAME_S) + 1, n if n % 2 else n - 1)
+            slow = medfilt(np.pad(filled, window // 2, mode="edge"), window)
+            slow = slow[window // 2:window // 2 + n]
+            present = np.isfinite(tgt) & voiced
+            offsets[present] += (keep - 1) * np.clip(my[present] - slow[present], -40, 40)
+        new = my + offsets
     out = my.copy()
     sel = np.isfinite(my) & np.isfinite(new)
     # strength: how far toward the original (1 = all the way)
     out[sel] = my[sel] + rc["strength"] * (new[sel] - my[sel])
+    retargeted = sel & (np.isfinite(tgt) | (out != my))
     info = {"octave_shift_c": shift - 100 * transpose, "transpose": transpose,
-            "frames_retargeted": float(sel.sum() / max(1, np.isfinite(my).sum()))}
+            "frames_retargeted": float(retargeted.sum() / max(1, np.isfinite(my).sum()))}
     return core.cents_to_hz(out), tgt, info

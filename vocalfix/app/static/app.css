@@ -240,6 +240,9 @@ body[data-state=empty] { overflow: auto; background: #09090e; }
 #dropTake.filled { min-height: 180px; border-style: solid; }
 .filled .browse { display: none; }
 .reference-wrap { margin-top: 16px; }
+.separate-reference { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; color: var(--text); font-size: 13px; }
+.separate-reference[hidden] { display: none; }
+.separate-reference small { color: var(--muted); }
 #dropOrig { padding: 19px 21px; border: 1px solid #ffffff1b; background: #15151df5; text-align: left; gap: 14px; }
 #dropOrig:hover, #dropOrig.over { background: #201c2d; border-color: #9e79e5; }
 .ref-icon { display: grid; place-items: center; width: 38px; height: 38px; background: #ffffff09; color: #c7b5f5; flex: none; }
@@ -352,6 +355,8 @@ main {
 .toggle:has(input:checked) { color: #dbe8ff; background: #382956; border-color: #7354b2; }
 .toggle:has(input:disabled) { opacity: .4; cursor: not-allowed; }
 .toggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.note-snap { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.note-snap select { min-width: 0; padding: 4px 6px; font-size: 12px; }
 #loopCount { font: 600 12px ui-monospace, monospace; color: #e3cdff; min-width: 2ch; text-align: center; }
 .toggle:has(#loopCount:not([hidden])) .hide-md { display: none; }
 .clock { display: flex; align-items: baseline; gap: 4px; padding: 0 4px; font: 600 15px/1 ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
@@ -640,6 +645,12 @@ dialog { width: min(720px, calc(100% - 28px)); max-height: 84vh; padding: 20px 2
 dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 .shortcut-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 4px; }
 .shortcut-heading h2 { font-size: 17px; }
+:is(#centerDialog, #noteDialog) { width: min(460px, calc(100% - 28px)); }
+:is(#centerForm, #noteInspectorForm) .field-row { grid-template-columns: 104px minmax(0, 1fr); }
+#centerForm .knob { grid-template-columns: 104px minmax(0, 1fr) 46px; }
+:is(#centerForm, #noteInspectorForm) .field-row { margin-top: 9px; }
+:is(#centerForm, #noteDialog) .hint { margin-block: 9px; }
+.center-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
 #shortcutList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 18px 26px; margin-top: 16px; }
 #shortcutList h3 { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
 #shortcutList dl { margin: 0; }
@@ -660,7 +671,7 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 .review > .renderer-chips { grid-area: renderers; }
 .review > .batch { grid-area: batch; }
 .review > .checks { grid-area: checks; }
-#pSel.reviewing.has-batch, #pSel.reviewing:has(.checks:not([hidden])) { max-height: clamp(260px, 100dvh - 500px, 420px); }
+#pSel.reviewing.has-batch, #pSel.reviewing:has(.checks:not([hidden])) { max-height: clamp(200px, 100dvh - 590px, 420px); }
 .ab-btn .dot { width: 8px; height: 8px; }
 
 .live { display: grid; gap: 4px; min-width: 0; }
@@ -880,3 +891,51 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 .lyric-suggestion > div { min-width: 0; overflow-wrap: anywhere; }
 .lyric-suggestion small { display: block; }
 .lyric-suggestion .btn { flex-shrink: 0; }
+
+/* ------------------------------------------------------------------ note shaping and note tools */
+.note-dialog { width: min(480px, calc(100% - 28px)); }
+.note-dialog h3 { margin: 12px 0 2px; color: var(--faint); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.note-dialog .field-row { grid-template-columns: 104px minmax(0, 1fr); margin-top: 9px; }
+.note-dialog .knob { grid-template-columns: 104px minmax(0, 1fr) 62px; margin: 5px 0; }
+.shape-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; gap: 6px; }
+.shape-row .icon-btn { width: 24px; height: 24px; }
+.shape-row .icon-btn svg { width: 11px; height: 11px; }
+.shape-row .icon-btn:disabled { visibility: hidden; }
+.shape-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.guide .inline-link + .inline-link { margin-left: 4px; }
+#keySteps { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-top: 9px; }
+#keySteps .chip { padding: 0; justify-content: center; }
+#keySteps .chip[aria-pressed="true"] { border-color: var(--accent); color: #fff; }
+#selectBy { flex: none; width: 124px; height: 24px; margin-left: auto; padding: 0 6px; font-size: 11.5px; }
+#selectBy + .inline-link { margin-left: 10px; }
+.guide .inline-link { flex: none; white-space: nowrap; }
+/* Short windows (the Mac app opens at 1240 x 800): keep the piano roll usable while a phrase is open. */
+@media (max-height: 920px) and (min-width: 1081px) {
+  #pSel { max-height: clamp(190px, 100dvh - 590px, 318px); }
+  #pSel.has-sel #selectionHint { visibility: hidden; height: 0; }
+  .desk .legend { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+  .desk .legend-tip { display: none; }
+  .desk .toolbar { padding-block: 6px; }
+  .desk .toolbar kbd { display: none; }
+  .desk .guide { padding-block: 5px; }
+}
+.swatch.events { background: linear-gradient(90deg, #ffd166 50%, #6fa8ff 50%); }
+
+/* ------------------------------------------------------------------ sessions and recording */
+.guide { flex-wrap: wrap; }
+.swatch.scale { background: repeating-linear-gradient(0deg, #3a3650 0 3px, #101019 3px 6px); }
+#btnRecord { margin-top: 9px; }
+#sessionSearch, .session-row input { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line-2); background: #101119; color: var(--text); font: inherit; font-size: 13px; }
+#sessionSearch { margin-top: 8px; }
+.session-list { display: grid; gap: 5px; margin-top: 10px; max-height: 56vh; overflow: auto; }
+.session-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--line-2); }
+.session-row.current { border-color: var(--accent); }
+.session-row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.session-row span { color: var(--muted); font-size: 11.5px; }
+.record-meter { height: 8px; margin-top: 14px; background: #101119; border: 1px solid var(--line-2); overflow: hidden; }
+.record-meter i { display: block; height: 100%; width: 0; background: var(--ok); }
+.record-meter i.hot { background: #ff7d6e; }
+.record-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5d5d; }
+#recordToggle.on .record-dot { border-radius: 2px; }
+#recordPlayback { width: 100%; margin-top: 8px; }
+#recordSettings { border: 0; padding: 0; margin: 0; }
