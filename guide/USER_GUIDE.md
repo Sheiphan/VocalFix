@@ -25,6 +25,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Align lyrics to word timings](#align-lyrics-to-word-timings)
 - [Move words onto the beat](#move-words-onto-the-beat)
 - [Backing track, beat grid and click](#backing-track-beat-grid-and-click)
+- [Doubles and harmonies: several tracks](#doubles-and-harmonies-several-tracks)
 - [Match a reference vocal (covers)](#match-a-reference-vocal-covers)
 - [Your fixes](#your-fixes)
 - [Export your take](#export-your-take)
@@ -58,7 +59,7 @@ Click **Record a take instead** on the start screen. Choose a microphone, set a 
 
 ### Reopen earlier sessions
 
-Click **Sessions** at the top to search, rename or reopen earlier work. Accepted fixes are saved as you go. Sessions made in the browser before this version aren't listed.
+Click **Sessions** at the top to search, rename or reopen earlier work. Accepted fixes are saved as you go. **Save file** puts a whole session in one file, to back up or move to another computer; **Open a session file** brings it back. **Replace this take's audio** swaps in another version of the same recording, such as a cleaned one of the same length, and keeps your notes and fixes. Sessions made in the browser before this version aren't listed.
 
 ## A tour of the studio
 
@@ -193,6 +194,8 @@ Each changed setting has its own reset. With several notes selected, only the se
 
 **Scrub.** Drag along the time ruler under the roll to hear the take as you move.
 
+**Musical start.** A note that begins with a consonant is felt to start on its vowel, so quantizing and beat snapping line up the vowel. Turn on **Show → Note details** to see each start as a small triangle. To change one, put the playhead there, open **Shape** and click **Set at playhead**.
+
 **Scale rows.** The roll shades notes outside the song key and marks the tonic. Turn it off with **Show → Scale**.
 
 **Note tools** works on the selected notes, or the whole take if none are selected:
@@ -203,7 +206,8 @@ Each changed setting has its own reset. With several notes selected, only the se
 | Quantize timing | Moves notes toward the song's beats, another tempo, or the reference vocal |
 | Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants**. To correct the detection, select the sound first, then mark it as a sibilant, a breath or neither |
 | Vary for a double | Adds small random pitch and timing changes |
-| Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key |
+| Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key. It suggests likely keys, using your chords if you entered them. Choose **From the playhead on** for a key change, or a just or Pythagorean tuning |
+| Detection settings | Sets how far off a note must be to become an issue, and how readily sibilants and breaths are found |
 
 Under **Export → What to export, name and folder** you can also export only the selected range, or the notes as MIDI.
 
@@ -376,9 +380,24 @@ The backing doesn't play under **Reference**, which runs on its own time-stretch
 Click **Song setup** (Shift+T).
 
 - **Beats from:** the backing track, or a tempo you type or tap. Say where bar 1 starts and how many beats a bar has. The ruler then counts bars, and the click, snapping, quantizing and MIDI export follow them.
+- **Tempo changes:** with a set tempo, write `bar: BPM`, such as `9: 98, 17: 105`, or read them **From MIDI**. **Export → Export tempo map** gives your DAW the same tempo and bars.
 - **Chords:** type one bar between each `|`, such as `Fm | G# | C#maj7 | A#m`. Two chords in a cell share the bar, a dot holds the last chord, and `N` means no chord. To set a chord for an exact range, select the range first.
 - **Find in backing** suggests major, minor and seventh chords. It needs a backing track with instruments; a solo vocal doesn't contain chords. Check the result by ear.
 - **Play the chords under the take** (J) gives you a guide while you edit. Click a chord above the roll to hear it.
+
+## Doubles and harmonies: several tracks
+
+Click **Add track** at the top of the editor (Shift+V). One song can hold a lead and any number of doubles and harmonies. They share its tempo, chords, key and backing track, and each keeps its own notes, fixes and undo steps.
+
+- **From a file** adds a recording. With **Line a file up** on, VocalFix matches its attacks to the lead's and shifts it if needed. If it isn't sure, it says so and leaves the file as it is.
+- **Record** plays the song's other tracks and the backing while you sing. Wear headphones.
+- **Make a harmony** copies the open track and moves the copy a third, fourth, fifth, sixth or octave away within the song's key. It is a preview, so accept or discard it. Moving far from the sung pitch sounds less natural.
+
+Click a track's name above the toolbar to edit it. The others' notes stay visible behind yours, and play along unless you press **V**. In **Tracks** you set each one's volume, pan, mute and solo; double-click a slider to reset it. **Remove** takes a track out of the song but keeps it in **Sessions**.
+
+**Note tools** can follow another track: **Quantize timing → Another track** tightens a double to the lead, and **Harmony from another track** sets selected notes to an interval from it.
+
+Under **Tracks → Export**, save the **Vocal mix** in stereo as you set it, or **Each track as a file**, all starting together. Both use accepted fixes only. A saved session file holds one track, not the whole song.
 
 ## Match a reference vocal (covers)
 
@@ -450,6 +469,8 @@ Press **?** or click **Shortcuts** to see them in the app. Click a key there to 
 | `B` | Play with or without the backing track |
 | `K` | Click track on the beats |
 | `J` | Play the chords under the take |
+| `V` | Hear all tracks, or only this one |
+| `Shift` + `V` | Tracks and mixer |
 | `Esc` | Stop, or clear the selection |
 
 **Files and export**

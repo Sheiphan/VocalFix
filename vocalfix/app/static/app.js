@@ -36,7 +36,8 @@ const S = {
   timings: [], timingFocus: null, lyricSuggestions: [], beats: null, click: { on: false, buf: null }, sung: null, timed: [],   // timing pins
   backing: { buf: null, name: null, on: false, gain: +(localStorage.getItem('vf_backing_gain') ?? 0.6) },
   song: { audition: localStorage.getItem('vf_audition') !== '0', guide: false, buf: null },     // hear dragged notes; play the chords
-  layers: { beats: true, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
+  project: null, others: new Map(), hearAll: localStorage.getItem('vf_hear_tracks') !== '0',      // the song's other tracks
+  layers: { beats: true, tracks: true, details: false, events: false, scale: true, notes: true, reference: true, flags: true, marks: true, measured: false, ...JSON.parse(localStorage.getItem(LAYERS_KEY) || '{}') },
 };
 
 // History stores editable state, while rendered audio stays in the render cache.
@@ -44,7 +45,7 @@ const undoHistory = [];
 const EDIT_STATE = ['edits', 'preview', 'manual', 'curves', 'timings', 'marks', 'protected'];
 const EDIT_CONTEXT = ['sel', 'selItem', 'editingId', 'selectionAnchor', 'noteFocus', 'noteSelection', 'curveFocus', 'clipFocus',
   'timingFocus', 'batchFocus', 'spot', 'adjusting', 'tool'];
-const MUSICAL = ['notes', 'key', 'events', 'song'];        // what the server keeps about the take and the song
+const MUSICAL = ['notes', 'key', 'events', 'song', 'settings'];        // what the server keeps about the take and the song
 let controlUndo = null;
 function editorSnapshot() {
   if (!S.sess) return null;
@@ -449,6 +450,7 @@ async function loadSession(d, files = { take: null, orig: null }) {
   if (!d.backing && S.backing.file) keepBacking();         // a backing added earlier follows you into the new session
   renderMeta(d);
   updateFiles();
+  tracksLoaded(d);
   refreshAll();
   cv.focus({ preventScroll: true });
 }
@@ -457,7 +459,7 @@ function renderMeta(d) {
   const k = d.key, c = d.cover, chips = [];
   const chip = (cls, html, title) => { const e = el('span', 'meta-chip ' + cls); e.title = title; e.append(...html); chips.push(e); };
   const b = text => el('b', null, text);
-  chip('key', [b(k.name)], '"Song key" fixes pull notes toward this scale. Change it in Note tools.');
+  chip('key', [b(k.name), k.changes?.length ? ` + ${plural(k.changes.length, 'key change')}` : ''], '"Song key" fixes pull notes toward this scale. Change it in Note tools.');
   chip('', [b(`${k.offset >= 0 ? '+' : '−'}${Math.abs(k.offset).toFixed(0)}¢`), ' tuning'], 'Your overall tuning offset from A440 in cents. Note snapping follows it so fixes still fit your track.');
   chip('', [b(String(d.notes.length)), ' notes'], 'Notes detected in the take');
   chip('', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
@@ -564,6 +566,7 @@ function draw() {
     if (rh >= 10 || root) { g.fillStyle = root ? '#dfe6f0' : scale && black ? '#62607a' : '#a09eb6'; g.fillText(noteName(m * 100), 8, y + rh / 2 + 3.5); }
     g.fillStyle = pc === 0 ? '#ffffff14' : '#ffffff06'; g.fillRect(GUT, y + rh - 1, W - GUT, 1);
   }
+  if (scale) drawKeyChanges(top, bot);
   // time grid
   const steps = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60]; const st = steps.find(s => s * S.view.pps >= 70) || 60;
   if (beatsShown()) drawBeats(top, bot);
@@ -631,6 +634,7 @@ function draw() {
     for (const n of d.cover.notes) { const x0 = tx(n.start), x1 = tx(n.end); if (x1 < GUT || x0 > W) continue; g.strokeStyle = 'rgba(255,129,189,.5)'; g.lineWidth = 1; noteBlock(x0, cy(n.centre) - rh * 0.42, x1 - x0, rh * 0.84); g.stroke(); }
     line(d.cover.pitch_warped, '#ff81bd', 3, 0.33);
   }
+  if (S.layers.tracks) drawOtherTracks();
   // my notes (+ moved notes, auto targets of flagged notes)
   for (const n of d.notes) {
     if (n.centre == null) continue;
@@ -658,6 +662,7 @@ function draw() {
       g.strokeRect(x0 + 1, cy(moved ?? n.centre) - rh * 0.38, Math.max(2, x1 - x0 - 2), rh * 0.76);
     }
   }
+  if (S.layers.details) drawNoteDetails();
   drawClips();
   line(d.pitch, '#7bdfff', 1.7, 0.95);
   if (S.layers.measured && S.measured) { g.setLineDash([2, 3]); line(S.measured, '#f4fff9', 1.4, 0.85); g.setLineDash([]); }
@@ -1183,12 +1188,12 @@ noteSnap.onchange = () => localStorage.setItem('vf_note_snap', noteSnap.value);
 function nearestPitchGrid(cents, mode = noteSnap.value, t = null) {
   if (mode === 'free') return Math.round(cents);
   const offset = S.sess.key.offset || 0;
-  const midi = Math.round((cents - offset) / 100);
-  const pcs = (mode === 'chord' && chordAt(t)?.pcs) || S.sess.key.scale_pcs;       // between chords, the scale
+  const midi = Math.round((cents - offset) / 100), key = keyAt(t);
+  const pcs = (mode === 'chord' && chordAt(t)?.pcs) || key.scale_pcs;       // between chords, the scale
   if (mode === 'chromatic' || !pcs?.length) return midi * 100 + offset;
   let best, distance = Infinity;
   for (let k = midi - 6; k <= midi + 6; k++) {
-    const candidate = k * 100 + offset;
+    const candidate = k * 100 + offset + (key.bend?.[((k % 12) + 12) % 12] ?? 0);
     if (!pcs.includes(((k % 12) + 12) % 12) || Math.abs(candidate - cents) >= distance) continue;
     best = candidate;
     distance = Math.abs(candidate - cents);
@@ -1637,19 +1642,20 @@ function play(src, ta, tb, from = ta) {
   const oa = toBuf(ta), ob = toBuf(tb);
   if (ob - oa < 1 / buf.sampleRate) return toast(src === 'orig' ? 'No reference audio in this range.' : 'Select a longer range to play.');
   const os = from > ta && from < tb - 0.02 ? clamp(toBuf(from), oa, ob) : oa;
-  const node = S.ac.createBufferSource(); node.buffer = buf; node.connect(S.ac.destination);
+  const node = S.ac.createBufferSource(); node.buffer = buf; const output = trackOutput(src); node.connect(output?.input ?? S.ac.destination);
   connectSpectrum(node);
   const loop = $('#loop').checked;
   const when = S.ac.currentTime + 0.02;          // a shared start time keeps the vocal and the backing track together
   if (loop) { node.loop = true; node.loopStart = oa; node.loopEnd = ob; node.start(when, os); } else node.start(when, os, ob - os);
-  S.play = { node, src, ta, tb, oa, ob, os, t: when, loop };
+  S.play = { node, src, ta, tb, oa, ob, os, t: when, loop, output };
   S.play.backing = startBacking(S.play, when);
   S.play.click = startClick(S.play, when);
   S.play.chords = startChords(S.play, when);
-  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play.click?.node.stop(); S.play.chords?.node.stop(); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
+  S.play.tracks = startTracks(S.play, when);
+  node.onended = () => { node.disconnect(); if (S.play?.node === node) { S.play.backing?.node.stop(); S.play.click?.node.stop(); S.play.chords?.node.stop(); stopTracks(S.play); S.play = null; S.playhead = tb; highlightPlay(); draw(); } };
   S.lastSource = src; highlightPlay(); tick(node);
 }
-function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); p.click?.node.stop(); p.chords?.node.stop(); } catch (e) {} } highlightPlay(); draw(); }
+function stop() { if (S.play) { const p = S.play; S.play = null; S.playhead = playheadT(p); try { p.node.stop(); p.backing?.node.stop(); p.click?.node.stop(); p.chords?.node.stop(); stopTracks(p); } catch (e) {} } highlightPlay(); draw(); }
 // The backing track shares the take's timeline, so it follows Mine and Fixed. The reference runs on its own
 // time-warped clock and would drift against it, so it plays alone.
 function startBacking(p, when) {
@@ -3320,6 +3326,7 @@ const shortcutGroups = [
   ['Timeline and issues', [
     ['⌘Z / Ctrl+Z', 'Undo the last editor change'],
     ['⌘C / Ctrl+C', 'Copy the selected notes'], ['⌘V / Ctrl+V', 'Paste at the playhead'], ['⌘D / Ctrl+D', 'Duplicate right after the selection'],
+    ['v', 'Hear all tracks, or only this one', () => toggleTracks()], ['Shift+v', 'Tracks and mixer', '#btnTracks'],
     ['Shift+t', 'Song setup: tempo, bars and chords', '#btnSong'],
     ['s', 'Select tool', '[data-tool=select]'], ['n', 'Move notes tool', '[data-tool=notes]'], ['g', 'Draw pitch tool', '[data-tool=draw]'], ['t', 'Timing tool', '[data-tool=timing]'],
     ['Backspace', 'Delete the selected drawn line, timing pin or pasted notes', editorAction('delete line or pin', deleteFocused)],

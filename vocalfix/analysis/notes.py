@@ -35,6 +35,7 @@ class Note:
     uid: int | None = None           # persistent id; None means its position in the detected list
     octave: int = 0                  # the singer's octave correction of the detected pitch
     glide: float | None = None       # ms into this note from the one before; 0 = hard separation, None = automatic
+    onset: float | None = None       # where the note is felt to start, set by hand; None finds it
     edited: bool = False             # boundaries or octave changed by hand
 
     @property

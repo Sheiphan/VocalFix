@@ -105,7 +105,7 @@ function dragNoteTime(e, x, y) {
   if (drag.dt == null && !(drag.edge ? Math.abs(dx) > 3 : Math.abs(dx) > 3 && Math.abs(dx) > Math.abs(drag.y0 - y))) return !!drag.edge;
   if (drag.dt == null) {
     drag.edge ??= null;
-    drag.origin = noteSpan(drag.n)[drag.edge === 'end' ? 1 : 0];
+    drag.origin = noteSpan(drag.n)[drag.edge === 'end' ? 1 : 0] + (drag.edge ? 0 : drag.n.onset - drag.n.start);      // the beat belongs to the vowel
   }
   drag.dt = snapBeat(drag.origin + dx / S.view.pps, e.shiftKey) - drag.origin;
   cv.style.cursor = 'ew-resize';
@@ -158,7 +158,7 @@ $('#selectBy').onchange = e => {
   const rows = new Set(chosen.map(n => Math.round(pitch(n) / 100)));
   const heard = notes.filter(n => n.level != null), mean = heard.reduce((sum, n) => sum + n.level, 0) / (heard.length || 1);
   const test = {
-    all: () => true, pitch: n => rows.has(Math.round(pitch(n) / 100)), off: n => Math.abs(nearestPitchGrid(pitch(n), 'key') - pitch(n)) > 25,
+    all: () => true, pitch: n => rows.has(Math.round(pitch(n) / 100)), off: n => Math.abs(nearestPitchGrid(pitch(n), 'key', noteMiddle(n)) - pitch(n)) > 25,
     quiet: n => n.level < mean, short: n => n.end - n.start < 0.15, shaped: n => n.edited || n.glide != null || !!shapeEdit()?.shapes[n.i],
     invert: n => !S.noteSelection.has(n.i),
   }[kind];
@@ -170,7 +170,8 @@ $('#selectBy').onchange = e => {
 
 // ------------------------------------------------------------------ note assignment and key
 function takeMusical(result) {
-  Object.assign(S.sess, { notes: result.notes, key: result.key, flags: result.flags, pitch: result.pitch, events: result.events });
+  Object.assign(S.sess, { notes: result.notes, key: result.key, flags: result.flags, pitch: result.pitch, events: result.events, settings: result.settings });
+  if (S.sess.cover && result.cover_flags) S.sess.cover.flags = result.cover_flags;
   const ids = new Set(result.notes.map(n => n.i));
   S.noteSelection = new Set([...S.noteSelection].filter(i => ids.has(i)));
   if (!ids.has(S.noteFocus)) S.noteFocus = null;
@@ -181,6 +182,7 @@ function takeMusical(result) {
 async function restoreMusical(target) {
   const root = `/api/session/${S.sess.sid}`;
   if (!sameEditState(target.key, S.sess.key)) takeMusical(await api(root + '/key', { restore: target.key }));
+  if (!sameEditState(target.settings, S.sess.settings)) takeMusical(await api(root + '/settings', target.settings));
   if (!sameEditState(target.events, S.sess.events)) takeMusical(await api(root + '/events', { restore: target.events }));
   if (!sameEditState(target.song, S.sess.song)) await saveSong(target.song);
   if (!sameEditState(target.notes, S.sess.notes)) takeMusical(await api(root + '/notes', { op: 'restore', edits: [], notes: target.notes }));
@@ -245,6 +247,7 @@ function openShape() {
     : `${plural(shapedNotes.length, 'note')}. Only the settings you change apply to all of them.`;
   for (const input of $$('[data-shape]')) { input.value = first[input.dataset.shape]; showShapeRow(input); }
   $('#shapeMute').checked = first.mute;
+  $('#onsetInfo').textContent = one ? `Musical start: ${fmt(shapedNotes[0].onset)}${shapedNotes[0].onset_set ? ', set by you' : ''}` : 'Musical start';
   const glide = shapedNotes[0].glide;
   $('#shapeGlide').value = glide == null ? '' : String(glide);
   shapeDialog.showModal();
@@ -273,6 +276,8 @@ $('#shapeGlide').onchange = () => {
   shapeDialog.close();
   return changeNotes('glide', shapedNotes, { value: value === '' ? null : +value });
 };
+$('#onsetHere').onclick = () => { shapeDialog.close(); return changeNotes('onset', [shapedNotes.find(n => playheadT() >= n.start && playheadT() < n.end) ?? shapedNotes[0]], { at: playheadT() }); };
+$('#onsetAuto').onclick = () => { shapeDialog.close(); return changeNotes('onset', [shapedNotes.find(n => n.onset_set) ?? shapedNotes[0]]); };
 $$('[data-note-op]').forEach(button => button.onclick = () => {
   shapeDialog.close();
   return changeNotes(button.dataset.noteOp, shapedNotes, button.dataset.value ? { value: +button.dataset.value } : {});
@@ -300,28 +305,33 @@ $('#keyTonic').onchange = $('#keyScale').onchange = () => {
   if (steps) showScale(steps.map(step => (step + +$('#keyTonic').value) % 12));
 };
 function updateTools() {
-  const kind = $('#toolKind').value, key = kind === 'key', grid = $('#quantGrid').value;
+  const kind = $('#toolKind').value, key = kind === 'key', direct = key || kind === 'detect', grid = $('#quantGrid').value;
   for (const panel of $$('[data-tool-panel]')) panel.hidden = panel.dataset.toolPanel !== kind;
   for (const button of $$('[data-mark]')) button.disabled = !hasSelection();
   $('#markHint').textContent = hasSelection() ? `Mark ${rangeLabel(S.sel.a, S.sel.b)} as:` : 'To correct the detection, select the sound in the editor first, then mark it here.';
+  $('#quantTrackRow').hidden = grid !== 'track';
   $('#quantTempoRow').hidden = $('#quantFirstRow').hidden = grid !== 'tempo';
-  $('#quantDivisionRow').hidden = grid === 'reference';
+  $('#quantDivisionRow').hidden = grid === 'reference' || grid === 'track';
   for (const input of $$('#toolsForm [data-unit]')) {
     const unit = input.dataset.unit;
-    input.nextElementSibling.textContent = unit === '%' ? pct(+input.value) : `${unit === 'dB' ? signed(+input.value, 1) : input.value} ${unit}`;
+    input.nextElementSibling.textContent = unit === '%' || unit === 'sense' ? pct(+input.value) : `${unit === 'dB' ? signed(+input.value, 1) : input.value} ${unit}`;
     setFill(input);
   }
   const chosen = selectedNotes().length;
   $('#toolsInfo').textContent = key ? 'Sets the scale and tuning for issues, snapping and Song key fixes.'
+    : direct ? 'Decides what counts as an issue in this session. Your audio and fixes stay the same.'
     : `Applies to ${chosen ? plural(chosen, 'selected note') : `the whole take (${plural(scopeNotes().length, 'note')})`}. The result is a preview you can compare and undo.`;
-  $('#toolsReset').textContent = key ? 'Use detected' : 'Reset these settings';
-  $('#toolsApply').textContent = key ? 'Apply' : 'Preview';
+  $('#toolsReset').textContent = key ? 'Use detected' : direct ? 'Use defaults' : 'Reset these settings';
+  $('#toolsApply').textContent = direct ? 'Apply' : 'Preview';
 }
 $('#btnNoteTools').onclick = () => {
   if (!S.sess) return;
   const { key } = S.sess;
+  showKeyTools();
+  for (const input of $$('[data-setting]')) input.value = S.sess.settings[input.dataset.setting];
   $('#quantGrid option[value=beats]').disabled = !S.beats;
   $('#quantGrid option[value=reference]').disabled = !S.sess.cover;
+  offerTracks();
   if ($('#quantGrid').selectedOptions[0].disabled) $('#quantGrid').value = 'tempo';
   $('#keyTonic').value = key.tonic ?? 0;
   const steps = key.scale_pcs.map(pc => (pc - (key.tonic ?? 0) + 12) % 12).sort((a, b) => a - b);
@@ -332,13 +342,14 @@ $('#btnNoteTools').onclick = () => {
   toolsDialog.showModal();
 };
 $('#toolsForm').oninput = updateTools;
-const MACRO_KEYS = { level: ['gain_db'], quantize: ['dt_start', 'dt_end'], events: ['sibilant_db', 'breath_db'], vary: ['pitch', 'dt_start', 'dt_end'] };
+const MACRO_KEYS = { level: ['gain_db'], quantize: ['dt_start', 'dt_end'], events: ['sibilant_db', 'breath_db'], vary: ['pitch', 'dt_start', 'dt_end'], harmony: ['pitch'] };
 async function setKey(body) {
   try {
     takeMusical(await api(`/api/session/${S.sess.sid}/key`, body));
     await rerender(S.edits, S.preview, 'Updating the fixes…');
     refreshAll();
     toast(`Working in ${S.sess.key.name}.`);
+    refreshTracks();
   } catch (error) {
     toast('Could not change the scale. ' + error.message, 6000);
   }
@@ -352,7 +363,12 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
     if (!steps.length) return toast('Choose at least one note for the scale.');
     const same = Math.abs(hz - 440 * 2 ** ((S.sess.key.offset || 0) / 1200)) < 0.06;
     toolsDialog.close();
-    return setKey({ tonic, scale, steps: scale === 'custom' ? steps : null, reference_hz: same ? null : hz });
+    return setKey({ tonic, scale, steps: scale === 'custom' ? steps : null, reference_hz: same ? null : hz, temperament: $('#keyTemperament').value,
+      at: $('#keyWhere').value === 'here' ? playheadT() : null });
+  }
+  if (kind === 'detect') {
+    toolsDialog.close();
+    return saveSettings(Object.fromEntries($$('[data-setting]').map(input => [input.dataset.setting, +input.value])));
   }
   toolsDialog.close();
   if (!notes.length) return toast('There are no notes to change.');
@@ -365,8 +381,10 @@ $('#toolsForm').onsubmit = editorAction('note tool', async e => {
       kind, ids: notes.map(n => n.i), quiet: +$('#levelQuiet').value, loud: +$('#levelLoud').value,
       strength: +$('#quantStrength').value, grid: $('#quantGrid').value, division: +$('#quantDivision').value,
       tempo: +$('#quantTempo').value || 120, first_beat: +$('#quantFirst').value || 0, cents: +$('#varyCents').value, ms: +$('#varyMs').value,
+      track: $(kind === 'harmony' ? '#harmonyTrack' : '#quantTrack').value || null, steps: +$('#harmonySteps').value,
+      edits: kind === 'harmony' ? applyPreview(S.edits, kept(S.preview)).map(wire) : [],
     });
-    if (!Object.keys(shapes).length) return toast(kind === 'level' ? 'Select at least two notes to level them.' : 'No notes are close enough to the grid.');
+    if (!Object.keys(shapes).length) return toast(kind === 'level' ? 'Select at least two notes to level them.' : kind === 'harmony' ? 'No notes sound together with that track.' : 'No notes are close enough to the grid.');
     return await applyShapes(shapes);
   } catch (error) {
     toast(error.message, 6000);
@@ -376,25 +394,27 @@ $('#toolsReset').onclick = editorAction('reset note tool', () => {
   const kind = $('#toolKind').value;
   toolsDialog.close();
   if (kind === 'key') return setKey({ reset: true });
+  if (kind === 'detect') return saveSettings({});
   if (!shapeEdit()) return;
   const change = Object.fromEntries(MACRO_KEYS[kind].map(key => [key, SHAPE_DEFAULT[key]]));
   return applyShapes(Object.fromEntries(scopeNotes().map(n => [n.i, change])));
 });
 
 // ------------------------------------------------------------------ MIDI
-$('#btnMidi').onclick = async () => {
+async function exportMidi(tempoOnly = false) {
   if (!S.sess) return;
   try {
-    const { download } = await api(`/api/session/${S.sess.sid}/midi`, { edits: S.edits.map(wire) });
+    const { download } = await api(`/api/session/${S.sess.sid}/midi`, { edits: S.edits.map(wire), tempo_only: tempoOnly });
     const link = el('a');
     link.href = download;
     link.download = decodeURIComponent(download.split('/').pop());
     link.click();
-    toast('Notes exported as MIDI.', 3200, 'success');
+    toast(tempoOnly ? 'Tempo map exported.' : 'Notes exported as MIDI.', 3200, 'success');
   } catch (error) {
-    toast('Could not export the notes. ' + error.message, 6000);
+    toast('Could not export the MIDI file. ' + error.message, 6000);
   }
-};
+}
+$('#btnMidi').onclick = () => exportMidi();
 
 // ------------------------------------------------------------------ scale-aware roll and scrubbing
 const scaleRows = () => S.layers.scale && S.sess.key.scale_pcs?.length < 12 ? S.sess.key.scale_pcs : null;

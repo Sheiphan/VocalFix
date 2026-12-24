@@ -86,14 +86,56 @@ def detect(notes, mode="auto"):
             "candidates": [(s[3], round(float(s[1]), 3), round(float(s[2]), 3)) for s in sc[:3]]}
 
 
-def nearest_scale_cents(cents, scale_pcs, offset=0.0):
+# Cents each step above the tonic sits from equal temperament.
+TEMPERAMENTS = {
+    "equal": [0] * 12,
+    "just": [0, 11.7, 3.9, 15.6, -13.7, -2.0, -9.8, 2.0, 13.7, -15.6, 17.6, -11.7],
+    "pythagorean": [0, -9.8, 3.9, -5.9, 7.8, -2.0, 11.7, 2.0, -7.8, 5.9, -3.9, 9.8],
+}
+
+
+def bend(temperament, tonic):
+    """The temperament's cents by pitch class, for a tonic."""
+    steps = TEMPERAMENTS[temperament]
+    return [steps[(pc - (tonic or 0)) % 12] for pc in range(12)]
+
+
+def at(key, t):
+    """The key in force t seconds into the take: the song's key, or the last change before t."""
+    now = key
+    for change in key.get("changes") or ():
+        if change["start"] <= t:
+            now = change
+    return now
+
+
+def nearest(key, cents, t, offset=0.0):
+    now = at(key, t)
+    return nearest_scale_cents(cents, now["scale_pcs"], offset, now.get("bend"))
+
+
+def options(key, limit=4):
+    """Likely keys to choose from: the detected ones, and the relative major or minor of the best."""
+    names = [key["name"], *(c[0] for c in key.get("candidates") or ())]
+    if key.get("tonic") is not None:
+        minor = key["name"].endswith("minor")
+        names.insert(1, f"{NAMES[(key['tonic'] + (3 if minor else 9)) % 12]} {'major' if minor else 'minor'}")
+    out = []
+    for name in dict.fromkeys(names):
+        tonic, _, scale = name.partition(" ")
+        if scale in ("major", "minor"):
+            out.append({"name": name, "tonic": NAMES.index(tonic), "scale": scale})
+    return out[:limit]
+
+
+def nearest_scale_cents(cents, scale_pcs, offset=0.0, bend=None):
     """Nearest scale note (in cents) to `cents`. offset != 0 keeps a sharp/flat take in its own tuning."""
     base = np.round((cents - offset) / 100)
     best = None
-    for k in range(-2, 3):
+    for k in range(-6, 7):                          # a pentatonic or single-note scale can be far away
         cand = base + k
         if int(cand) % 12 in scale_pcs:
-            c = cand * 100 + offset
+            c = cand * 100 + offset + (bend[int(cand) % 12] if bend else 0)
             if best is None or abs(c - cents) < abs(best - cents):
                 best = c
     return float(best)

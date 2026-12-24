@@ -20,9 +20,10 @@ function takeSong(song) {
   restartPlayback();
 }
 // Fixes that follow the chords sound different once the song changes; the rest stay as rendered.
-async function saveSong({ source, tempo, first, meter, downbeat, chords }) {
-  const song = await api(`/api/session/${S.sess.sid}/song`, { source, tempo, first, meter, downbeat, chords });
+async function saveSong({ source, tempo, changes, first, meter, downbeat, chords }) {
+  const song = await api(`/api/session/${S.sess.sid}/song`, { source, tempo, changes, first, meter, downbeat, chords });
   takeSong(song);
+  refreshTracks();
   if (![...S.edits, ...S.preview].some(e => e.centering?.grid === 'chord')) return false;
   S.cache.clear();
   S.heardKey = null;
@@ -169,7 +170,7 @@ const songDialog = $('#songDialog');
 let songDraft = null, songBefore = null, songTaps = [];
 const songStatus = (message = '') => { $('#songStatus').textContent = message; };
 const songFields = () => ({
-  source: $('#songSource').value, tempo: +$('#songTempo').value, first: +$('#songFirst').value,
+  source: $('#songSource').value, tempo: +$('#songTempo').value, changes: readTempoChanges(), first: +$('#songFirst').value,
   meter: +$('#songMeter').value, downbeat: Math.max(0, +$('#songDownbeat').value - 1),
 });
 function showSongRows() { for (const row of $$('[data-song]')) row.hidden = row.dataset.song !== $('#songSource').value; }
@@ -183,6 +184,7 @@ $('#btnSong').onclick = () => {
   $('#songSource').value = song.source;
   $('#songTempo').value = song.source === 'tempo' ? song.tempo : song.found_tempo ?? song.tempo;
   $('#songFirst').value = song.first;
+  showTempoChanges(song.changes);
   $('#songMeter').value = song.meter;
   $('#songDownbeat').value = song.downbeat + 1;
   $('#songChart').value = chartOf(song, song.chords);
@@ -223,7 +225,7 @@ $('#songDetect').onclick = async () => {
     $('#songDetect').disabled = false;
   }
 };
-const pickSong = ({ source, tempo, first, meter, downbeat }) => ({ source, tempo, first, meter, downbeat });
+const pickSong = ({ source, tempo, changes, first, meter, downbeat }) => ({ source, tempo, changes, first, meter, downbeat });
 songDialog.addEventListener('close', () => rememberEdit(songBefore, 'song setup'));
 $('#songForm').onsubmit = async event => {
   event.preventDefault();
@@ -314,3 +316,101 @@ $('#exportOptions').addEventListener('toggle', () => {
 $('#expParts').onchange = () => {
   $('.format').textContent = { take: 'Full take · WAV · 44.1 kHz · 24-bit', mix: 'Mix at the backing volume you set · stereo WAV · 24-bit', stems: 'Two lined-up WAVs in a ZIP · 24-bit' }[$('#expParts').value];
 };
+
+// ------------------------------------------------------------------ tempo changes and MIDI tempo maps
+const showTempoChanges = changes => { $('#songChanges').value = changes.map(c => `${c.bar}: ${c.tempo}`).join(', '); };
+function readTempoChanges() {
+  return $('#songChanges').value.split(/[,;\n]/).map(part => part.trim()).filter(Boolean).map(part => {
+    const [, bar, tempo] = part.match(/^([\d.]+)\s*[:=]\s*([\d.]+)$/) ?? [];
+    if (!(bar >= 1) || !(tempo >= 20 && tempo <= 400)) throw new Error(`Write a tempo change as bar: BPM, such as 9: 98. “${part}” doesn't fit.`);
+    return { bar: +bar, tempo: +tempo };
+  });
+}
+$('#songImport').onclick = () => $('#fileTempo').click();
+$('#fileTempo').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const map = await api('/api/tempo-map', form, true);
+    $('#songSource').value = 'tempo';
+    showSongRows();
+    for (const [field, value] of [['Tempo', map.tempo], ['First', map.first], ['Meter', map.meter]]) $('#song' + field).value = value;
+    showTempoChanges(map.changes);
+    songStatus(`Read ${file.name}: ${Math.round(map.tempo * 10) / 10} BPM${map.changes.length ? ` and ${plural(map.changes.length, 'tempo change')}` : ''}. Save to use it.`);
+  } catch (error) {
+    songStatus(error.message);
+  }
+};
+$('#btnTempoMap').onclick = () => exportMidi(true);
+
+// ------------------------------------------------------------------ keys: suggestions, tunings and changes
+const keyAt = t => (S.sess.key.changes ?? []).findLast(c => t != null && c.start <= t) ?? S.sess.key;
+function showKeyTools() {
+  const { key, key_options: options, song } = S.sess, here = playheadT();
+  $('#keyWhere').value = 'song';
+  $('#keyWhere option[value=here]').textContent = `From the playhead on (${fmt(here)})`;
+  $('#keyWhere option[value=here]').disabled = here < 0.01;
+  $('#keyTemperament').value = key.temperament ?? 'equal';
+  const ideas = [...(song.key_hint ? [{ ...song.key_hint, why: ' (from the chords)' }] : []), ...options.filter(o => o.name !== song.key_hint?.name)];
+  $('#keyIdeas').replaceChildren(...ideas.map(({ name, tonic, scale, why = '' }) => {
+    const chip = el('button', 'chip', name + why);
+    chip.type = 'button';
+    chip.onclick = () => { $('#keyTonic').value = tonic; $('#keyScale').value = scale; $('#keyScale').onchange(); };
+    return chip;
+  }));
+  $('#keyChanges').replaceChildren(...(key.changes ?? []).map(change => {
+    const row = el('div', 'field-row'), drop = el('button', 'btn sm ghost', 'Remove');
+    drop.type = 'button';
+    drop.onclick = editorAction('key change', () => { toolsDialog.close(); return setKey({ drop: change.start }); });
+    row.append(el('span', null, `${change.name} from ${fmt(change.start)}`), drop);
+    return row;
+  }));
+}
+function drawKeyChanges(top, bot) {
+  const changes = S.sess.key.changes ?? [], rh = rowH();
+  changes.forEach((key, i) => {
+    const x0 = Math.max(GUT, tx(key.start)), x1 = Math.min(W, tx(changes[i + 1]?.start ?? S.sess.duration));
+    if (x1 <= x0) return;
+    for (let m = S.range.lo - 1; m <= S.range.hi + 1; m++) {
+      const y = cy(m * 100 + rollOffset()) - rh / 2, pc = ((m % 12) + 12) % 12;
+      g.fillStyle = key.scale_pcs.includes(pc) ? '#171723' : '#101019'; g.fillRect(x0, y, x1 - x0, rh);
+      if (pc === key.tonic) { g.fillStyle = '#ab7aff1c'; g.fillRect(x0, y, x1 - x0, rh); }
+      g.fillStyle = pc === 0 ? '#ffffff14' : '#ffffff06'; g.fillRect(x0, y + rh - 1, x1 - x0, 1);
+    }
+    if (tx(key.start) >= GUT) { vline(key.start, '#ab7aff90', top, bot); g.fillStyle = '#cdb6ff'; g.fillText(key.name, x0 + 5, bot - 6); }
+  });
+}
+
+// ------------------------------------------------------------------ detection settings and note details
+async function saveSettings(settings) {
+  try {
+    takeMusical(await api(`/api/session/${S.sess.sid}/settings`, settings));
+    await rerender(S.edits, S.preview, 'Updating…');
+    refreshAll();
+    toast(`${plural(allFlags().length, 'issue')} with these settings.`);
+  } catch (error) {
+    toast('Could not change the settings. ' + error.message, 6000);
+  }
+}
+// Where each note is felt to start, the glide into it, and the consonant or breath that travels with it.
+function drawNoteDetails() {
+  const rh = rowH(), { notes, events } = S.sess, shown = notes.filter(n => n.centre != null && tx(n.end) > GUT && tx(n.start) < W);
+  for (const n of shown) {
+    const [start, end] = noteSpan(n), y = cy(S.manual[n.i] ?? n.centre), x = tx(start + n.onset - n.start);
+    g.fillStyle = n.onset_set ? '#ffd166' : '#e1edff';
+    g.beginPath(); g.moveTo(x - 4, y + rh * 0.35 + 7); g.lineTo(x + 4, y + rh * 0.35 + 7); g.lineTo(x, y + rh * 0.35 + 1); g.closePath(); g.fill();
+    g.fillStyle = '#ffffff50'; g.fillRect(tx(start), y - rh * 0.5, 1, rh); g.fillRect(tx(end) - 1, y - rh * 0.5, 1, rh);
+    if (n.glide > 0) { g.strokeStyle = '#bb92ff'; g.lineWidth = 2; g.beginPath(); g.moveTo(tx(start), y - rh * 0.42); g.lineTo(tx(start + n.glide / 1000), y - rh * 0.42); g.stroke(); }
+  }
+  for (const e of events) {
+    if (tx(e.end) < GUT || tx(e.start) > W) continue;
+    const middle = (e.start + e.end) / 2, gap = n => Math.max(0, n.start - middle, middle - n.end);
+    const near = notes.filter(n => n.centre != null).reduce((best, n) => !best || gap(n) < gap(best) ? n : best, null);
+    if (!near || gap(near) > 0.6) continue;
+    g.fillStyle = e.kind === 'sibilant' ? 'rgba(255,209,102,.45)' : 'rgba(111,168,255,.4)';
+    g.fillRect(Math.max(GUT, tx(e.start)), cy(S.manual[near.i] ?? near.centre) - 2, tx(e.end) - Math.max(GUT, tx(e.start)), 4);
+  }
+}
