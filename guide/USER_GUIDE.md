@@ -31,6 +31,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Your fixes](#your-fixes)
 - [Export your take](#export-your-take)
 - [Feedback, sessions and the Mac app](#feedback-sessions-and-the-mac-app)
+- [Without the editor: command line and agents](#without-the-editor-command-line-and-agents)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Tips and troubleshooting](#tips-and-troubleshooting)
 
@@ -514,6 +515,23 @@ The standard export is the whole take with every accepted fix, as a 44.1 kHz 24-
 - **Sessions.** Each session keeps a copy of your files in its own folder. Your original recording is never changed.
 - **Mac app.** The app saves your accepted fixes, protected phrases and backing track as you work. On the next launch, **Reopen last session** picks up where you left off.
 - **Browser version.** Reloading the page starts again: open and analyse your take again. Export or accept your work before reloading. The browser asks first if you have unexported fixes.
+
+## Without the editor: command line and agents
+
+Everything the editor does to a recording also works from the command line, and an agent such as Claude Code or Codex can do it for you. Tell it how you want to sound: "tune my take to this singer but keep it sounding like me", or "it's in F minor, make it tight and put it on the beat". Setup is in the [README](../README.md#use-it-from-the-command-line).
+
+```sh
+uv run --locked vocalfix tune take.wav --reference singer.wav --style natural --keep 8.5-9.4
+```
+
+| Style | How it sounds |
+| --- | --- |
+| natural | In tune, with your own movement and slides |
+| polished | Clean. With a reference, it follows the singer's whole pitch line |
+| tight | Steady notes, close to the beat or the reference |
+| robotic | Audible auto-tune |
+
+The result is a normal session, so you can open it here and go on by hand. Sessions made this way belong to the browser version, or to the Mac app if you add `--mac-app`. Quit VocalFix before you change one of its sessions from outside.
 
 ## Keyboard shortcuts
 

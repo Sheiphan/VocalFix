@@ -1909,7 +1909,7 @@ class MacroReq(BaseModel):
     grid: Literal["beats", "tempo", "reference", "track"] = "beats"
     track: str | None = None                            # grid=track and harmony: the track to follow
     steps: int = Field(2, ge=-7, le=7)                  # harmony: scale steps above or below it
-    edits: list[Edit] = []                              # harmony: the fixes already on these notes
+    edits: list[Edit] = []                              # harmony, vary: the fixes already on these notes
     division: int = Field(2, ge=1, le=8)                # grid lines per beat
     tempo: float = Field(120, ge=30, le=300)
     first_beat: float = 0.0
@@ -1969,6 +1969,11 @@ def macro(sid: str, req: MacroReq):
                 if previous is not None and known[previous] == k - 1 and notes[k].start - notes[k - 1].end < 0.03:
                     out[previous]["dt_end"] = d
                 previous = i
+        # On top of what the notes already have: a harmony stays a harmony.
+        had = next((e.shapes for e in req.edits if e.method == "notes"), {})
+        for i, change in out.items():
+            if (old := had.get(str(i))) is not None:
+                change.update({k: round(v + getattr(old, k), 4) for k, v in change.items()})
     return {"shapes": {str(i): v for i, v in out.items()}}
 
 
@@ -2001,6 +2006,19 @@ def export_midi(sid: str, req: MidiReq):
     return {"download": f"/api/session/{sid}/download/{quote(name, safe='')}"}
 
 
+def _note_pitch(s, plan, n):
+    """What a note is heard at after these changes, in cents: the middle of it, clear of the slides at its ends.
+    A note's centre is where it settles, which on a sliding note can be a semitone from what the ear takes it for."""
+    a, b = round(n.start / core.FRAME_S), round(n.end / core.FRAME_S)
+    k = (b - a) // 4
+    here = (s.an.track.cents[:len(plan)] + np.nan_to_num(plan))[a + k:b - k]
+    here = here[np.isfinite(here)]
+    if len(here) >= 3:
+        return float(np.median(here))
+    part = plan[a:b][np.isfinite(plan[a:b])]
+    return float(n.centre + (np.median(part) if len(part) else 0))
+
+
 def _heard_notes(s, edits):
     """The notes as they sound after these edits: [{"start", "end", "onset", "cents", "level"}] in order of time."""
     plan, bp = _plan(s, edits)
@@ -2011,10 +2029,8 @@ def _heard_notes(s, edits):
     for i, n in notetools.by_uid(s.an.notes).items():
         if not np.isfinite(n.centre) or str(i) in muted:
             continue
-        a, b = round(n.start / core.FRAME_S), round(n.end / core.FRAME_S)
-        shift = plan[a:b][np.isfinite(plan[a:b])]
         events.append({"i": i, "start": heard(n.start), "end": heard(n.end), "onset": heard(notetools.musical_onset(n, s.raw_f0, s.take)),
-                       "cents": float(n.centre + (np.median(shift) if len(shift) else 0)), "level": level.get(i)})
+                       "cents": _note_pitch(s, plan, n), "level": level.get(i)})
     copied, original = [], list(events)
     inside = lambda ev, x, y: x <= (ev["start"] + ev["end"]) / 2 < y       # noqa: E731
     for clip, a, b, at, end in _clip_spans(edits, bp, len(s.take) / SR):
@@ -2235,7 +2251,7 @@ def _harmony(s, ids, lead, req):
              if e.method == "notes" else e for e in req.edits]
     plan, bp = _plan(s, plain)
     heard = (lambda t: float(stretch.forward(bp, t))) if bp is not None else float
-    out = {}
+    out, wanted = {}, {}
     for i, n in notetools.by_uid(s.an.notes).items():
         if i not in ids or not np.isfinite(n.centre):
             continue
@@ -2246,11 +2262,17 @@ def _harmony(s, ids, lead, req):
             continue
         key = keymod.at(s.an.key, (n.start + n.end) / 2)
         target = trackmod.interval(with_lead["cents"], req.steps, key["scale_pcs"], s.an.key["offset"], key.get("bend"), key.get("stretch"))
-        part = plan[round(n.start / core.FRAME_S):round(n.end / core.FRAME_S)]
-        part = part[np.isfinite(part)]
-        now = n.centre + (float(np.median(part)) if len(part) else 0)
+        now = _note_pitch(s, plan, n)
         if abs(target - now) <= 2400:
-            out[i] = {"pitch": round(target - now, 1)}
+            out[i], wanted[i] = {"pitch": round(target - now, 1)}, target
+    # A short note between others is all glide and falls short of its target, so make up for what is missing.
+    known = notetools.by_uid(s.an.notes)
+    amount = next((e.strength for e in plain if e.method == "notes"), 1.0)
+    for _ in range(2 if amount else 0):
+        plan, _ = _plan(s, _shape_notes(s, plain, {str(i): v for i, v in out.items()}))
+        for i, target in wanted.items():
+            missing = target - _note_pitch(s, plan, known[i])
+            out[i]["pitch"] = round(float(np.clip(out[i]["pitch"] + np.clip(missing, -100, 100), -2400, 2400)), 1)
     return out
 
 
@@ -2322,6 +2344,9 @@ async def add_track(sid: str, take: UploadFile | None = File(None), name: str = 
                 if re.fullmatch(r"(assignment|accepted|protected|settings|arrange)\.json", f.name) or f.name == info["take_path"]:
                     shutil.copyfile(f, target / f.name)
             own.update(take_name=info["take_name"], take_path=info["take_path"], duration=round(len(s.take) / SR, 2))
+            if info.get("reference_path") and any(e.method == "original" for e in _accepted(folder)):
+                shutil.copyfile(folder / info["reference_path"], target / info["reference_path"])      # these fixes follow it
+                own.update(reference_name=info["reference_name"], reference_path=info["reference_path"])
         _save_json(target / "session.json", own)
         _share_backing(folder, info, target, None)
         _save_json(target / "song.json", s.song)

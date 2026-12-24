@@ -59,3 +59,20 @@ def test_engine_routing_keeps_the_same_target_and_preserves_outer_audio(monkeypa
     assert regions == [(0.2, 0.4), (0.4, 0.6), (0.6, 0.8)]
     np.testing.assert_array_equal(repaired[:int(0.2 * sr)], take[:int(0.2 * sr)])
     np.testing.assert_array_equal(repaired[int(0.8 * sr):], take[int(0.8 * sr):])
+
+
+def test_a_region_leaves_the_end_of_the_one_before_it_alone():
+    """The second region's context used to put the untouched take back over the first one, with a click."""
+    from types import SimpleNamespace
+
+    from vocalfix import core
+    from vocalfix.render import splice
+    n = 3 * splice.SR
+    take, times = np.full(n, 0.1), np.arange(300) * core.FRAME_S
+    track = SimpleNamespace(times=times, f0=np.full(300, 200.0))
+    louder = lambda audio, times, f0, a, b: 0.1 + 0.05 * np.sin(np.arange(a, b) * 0.05)       # noqa: E731
+    first, second = (0.5, 1.4, louder), (1.5, 2.5, louder)
+    alone, _ = splice.repair(take, track, track.f0, [first], core.load_config())
+    both, _ = splice.repair(take, track, track.f0, [first, second], core.load_config())
+    end = int(1.45 * splice.SR)
+    assert np.array_equal(alone[:end], both[:end])

@@ -42,6 +42,6 @@ def repair(audio, track, f0_new, regions, cfg):
             y = y * float(np.clip(g, 0.5, 2.0))
         else:
             g = 1.0
-        out[a:b] = orig * (1 - w) + y * w
+        out[a:b] = out[a:b] * (1 - w) + y * w      # onto what is there: the context may reach into the region before
         report.append({"start": rs, "end": re_, "gain_db": float(20 * np.log10(g))})
     return out, report
