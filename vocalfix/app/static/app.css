@@ -897,6 +897,14 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 .note-dialog h3 { margin: 12px 0 2px; color: var(--faint); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .note-dialog .field-row { grid-template-columns: 104px minmax(0, 1fr); margin-top: 9px; }
 .note-dialog .knob { grid-template-columns: 104px minmax(0, 1fr) 62px; margin: 5px 0; }
+#toneDialog { width: min(620px, calc(100% - 28px)); }
+#toneModes { margin: 8px 0; }
+#toneGraph { display: block; width: 100%; height: 220px; border: 1px solid var(--line); touch-action: none; cursor: ns-resize; }
+#toneValues { display: flex; gap: 6px; margin: 8px 0 2px; }
+#toneValues label { flex: 1; min-width: 0; color: var(--faint); font-size: 10.5px; text-align: center; }
+#toneValues input { width: 100%; padding: 5px 2px; font-size: 11.5px; text-align: center; appearance: textfield; }
+#toneValues input::-webkit-inner-spin-button { display: none; }
+#tonePresets { display: flex; flex-wrap: wrap; gap: 6px; }
 .shape-row { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; gap: 6px; }
 .shape-row .icon-btn { width: 24px; height: 24px; }
 .shape-row .icon-btn svg { width: 11px; height: 11px; }

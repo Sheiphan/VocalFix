@@ -479,6 +479,9 @@ class Spot(BaseModel):
     strength: float                 # this stretch of the fix uses its own strength (eased in and out)
 
 
+ToneDb = Annotated[float, Field(ge=-24, le=24)]
+
+
 class NoteShape(BaseModel):
     """One note's own settings. The defaults leave it as sung."""
     pitch: float = Field(0, ge=-2400, le=2400)          # cents on top of any other pitch fix
@@ -497,6 +500,23 @@ class NoteShape(BaseModel):
     dt_start: float = Field(0, ge=-5, le=5)             # seconds the start and end move
     dt_end: float = Field(0, ge=-5, le=5)
     attack: float = Field(1, ge=0.5, le=2)              # above 1 reaches the body of the note sooner
+    eq_1: ToneDb = 0                                    # dB around 80 Hz, then an octave higher each up to 10 kHz
+    eq_2: ToneDb = 0
+    eq_3: ToneDb = 0
+    eq_4: ToneDb = 0
+    eq_5: ToneDb = 0
+    eq_6: ToneDb = 0
+    eq_7: ToneDb = 0
+    eq_8: ToneDb = 0
+    over_1: ToneDb = 0                                  # dB for the fundamental, then each overtone
+    over_2: ToneDb = 0
+    over_3: ToneDb = 0
+    over_4: ToneDb = 0
+    over_5: ToneDb = 0
+    over_6: ToneDb = 0
+    over_7: ToneDb = 0
+    over_8: ToneDb = 0
+    over_9: ToneDb = 0                                  # everything above the eighth
 
 
 class Clip(BaseModel):
@@ -1028,7 +1048,7 @@ def _note_timing(s, edits, duration):
 
 
 def _finish(s, shaped, result, bp, duration):
-    """Formants, then levels and fades: applied to the rendered audio, on its own timeline."""
+    """Formants, tone, then levels and fades: applied to the rendered audio, on its own timeline."""
     back = (lambda t: stretch.inverse(bp, t)) if bp is not None else (lambda t: t)
     out, spans = result["out"], []
     for e in shaped:
@@ -1039,12 +1059,20 @@ def _finish(s, shaped, result, bp, duration):
             f0 = result["f0"]
             out = notetools.shift_formants(out, lambda t: np.interp(back(t), frames, curve),
                                            lambda t: f0[np.clip((t / core.FRAME_S).astype(int), 0, len(f0) - 1)])
+        tone = notetools.tone_curves(s.an.notes, e.shapes, duration, amount, e.transition_ms)
+        if tone is not None:
+            eq, over = tone
+            pick = lambda rows: lambda t: rows[:, np.clip(np.round(back(t) / core.FRAME_S).astype(int), 0, rows.shape[1] - 1)]     # noqa: E731
+            pitch_at = lambda f0: lambda t: f0[np.clip(np.round(t / core.FRAME_S).astype(int), 0, len(f0) - 1)]     # noqa: E731
+            out = notetools.shape_tone(out, pick(eq), pick(over), pitch_at(result["f0"]))
+            # the review compares with the take in the tone that was asked for
+            result["base"] = notetools.shape_tone(result["base"], pick(eq), pick(over), pitch_at(result["track"].f0))
         env = notetools.gain_envelope(s.an.notes, e.shapes, s.events, duration, amount, e.transition_ms)
         if env is not None:
             out = notetools.apply_gain(out, env, back if bp is not None else None)
             # the review compares peaks with the take at the level that was asked for
             result["base"] = notetools.apply_gain(result["base"], env, back if bp is not None else None)
-        if curve is not None or env is not None:
+        if curve is not None or tone is not None or env is not None:
             known = notetools.by_uid(s.an.notes)
             spans += [(known[int(i)].start, known[int(i)].end) for i in e.shapes if int(i) in known]
     if bp is not None:
@@ -2239,6 +2267,29 @@ def track_info(sid: str, track: str):
     return {"sid": track, "version": name, "url": f"/api/session/{track}/audio/{name}",
             "notes": [{**{k: round(n[k], 3) for k in ("start", "end", "onset", "cents")}, "i": n["i"], "level": n["level"],      # i: None for a pasted copy
                        "shape": shapes[str(n["i"])].model_dump() if str(n["i"]) in shapes else None} for n in _heard_notes(s, edits)]}
+
+
+class ToneReq(BaseModel):
+    tracks: dict[str, list[int]] = Field(min_length=1, max_length=32)     # session -> its chosen notes
+
+
+@app.post("/api/session/{sid}/tone")
+def tone_profiles(sid: str, req: ToneReq):
+    """The average sound of the chosen notes as sung, and of the other notes on the same tracks to compare with."""
+    s = SESSIONS.get(sid) or _404()
+    chosen, rest, audio, f0, at = [], [], [], [], 0.0
+    for track, ids in req.tracks.items():
+        t = s if track == sid else _follow(sid, track)[0]
+        shift = at
+        for i, n in notetools.by_uid(t.an.notes).items():
+            (chosen if i in ids else rest).append(replace(n, start=n.start + shift, end=n.end + shift))
+        frames = int(np.ceil(len(t.take) / SR / core.FRAME_S))
+        pitch = np.nan_to_num(np.asarray(t.an.track.f0, dtype=float))[:frames]
+        audio.append(np.pad(t.take, (0, max(0, round(frames * core.FRAME_S * SR) - len(t.take)))))
+        f0.append(np.pad(pitch, (0, frames - len(pitch))))
+        at += frames * core.FRAME_S
+    audio, f0 = np.concatenate(audio), np.concatenate(f0)
+    return {"chosen": notetools.tone_profile(audio, chosen, f0), "rest": notetools.tone_profile(audio, rest, f0)}
 
 
 class TogetherReq(BaseModel):

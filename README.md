@@ -19,6 +19,7 @@ Use it to polish an isolated vocal, adjust individual notes, or compare a cover 
 - **Pitch editing with control** — correct toward the song key or a reference, move notes by hand, or draw a custom pitch curve.
 - **Reference-guided covers** — align your take with a reference vocal and aim for its notes or full pitch curve. Preserve some of your own movement when using reference notes.
 - **Keep your expression** — adjust correction strength, vibrato, drift, note entry and exit; protect phrases you want to leave alone.
+- **Tone per note** — EQ any note or adjust its individual overtones, or match a dull note to the rest of the take.
 - **Timing edits** — pin syllables that are already in time and move the ones that need attention. You can edit timing on its own or alongside pitch.
 - **Listen before accepting** — compare the original and fixed take, review suggested fixes in batches, and check potential artifacts after rendering.
 - **Hear it in context** — add a backing track, set the tempo, bars and chords, and use a click while editing. Export your vocal, a mix, or separate voice and breath files.

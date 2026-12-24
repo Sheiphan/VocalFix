@@ -1,4 +1,4 @@
-"""Per-note tools: shaping, levels, fades, formants, note timing, note assignment and MIDI.
+"""Per-note tools: shaping, levels, fades, formants, tone, note timing, note assignment and MIDI.
 
 Everything is keyed by a note's persistent id (uid). A detected note's uid is its original position, so edits
 saved before notes could be split still point at the right note. Splits get new ids; merges keep the first.
@@ -528,6 +528,103 @@ def shift_formants(audio, cents_at, f0_at=None, n_fft=2048):
     if on.any():
         y = y * float(np.clip(np.sqrt(np.mean(x[on] ** 2) / max(np.mean(y[on] ** 2), 1e-12)), 0.5, 2))
     return np.where(w > 0, x * (1 - w) + y * w, audio).astype(np.asarray(audio).dtype, copy=False)
+
+
+# ---------------------------------------------------------------- tone: EQ and overtones
+EQ_HZ = (80, 160, 320, 640, 1250, 2500, 5000, 10000)
+EQ_KEYS = tuple(f"eq_{k}" for k in range(1, 9))
+OVERTONES = 9            # the fundamental and the seven overtones above it, then everything higher as one
+OVER_KEYS = tuple(f"over_{k}" for k in range(1, OVERTONES + 1))
+
+
+def tone_curves(notes, shapes, duration, amount=1.0, glide_ms=60):
+    """(EQ dB per band and frame, overtone dB per overtone and frame), eased between notes, or None."""
+    n = int(np.ceil(duration * FS)) + 1
+    out = np.zeros((len(EQ_KEYS) + OVERTONES, n))
+    extents = _extents(notes, duration)
+    for i, note in by_uid(notes).items():
+        s = shapes.get(str(i))
+        if s is None:
+            continue
+        values = amount * np.array([getattr(s, k) for k in EQ_KEYS + OVER_KEYS])
+        if values.any():
+            a, b = extents[i]                          # the consonant before a note takes on its tone too
+            out[:, round(a * FS):max(round(a * FS) + 1, round(b * FS))] = values[:, None]
+    if not out.any():
+        return None
+    k = max(3, int(np.clip(glide_ms, 20, 250) / 1000 * FS)) | 1
+    window = np.hanning(k + 2)[1:-1]
+    out = np.apply_along_axis(lambda x: np.convolve(np.pad(x, k // 2, mode="edge"), window / window.sum(), mode="valid"), 1, out)
+    return out[:len(EQ_KEYS)], out[len(EQ_KEYS):]
+
+
+def shape_tone(audio, eq_at, over_at, f0_at, n_fft=2048):
+    """Filter the sound over time without touching its pitch or phase. eq_at and over_at give dB per band at seconds."""
+    x = np.asarray(audio, dtype=np.float32)
+    hop = n_fft // 4
+    times = np.arange(len(x) // hop + 1) * hop / SR
+    eq, over = eq_at(times), over_at(times)
+    active = np.flatnonzero((np.abs(eq).max(0) > 0.01) | (np.abs(over).max(0) > 0.01))
+    if not len(active):
+        return audio
+    lo, hi = max(0, active[0] - 4), min(len(times), active[-1] + 5)           # only the part that changes
+    part = x[lo * hop:min(len(x), hi * hop)]
+    spec = librosa.stft(part, n_fft=n_fft, hop_length=hop)
+    freqs = np.maximum(librosa.fft_frequencies(sr=SR, n_fft=n_fft), 1.0)
+    octave = np.log2(freqs)
+    f0 = np.nan_to_num(np.asarray(f0_at(times), dtype=float))
+    # flat around each overtone and crossing halfway to the next; the fundamental's setting stops below it
+    centers = np.arange(1, OVERTONES + 1)
+    knots = np.r_[0.3, np.stack([centers - 0.3, centers + 0.3], 1).ravel()]
+    for j in active:
+        if j - lo >= spec.shape[1]:
+            break
+        db = np.interp(octave, np.log2(EQ_HZ), eq[:, j])
+        if f0[j] > 0 and over[:, j].any():
+            db = db + np.interp(freqs / f0[j], knots, np.r_[0.0, np.repeat(over[:, j], 2)])
+        spec[:, j - lo] *= 10 ** (db / 20)
+    y = librosa.istft(spec, hop_length=hop, length=len(part))
+    touched = np.zeros(len(times), bool)
+    touched[active] = True
+    near = np.convolve(touched, np.ones(5), mode="same") > 0                   # a frame reaches two hops each way
+    keep = ~np.repeat(near, hop)[lo * hop:lo * hop + len(part)]
+    y[:len(keep)][keep] = part[:len(keep)][keep]
+    out = np.array(audio, copy=True)
+    out[lo * hop:lo * hop + len(part)] = y
+    return out
+
+
+def tone_profile(audio, notes, f0, points=96):
+    """Average sound of some notes in dB: a fine spectrum to draw, the level in each EQ band and of each overtone."""
+    n_fft, hop = 4096, 1024
+    power, heard, over, voiced = np.zeros(n_fft // 2 + 1), 0, np.zeros(OVERTONES), 0
+    freqs = librosa.fft_frequencies(sr=SR, n_fft=n_fft)
+    for note in notes:
+        part = np.asarray(audio[int(note.start * SR):int(note.end * SR)], dtype=np.float32)
+        if len(part) < hop:
+            continue
+        spec = np.abs(librosa.stft(part, n_fft=n_fft, hop_length=hop, pad_mode="constant")) ** 2
+        power += spec.sum(1)
+        heard += spec.shape[1]
+        at = np.clip(np.round((note.start + np.arange(spec.shape[1]) * hop / SR) * FS).astype(int), 0, len(f0) - 1)
+        for j, hz in enumerate(f0[at]):
+            if not hz > 0:
+                continue
+            number = np.round(freqs / hz)
+            near = np.abs(freqs / hz - number) < 0.3
+            over[:-1] += [spec[near & (number == k), j].sum() for k in range(1, OVERTONES)]
+            over[-1] += spec[number >= OVERTONES, j].sum()
+            voiced += 1
+    if not heard:
+        return None
+    db = lambda v: np.round(10 * np.log10(np.maximum(v, 1e-12)), 1).tolist()   # noqa: E731
+    grid = np.geomspace(50, 16000, points)
+    ratio = (grid[1] / grid[0]) ** 0.5
+    band = lambda hz, r: power[(freqs >= hz / r) & (freqs < hz * r)].sum() / heard      # noqa: E731
+    fine = np.interp(grid, freqs, power / heard)
+    fine = [max(band(hz, ratio) / max(1, np.sum((freqs >= hz / ratio) & (freqs < hz * ratio))), 0) or f for hz, f in zip(grid, fine)]
+    return {"hz": np.round(grid, 1).tolist(), "db": db(np.array(fine)), "bands": db(np.array([band(hz, 2 ** 0.5) for hz in EQ_HZ])),
+            "overtones": db(over / voiced) if voiced else None}
 
 
 # ---------------------------------------------------------------- MIDI

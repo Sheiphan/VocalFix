@@ -4,7 +4,9 @@
 const SHAPE_DEFAULT = {
   pitch: 0, vibrato: 1, drift: 1, entry: 1, exit: 1, gain_db: 0, mute: false, fade_in: 0, fade_out: 0, fade_curve: 0,
   sibilant_db: 0, breath_db: 0, formant: 0, dt_start: 0, dt_end: 0, attack: 1,
+  ...Object.fromEntries([...Array.from({ length: 8 }, (_, i) => `eq_${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `over_${i + 1}`)].map(key => [key, 0])),
 };
+const isTone = key => /^(eq|over)_/.test(key);
 const signed = (v, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(digits)}`;
 const SHAPE_FORMAT = {
   gain_db: v => signed(v, 1) + ' dB', sibilant_db: v => signed(v, 1) + ' dB', breath_db: v => signed(v, 1) + ' dB',
@@ -54,6 +56,7 @@ async function applyShapes(changes) {
 function shapeSummary(edit) {
   const names = { vibrato: 'vibrato', drift: 'drift', entry: 'entry', exit: 'exit', gain_db: 'gain', mute: 'mute', formant: 'formant',
     fade_in: 'fades', fade_out: 'fades', sibilant_db: 'sibilants', breath_db: 'breaths', dt_start: 'timing', dt_end: 'timing', attack: 'attack', pitch: 'pitch' };
+  for (const key of Object.keys(SHAPE_DEFAULT)) if (isTone(key)) names[key] = 'tone';
   const used = new Set(Object.values(edit.shapes).flatMap(shape => Object.entries(shape).filter(([k, v]) => names[k] && v !== SHAPE_DEFAULT[k]).map(([k]) => names[k])));
   return `${plural(Object.keys(edit.shapes).length, 'note')} · ${[...used].join(', ')}`;
 }
@@ -79,7 +82,7 @@ function drawNoteShape(note, x0, x1, y, rh) {
     if (!seconds) continue;
     g.beginPath(); g.moveTo(at, top + height); g.lineTo(at + step * Math.min(x1 - x0, seconds * S.view.pps), top); g.stroke();
   }
-  const label = shape.mute ? 'muted' : [shape.gain_db && signed(shape.gain_db, 1) + ' dB', shape.formant && 'formant ' + signed(shape.formant)].filter(Boolean).join(' · ');
+  const label = shape.mute ? 'muted' : [shape.gain_db && signed(shape.gain_db, 1) + ' dB', shape.formant && 'formant ' + signed(shape.formant), Object.keys(shape).some(key => isTone(key) && shape[key]) && 'tone'].filter(Boolean).join(' · ');
   if (label && x1 - x0 > 34) { g.fillStyle = '#ffe3a8'; g.font = '600 9px system-ui, -apple-system, sans-serif'; g.fillText(label, x0 + 3, top - 3); }
 }
 function drawEvents() {

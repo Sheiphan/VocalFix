@@ -2048,7 +2048,7 @@ function updateGuide() {
   $('#btnRemovePin').hidden = S.tool !== 'timing' || !S.timings.some(group => group.id === S.timingFocus?.id);
   const group = isNoteTool() && S.noteSelection.size > 1;
   $('#btnSelectNotes').hidden = !isNoteTool() || !hasSelection() || group;
-  $('#btnNoteInspector').hidden = $('#btnShapeNotes').hidden = $('#btnSplitNote').hidden = !isNoteTool() || !S.noteSelection.size;
+  $('#btnNoteInspector').hidden = $('#btnShapeNotes').hidden = $('#btnTone').hidden = $('#btnSplitNote').hidden = !isNoteTool() || !S.noteSelection.size;
   $('#btnNoteInspector').hidden ||= !hasPitchAnalysis();
   $('#btnMergeNotes').hidden = !group;
   if (selectedNotes().length < S.noteSelection.size) $('#btnSplitNote').hidden = $('#btnMergeNotes').hidden = true;

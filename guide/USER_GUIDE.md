@@ -190,6 +190,13 @@ The note snap menu offers **Chromatic**, **Song key**, **Chords** (once you have
 
 Each changed setting has its own reset. With several notes selected, only the settings you touch change. The result is a preview: compare it, then accept or discard it.
 
+**Tone.** Select notes and click **Tone** under the roll. The graph shows how they were sung, and a green line shows roughly how they will sound:
+
+- **EQ:** drag the eight points to boost or cut parts of the sound, or start from a preset such as **Warmer** or **Less nasal**. **Match the other notes** sets the EQ so a dull or harsh note sounds closer to the rest of its track.
+- **Overtones:** raise or lower each overtone of the sung pitch. 1 is the pitch itself. These follow the note as its pitch moves and leave consonants and breaths alone.
+
+You can type values under the graph too, and double-clicking a point resets it. Tone doesn't change the pitch or timing. Percussion hits have EQ only.
+
 **Fix the detected notes.** **Split** cuts at the playhead and **Merge** joins neighbours. **Alt**-double-click also splits, and **Alt**-dragging an edge moves the boundary without changing the audio's timing. In **Shape**, correct a wrong octave, split a trill, or choose how the pitch glides into the note. **Hard separation** removes the glide.
 
 **Copy, paste and duplicate.** Select notes in **Select** or **Move notes**, then use the links under the roll or **⌘C**, **⌘V** and **⌘D** (Ctrl on other keyboards). Paste puts them at the playhead, over whatever was there; Duplicate repeats them right after themselves. Pasted notes are teal: drag one sideways to move it, up or down to transpose, or press **Backspace** to remove it. Later fixes to the original notes carry over to the copies.
@@ -420,7 +427,7 @@ Click a track's name above the toolbar to edit it. The others' notes stay visibl
 Click **Edit all tracks** above the toolbar (Shift+E). Every track's notes can now be selected and dragged, together or one at a time. Click a note, Shift-click to add more, drag a box around several, or use **Select notes… → All**.
 
 - Drag any selected note to move them all in pitch or time, or drag an edge to change their length.
-- **Shape**, **Note inspector**, **Correct Pitch** and **Note tools** apply to everything selected. Leveling and quantizing work out each track separately.
+- **Shape**, **Tone**, **Note inspector**, **Correct Pitch** and **Note tools** apply to everything selected. Leveling and quantizing work out each track separately.
 - These changes are saved on every track right away, without a preview to accept. One **Undo** takes them back everywhere. If another track has newer fixes, VocalFix asks you to undo those first.
 
 Splitting, merging, copying, drawing and timing pins still work on the open track only.
