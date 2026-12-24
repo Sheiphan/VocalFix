@@ -4,7 +4,7 @@
 
 VocalFix is a local vocal editor for singers who want to tune a performance without losing the details that make it theirs. Correct pitch and timing, follow the melody of a reference vocal, and listen to every change before you commit to it.
 
-[Get started](#get-started) · [Features](#features) · [User guide](guide/USER_GUIDE.md) · [Development](#development) · [Model licenses](#model-sources-and-licenses)
+[Get started](#get-started) · [Features](#features) · [User guide](guide/USER_GUIDE.md) · [Development](#development) · [Licenses](#licenses-and-model-sources)
 
 ![VocalFix pitch editor showing a vocal waveform, reference and corrected pitch curves, and the review panel](assets/vocalfix-editor.png)
 
@@ -138,7 +138,7 @@ The scripts write audio, reports, and plots under `outputs/`.
 
 The synthetic tests run after `uv sync --locked`. The repair integration test also requires the base models and five local WAV clips from [GTSinger](https://huggingface.co/datasets/GTSinger/GTSinger): `tenor1/0003.wav`, `tenor1/0005.wav`, `alto2/0002.wav`, `alto2/0004.wav`, and `alto2/0005.wav`, placed under `test_audio/gtsinger/`. Pytest skips that test when the inputs are missing.
 
-## Model sources and licenses
+## Licenses and model sources
 
 VocalFix builds on work from the following projects:
 
@@ -150,4 +150,7 @@ VocalFix builds on work from the following projects:
 
 **Model weights and dependencies have their own terms, separate from the licenses for their source code.** The downloaded [OpenVPI vocoder checkpoint](https://github.com/openvpi/vocoders/releases/tag/pc-nsf-hifigan-44.1k-hop512-128bin-2025.02) includes notices describing CC BY-NC-SA 4.0 terms; see `NOTICE.txt` in its model directory. Review all applicable terms for your intended use, especially before commercial use or redistribution.
 
-This repository does not currently include a license for the VocalFix project itself. The third-party license files above do not grant a license to the project as a whole.
+VocalFix's own code is under the [MIT license](LICENSE). That does not cover the models and libraries it uses. Two matter most:
+
+- **The HiFiGAN voice model is for non-commercial use** (CC BY-NC-SA 4.0). It is the default renderer, so check its terms before you use VocalFix for paid work.
+- **[Parselmouth](https://github.com/YannickJadoul/Parselmouth), which the TD-PSOLA renderer uses, is GPLv3 or later.** This matters if you give others a built app that contains it.
