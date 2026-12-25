@@ -519,6 +519,28 @@ Accepted fixes are listed under **Fixes**. Each one shows its target, renderer, 
 
 The standard export is the whole take with every accepted fix, as a 44.1 kHz 24-bit WAV: mono for a vocal, stereo for a stereo percussion or mixed recording. It starts at the same point as your original take, so it lines up when you drop it into your DAW. A preview you haven't accepted is not included.
 
+### Drag the result into your DAW
+
+In the Mac app, you don't need to save and look for a file:
+
+1. Drop your vocal into VocalFix, fix it and accept what you like.
+2. Under **Export**, click **Get file to drag**. VocalFix saves `NAME tuned.wav` in the **VocalFix** folder in your **Music** folder.
+3. Hold **Drag into your DAW** and drag it into your project.
+
+If you change something later, click **Get file to drag** again. It updates the same file, so your DAW only has to reload it. Keep the file there while a project uses it, or let your DAW copy it into the project.
+
+### Open a clip and send it back
+
+You can also open an audio file straight from Finder: right-click it and choose **Open With → VocalFix**. A program that lets you pick another app as its audio editor can open clips in VocalFix the same way.
+
+1. Fix the clip and accept what you like.
+2. Click **Send back**, under **Export**. VocalFix saves `NAME tuned.wav` next to the file you opened, with the same length and sample rate. Your original is not touched.
+3. Hold **Drag into your DAW** and drag it to where you want it, or click **Show in Finder**.
+
+If you change something later, click **Send back** again. It updates the same tuned file, so your DAW only has to reload it. If that file was changed by something else in the meantime, VocalFix leaves it alone and saves a new one with a number.
+
+Open the original or the tuned file again and VocalFix brings back the session with your fixes. If you record over the original, it starts a new session. A stereo vocal comes back with the same sound on both sides, because VocalFix works on one voice.
+
 ## Feedback, sessions and the Mac app
 
 - **Feedback.** Dismissed issues, dismissed checks, marked problems and fix ratings are saved on your computer to help tune VocalFix. In the browser version they're in `outputs/app/feedback.jsonl`.
@@ -596,6 +618,7 @@ uv run --locked vocalfix tune take.wav --reference singer.wav --style natural --
 | `picture last pitch.png --range 57-93` | Draws your pitch, the reference and the result over each other |
 | `notes last --range 57-75` | Lists each note: what you sang, what it is now, the reference's note, and how late it is |
 | `undo last` | Takes back the last change made from the command line |
+| `send-back last` | Saves the result next to the file you opened, as `NAME tuned.wav`, for your DAW |
 | `deliver last results` | Writes the tuned vocal, your take at the same loudness, and a report. With a backing track, it adds mixes |
 
 Start each one with `uv run --locked vocalfix`. `tune` handles whole songs by itself: parts without a reference follow the key, and it lists the times worth a listen.

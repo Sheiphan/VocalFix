@@ -28,6 +28,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
@@ -41,6 +42,7 @@ from vocalfix.analysis import key as keymod
 from vocalfix.analysis import notes as notesmod
 from vocalfix.analysis import pitch as pitchmod
 from vocalfix.analysis.notes import _dwell_centre
+from vocalfix.app import handoff
 from vocalfix.cover import align as alignmod
 from vocalfix.cover import transfer
 from vocalfix.cover import separate
@@ -227,7 +229,8 @@ def _session_json(s):
          + keymod.scale_ideas(s.auto_notes or an.notes, s.auto_key or an.key, SCALES),
          "defaults": core.load_config()["repair"],
          "renderers": list(RENDERERS), "cover": None,
-         "onsets": s.onsets, "arranged": s.steps[-1]["id"] if s.steps else None}
+         "onsets": s.onsets, "arranged": s.steps[-1]["id"] if s.steps else None,
+         "from_file": (handoff.read(s.dir) or {}).get("file")}
     if s.orig is not None:
         d["cover"] = s.cover_json
     return d
@@ -626,6 +629,45 @@ def resume_desktop_session():
     if not latest:
         raise HTTPException(404, "There is no previous session to reopen.")
     return open_session(latest["sid"])
+
+
+class FileReq(BaseModel):
+    path: str
+
+
+@app.post("/api/desktop/open-file")
+async def open_file(req: FileReq):
+    """Open a clip another program handed over. A clip opened before, or one sent back earlier, comes back with its fixes."""
+    path = Path(req.path).expanduser()
+    if not path.is_file():
+        raise HTTPException(404, f"There is no file at {path}")
+    try:
+        known = await run_in_threadpool(handoff.session_of, APP_DIR, path)
+        if known:
+            return await run_in_threadpool(open_session, known)
+        with path.open("rb") as f:
+            made = json.loads((await new_session(take=UploadFile(f, filename=path.name), original=None, separate_reference=False, source="vocal")).body)
+        handoff.remember(APP_DIR / made["sid"], path)
+    except OSError as error:
+        raise HTTPException(400, f"Could not read {path}: {error.strerror or error}") from error
+    return {**made, "from_file": handoff.read(APP_DIR / made["sid"])["file"]}
+
+
+class SendReq(RenderReq):
+    loose: bool = False             # a take without a known place may go to the VocalFix folder in Music
+
+
+@app.post("/api/session/{sid}/send-back")
+def send_back(sid: str, req: SendReq):
+    """Save the fixed take as a file to put in a DAW, beside the file it was opened from."""
+    s = SESSIONS.get(sid) or _404()
+    take = s.dir / _saved(sid)[1]["take_path"]
+    with RENDER_LOCK:
+        out = _render_full(s, req.edits)["out"]
+    try:
+        return handoff.send(s.dir, out, SR, take, s.take_name, req.loose)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
 
 
 def _saved(sid):

@@ -57,6 +57,7 @@ def _upload(path):
 
 def _create(take, reference=None, separate=False, source="vocal", backing=None):
     d = json.loads(asyncio.run(server.new_session(take=_upload(take), original=_upload(reference), separate_reference=separate, source=source)).body)
+    server.handoff.remember(server.APP_DIR / d["sid"], take)
     if backing:
         asyncio.run(server.set_backing(d["sid"], _upload(backing)))
     return d["sid"]
@@ -1214,6 +1215,12 @@ def do_export(args):
     out = _free(out)
     shutil.copyfile(made, out)
     return {"wrote": str(out), "fixes": len(w.edits)}
+
+
+def do_send_back(args):
+    w = _open(args)
+    d = server.send_back(w.sid, server.SendReq(edits=w.edits))
+    return {"wrote": d["saved_to"], "replaced_earlier_version": d["updated"], "fixes": len(w.edits)}
 
 
 def _name(url):

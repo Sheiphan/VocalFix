@@ -26,7 +26,7 @@ REACHED = {
     "POST /api/session/{sid}/midi": "midi", "POST /api/session/{sid}/export": "export", "GET /api/session/{sid}/download/{name}": "export",
     "POST /api/session/{sid}/tracks": "tracks", "POST /api/session/{sid}/mix": "tracks", "GET /api/session/{sid}/tracks/{track}": "notes",
     "POST /api/session/{sid}/tone": "tone", "POST /api/session/{sid}/together": "shape", "POST /api/session/{sid}/together/undo": "undo",
-    "POST /api/session/{sid}/tracks/export": "export",
+    "POST /api/session/{sid}/tracks/export": "export", "POST /api/desktop/open-file": "open", "POST /api/session/{sid}/send-back": "send-back",
 }
 ONLY_IN_THE_WINDOW = {
     "GET /api/session/{sid}/audio/{name}": "plays audio in the page", "GET /api/desktop/latest": "start screen", "POST /api/desktop/resume": "start screen",

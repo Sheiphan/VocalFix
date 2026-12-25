@@ -4,7 +4,7 @@ import WebKit
 
 @MainActor
 final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate,
-    WKNavigationDelegate, WKDownloadDelegate {
+    WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     private let files = FileManager.default
     private let engine = Process()
     private let lifetime = Pipe()
@@ -15,6 +15,8 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
     private var window: NSWindow?
     private var quitting = false
     private var destinations: [ObjectIdentifier: URL] = [:]
+    var handed: [URL] = []          // clips to open once the editor has loaded
+    private var editorReady = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenu()
@@ -60,6 +62,49 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
             showFailure("Could not start VocalFix.", error.localizedDescription)
         }
     }
+
+    // A clip opened with VocalFix, from Finder or from a DAW.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        handed += urls.filter(\.isFileURL)
+        passOn()
+    }
+
+    private func passOn() {
+        guard editorReady, let webView, !handed.isEmpty else { return }
+        let paths = handed.map(\.path)
+        handed = []
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        webView.callAsyncJavaScript("for (const path of paths) window.vocalfixOpenFile(path);",
+                                    arguments: ["paths": paths], in: nil, in: .page, completionHandler: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        editorReady = true
+        passOn()
+    }
+
+    // The page asks for what a web page can't do: drag a finished file out of the window, or show it in Finder.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let body = message.body as? [String: String],
+              let action = body["action"], let path = body["path"], files.fileExists(atPath: path) else { return }
+        let url = URL(fileURLWithPath: path)
+        if action == "show" {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else if action == "drag", let webView, let window, NSEvent.pressedMouseButtons & 1 == 1 {
+            let at = webView.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            guard let event = NSEvent.mouseEvent(
+                with: .leftMouseDragged, location: window.mouseLocationOutsideOfEventStream, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+            let picture = NSWorkspace.shared.icon(forFile: path)
+            item.setDraggingFrame(NSRect(x: at.x - 24, y: at.y - 24, width: 48, height: 48), contents: picture)
+            webView.beginDraggingSession(with: [item], event: event, source: outgoing)
+        }
+    }
+
+    private let outgoing = Outgoing()
 
     private func setupMenu() {
         let menu = NSMenu()
@@ -128,6 +173,7 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
                     injectionTime: .atDocumentStart, forMainFrameOnly: true
                 )
                 config.userContentController.addUserScript(script)
+                config.userContentController.add(self, name: "vocalfix")
                 let web = WKWebView(frame: .zero, configuration: config)
                 web.uiDelegate = self
                 web.navigationDelegate = self
@@ -287,12 +333,37 @@ final class VocalFix: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDel
     }
 }
 
+// Files dragged out are copies: the other program must not move or delete ours.
+final class Outgoing: NSObject, NSDraggingSource {
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+}
+
 @main
 struct Launch {
+    // Some programs start the app's executable with a file instead of asking macOS to open it. If VocalFix is
+    // already running, hand the file to that window rather than starting a second engine.
+    static let clips = CommandLine.arguments.dropFirst().filter { FileManager.default.fileExists(atPath: $0) }
+
+    static func handOver() -> Bool {
+        guard !clips.isEmpty, let id = Bundle.main.bundleIdentifier,
+              let running = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .first(where: { $0.processIdentifier != getpid() }), let app = running.bundleURL else { return false }
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-a", app.path] + clips.map { URL(fileURLWithPath: $0).path }
+        guard (try? open.run()) != nil else { return false }
+        open.waitUntilExit()
+        return open.terminationStatus == 0
+    }
+
     @MainActor
     static func main() {
+        if handOver() { return }
         let application = NSApplication.shared
         let delegate = VocalFix()
+        delegate.handed = clips.map { URL(fileURLWithPath: $0) }
         application.delegate = delegate
         application.setActivationPolicy(.regular)
         withExtendedLifetime(delegate) { application.run() }

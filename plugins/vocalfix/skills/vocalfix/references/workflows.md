@@ -174,6 +174,7 @@ vocalfix transpose S -2                                 # semitones; small moves
 ## Move work around
 
 - `vocalfix pack S verse.zip` and `vocalfix unpack verse.zip` move a session between computers.
+- `vocalfix send-back S` saves the result beside the file it was opened from, as `NAME tuned.wav`, with the same length and sample rate. Use it when they want the clip back in their DAW project. The original stays as it is. Running it again updates that same file, so they only reload it in the DAW.
 - `vocalfix midi S notes.mid` writes the tuned notes, and `--tempo-only` the tempo map for a DAW.
 - `vocalfix replace-take S cleaned.wav` swaps in a cleaned copy of the same recording and keeps every fix.
 - `vocalfix check before.wav after.wav --reference singer.wav` compares any two files, `vocalfix mix vocal.wav beat.wav mix.wav` makes a quick mix, and `deliver` makes the same kind. `export --parts mix` is a plain sum without any polish, so don't compare it with those.
