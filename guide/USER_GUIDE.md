@@ -31,7 +31,8 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Your fixes](#your-fixes)
 - [Export your take](#export-your-take)
 - [Feedback, sessions and the Mac app](#feedback-sessions-and-the-mac-app)
-- [Without the editor: command line and agents](#without-the-editor-command-line-and-agents)
+- [Let an agent tune it for you](#let-an-agent-tune-it-for-you)
+- [Use the command line](#use-the-command-line)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Tips and troubleshooting](#tips-and-troubleshooting)
 
@@ -223,10 +224,10 @@ You can type values under the graph too, and double-clicking a point resets it. 
 
 | Tool | What it does |
 | --- | --- |
-| Level the volume | Raises quiet notes and lowers loud ones, separately |
+| Level the volume | Raises quiet notes and lowers loud ones, separately. Very quiet sounds, such as breaths, are left alone |
 | Quantize timing | Moves notes toward the song's beats, another tempo, or the reference vocal, matching each syllable to the same one in the reference |
 | Balance sibilants and breaths | Turns them up or down. Show them with **Show → Sibilants**. To correct the detection, select the sound first, then mark it as a sibilant, a breath or neither |
-| Vary for a double | Adds small random pitch and timing changes |
+| Vary for a double | Adds small random pitch and timing changes to what the notes already have, so a harmony stays a harmony |
 | Length and arrangement | Adds time at the playhead, takes out the selection, or adds room at the end. See [Make the take longer or shorter](#make-the-take-longer-or-shorter) |
 | Scale and tuning | Sets the key, a custom scale and concert A for issues, snapping and Song key. It suggests likely keys and scales, using your chords if you entered them. Choose **From the playhead on** for a key change, or a just, Pythagorean or custom tuning. A custom tuning is 12 numbers in cents, one for each semitone up from the tonic. |
 | Detection settings | Sets how far off a note must be to become an issue, and how readily sibilants and breaths are found |
@@ -468,7 +469,7 @@ Choose what the file is under **Analyse as** before you analyse it. Stereo files
 
 ## Match a reference vocal (covers)
 
-For a cover, add the original singer's isolated vocal before you analyse. The reference doesn't have to start at the same time: VocalFix lines it up with your take, and corrects for a whole-octave difference too. If you only have the full song, tick **Extract vocals from a full reference song**. It needs an Apple Silicon Mac and [a one-time setup](../README.md#extract-a-reference-vocal-from-a-song).
+For a cover, add the original singer's isolated vocal before you analyse. The reference doesn't have to start at the same time: VocalFix lines it up with your take. If you sing an octave above or below it, even in only some phrases, your octave is kept. If you only have the full song, tick **Extract vocals from a full reference song**. It needs an Apple Silicon Mac and [a one-time setup](../README.md#extract-a-reference-vocal-from-a-song).
 
 ![Your take and the reference, ready to analyse](images/27-welcome-cover.png)
 
@@ -487,6 +488,15 @@ Choose **Reference** as the target, then pick what to match:
 - **Full pitch curve** copies the reference's whole curve, including its slides and vibrato.
 
 ![The Reference target with Match: Reference notes](images/30-reference-target.png)
+
+To fix lateness too, choose **Note tools → Quantize timing → Reference vocal**. Each note moves toward the same syllable in the reference.
+
+### Whole songs
+
+- **Parts the reference doesn't sing**, such as an ad-lib or another song in a mashup, stay as you sang them when you match the reference. To tune them, select the part and choose **Song key**. If the part is in another key, put the playhead at its start and set the key in **Note tools → Scale and tuning** with **Applies to → From the playhead on**.
+- **A reference separated from a full song** can carry leftovers of the music. **Full pitch curve** skips short leftovers and tracking slips, but check the busy spots by ear.
+- **If you sang another melody on purpose**, protect that phrase before you fix issues in a batch, or VocalFix will pull it toward the reference.
+- The first analysis of a song of a few minutes can take a minute or so. Reopening it later is quicker.
 
 ## Your fixes
 
@@ -516,9 +526,56 @@ The standard export is the whole take with every accepted fix, as a 44.1 kHz 24-
 - **Mac app.** The app saves your accepted fixes, protected phrases and backing track as you work. On the next launch, **Reopen last session** picks up where you left off.
 - **Browser version.** Reloading the page starts again: open and analyse your take again. Export or accept your work before reloading. The browser asks first if you have unexported fixes.
 
-## Without the editor: command line and agents
+## Let an agent tune it for you
 
-Everything the editor does to a recording also works from the command line, and an agent such as Claude Code or Codex can do it for you. Tell it how you want to sound: "tune my take to this singer but keep it sounding like me", or "it's in F minor, make it tight and put it on the beat". Setup is in the [README](../README.md#use-it-from-the-command-line).
+With the VocalFix skill, an agent such as Claude Code or Codex works like a studio engineer. You say how you want to sound. It picks the settings, tunes the take, measures the result and fixes what's off. VocalFix does its audio work on your computer.
+
+### Add the skill
+
+**Claude Code:** type these inside Claude Code.
+
+```
+/plugin marketplace add Sheiphan/VocalFix
+/plugin install vocalfix@vocalfix
+```
+
+**Codex:** run these in a terminal.
+
+```
+codex plugin marketplace add Sheiphan/VocalFix
+codex plugin add vocalfix@vocalfix
+```
+
+Then start a new session. The skill needs VocalFix itself on the same computer. If the agent can't find it, it asks before it downloads anything.
+
+### Ask in your own words
+
+- "Tune `my_take.wav` to `singer.wav`, as close as you can."
+- "Match the original's notes, but keep it sounding like me. Leave 8.5 to 9.4 seconds as I sang it."
+- "No reference. It's in F minor at 105 BPM. Make it tight and put it on the beat."
+- "I sang at 105 BPM but my beat is 95. Fit my vocal to it."
+- "Only fix the note at 8.6 seconds. It should be an F."
+- "Add a harmony a third above, quiet and slightly to the right."
+
+### What to tell it
+
+| Tell it | Why |
+| --- | --- |
+| Your take, as a dry vocal without music | Music and reverb make the pitch hard to read |
+| What is right: a reference vocal, the written notes (MIDI), or the key | This decides where each note goes |
+| How it should sound: natural, polished, tight or robotic | It uses polished if you don't say |
+| The tempo, where bar 1 starts, and your backing track, if you have them | For timing and for mixes |
+| What to leave alone | It keeps those parts as you sang them |
+
+### Then listen
+
+You get the tuned vocal, your take at the same loudness, and a report. With a backing track, you also get mixes. The agent can't hear, so it tells you which moments to check first. Answer in plain words, such as "too robotic", "still off at 0:42" or "I liked my own version there", and it changes only that. Your original file is never changed.
+
+You can also open the result in the editor and go on by hand: it's under **Sessions**.
+
+## Use the command line
+
+Everything the editor does to a recording also works from the command line. Setup is in the [README](../README.md#use-it-from-the-command-line).
 
 ```sh
 uv run --locked vocalfix tune take.wav --reference singer.wav --style natural --keep 8.5-9.4
@@ -530,6 +587,18 @@ uv run --locked vocalfix tune take.wav --reference singer.wav --style natural --
 | polished | Clean. With a reference, it follows the singer's whole pitch line |
 | tight | Steady notes, close to the beat or the reference |
 | robotic | Audible auto-tune |
+
+`--keep` leaves a part as you sang it. Some other useful commands:
+
+| Command | What it does |
+| --- | --- |
+| `inspect take.wav --reference singer.wav` | Maps the song before you change anything: where you follow the reference, in which octave, and where you sing alone |
+| `picture last pitch.png --range 57-93` | Draws your pitch, the reference and the result over each other |
+| `notes last --range 57-75` | Lists each note: what you sang, what it is now, the reference's note, and how late it is |
+| `undo last` | Takes back the last change made from the command line |
+| `deliver last results` | Writes the tuned vocal, your take at the same loudness, and a report. With a backing track, it adds mixes |
+
+Start each one with `uv run --locked vocalfix`. `tune` handles whole songs by itself: parts without a reference follow the key, and it lists the times worth a listen.
 
 The result is a normal session, so you can open it here and go on by hand. Sessions made this way belong to the browser version, or to the Mac app if you add `--mac-app`. Quit VocalFix before you change one of its sessions from outside.
 
