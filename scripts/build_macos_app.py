@@ -35,8 +35,12 @@ def build(bundle, models):
         "CFBundleName": "VocalFix",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": "0.1.0",
-        "CFBundleVersion": "15",
+        "CFBundleVersion": "16",
         "NSMicrophoneUsageDescription": "VocalFix records your vocal take. The recording stays on this Mac.",
+        **{f"NS{place}UsageDescription": "VocalFix opens clips you send it from here and saves the tuned file beside them."
+           for place in ("DocumentsFolder", "DesktopFolder", "DownloadsFolder", "RemovableVolumes", "NetworkVolumes")},
+        "CFBundleDocumentTypes": [{"CFBundleTypeName": "Audio", "CFBundleTypeRole": "Editor", "LSHandlerRank": "Alternate",
+                                   "LSItemContentTypes": ["public.audio"]}],
         "LSMinimumSystemVersion": "13.0",
         "NSHighResolutionCapable": True,
     }

@@ -461,6 +461,10 @@ async function loadSession(d, files = { take: null, orig: null }) {
   $('#expResult').replaceChildren();
   $('#expName').value = '';
   $('#exportOptions').open = false;
+  $('#sendBack').hidden = !d.from_file && !desktop;        // in the Mac app, any take can be dragged into a DAW
+  $('#btnSendBack .lbl').textContent = d.from_file ? 'Send back' : 'Get file to drag';
+  $('#sendBackHint').textContent = d.from_file ? `Saves next to ${d.from_file.split('/').pop()}` : 'Then drag it into your DAW';
+  $('#sendBackHint').title = d.from_file || 'Saved in the VocalFix folder in Music';
   $('#resumeBar').hidden = true;
   $('#legendReference').hidden = !d.cover;
   $('#mOrig').disabled = !d.cover;
@@ -2037,6 +2041,7 @@ function updateReview() {
   const n = S.edits.length;
   $('#btnExport').disabled = !n;
   $('#pExport').classList.toggle('ready', n > 0 && !count);
+  $('#btnSendBack').disabled = !n;
   $('#exportStatus').textContent = n
     ? `${plural(n, 'fix', 'fixes')} ready${count ? ' · finish reviewing the preview first' : ''}`
     : 'Accept a fix to enable export.';
@@ -3336,6 +3341,70 @@ $('#btnExport').onclick = async () => {
   } catch (error) {
     toast('Could not export. ' + error.message, 6000);
     $('#exportOptions').open = true;
+  } finally {
+    busy(false);
+  }
+};
+
+// A clip from another program, such as a DAW. The Mac window calls vocalfixOpenFile with its path.
+const native = message => window.webkit?.messageHandlers?.vocalfix?.postMessage(message);
+const waiting = [];
+async function openHanded() {
+  if (S.busy || !waiting.length) return;
+  const path = waiting.pop();                           // the clip asked for last is the one you want to see
+  waiting.length = 0;
+  const name = path.split('/').pop();
+  if (S.preview.length && !window.confirm(`Discard the current preview and open ${name}?`)) return;
+  ensureAudio(); stop();
+  busy(true, `Opening ${name}…`);
+  try {
+    const d = await api('/api/desktop/open-file', { path });
+    if (d.sid === S.sess?.sid) return toast(`${name} is already open.`);
+    await loadSession(d);
+    if (d.edits?.length) toast(`Opened ${name} with your ${plural(d.edits.length, 'saved fix', 'saved fixes')}.`, 4000);
+  } catch (error) {
+    toast(`Could not open ${name}. ${error.message}`, 6000);
+  } finally {
+    busy(false);
+  }
+}
+window.vocalfixOpenFile = path => { waiting.push(path); openHanded(); };
+setInterval(openHanded, 500);                           // a clip that arrived while something else was running
+
+$('#btnSendBack').onclick = async () => {
+  if (!S.edits.length || S.busy) return;
+  if (S.preview.length && !window.confirm('A preview is still waiting for Accept or Discard. Send back only the accepted fixes?')) return;
+  busy(true, 'Making your tuned file…');
+  try {
+    const d = await api(`/api/session/${S.sess.sid}/send-back`, { edits: S.edits, loose: desktop });
+    const name = d.saved_to.split('/').pop(), result = $('#expResult');
+    result.replaceChildren(el('strong', null, d.updated ? `Updated ${name}` : `Saved ${name}`),
+      el('div', null, d.updated ? 'Reload the clip in your DAW to hear the new version.' : `Put it in place of the clip in your DAW. Next time, ${$('#btnSendBack .lbl').textContent} updates this same file.`));
+    if (d.made_mono) result.append(el('div', null, 'Your clip was stereo with different sides. VocalFix works on one voice, so both sides are now the same.'));
+    if (desktop) {
+      const drag = el('button', 'btn sm success drag-out'), show = el('button', 'btn sm');
+      drag.type = show.type = 'button';
+      drag.append(icon('wave'), 'Drag into your DAW');
+      drag.title = d.saved_to;
+      let from = null;
+      drag.onpointerdown = event => { from = [event.clientX, event.clientY]; };
+      drag.onpointermove = event => {
+        if (!from || !(event.buttons & 1) || Math.hypot(event.clientX - from[0], event.clientY - from[1]) < 4) return;
+        from = null;
+        native({ action: 'drag', path: d.saved_to });
+      };
+      drag.onclick = () => { from = null; toast('Hold the button and drag it onto the clip in your DAW.'); };
+      show.append(icon('folder'), 'Show in Finder');
+      show.onclick = () => native({ action: 'show', path: d.saved_to });
+      const row = el('div', 'send-back');
+      row.append(drag, show);
+      result.append(row);
+    }
+    S.exported = true;
+    updateGuide();
+    toast(`${d.updated ? 'Updated' : 'Saved'} ${name}`, 3200, 'success');
+  } catch (error) {
+    toast('Could not make the file. ' + error.message, 6000);
   } finally {
     busy(false);
   }

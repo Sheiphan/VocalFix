@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=33">
+  <link rel="stylesheet" href="app.css?v=34">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -367,6 +367,10 @@
         <div class="export-text"><h2 id="exportTitle">Export</h2><span class="hint" id="exportStatus">Accept a fix to export.</span></div>
         <button class="btn primary" type="button" id="btnExport" disabled><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Export WAV<kbd>E</kbd></button>
       </div>
+      <div class="send-back" id="sendBack" hidden>
+        <button class="btn" type="button" id="btnSendBack" disabled title="Save the fixed take beside the clip you opened, for your DAW"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span class="lbl">Send back</span></button>
+        <span class="hint" id="sendBackHint"></span>
+      </div>
       <div class="format">Full take · WAV · 44.1 kHz · 24-bit</div>
       <details class="subpanel" id="exportOptions">
         <summary>What to export, name and folder</summary>
@@ -628,7 +632,7 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=48"></script>
+<script src="app.js?v=49"></script>
 <script src="notetools.js?v=17"></script>
 <script src="song.js?v=8"></script>
 <script src="tracks.js?v=4"></script>

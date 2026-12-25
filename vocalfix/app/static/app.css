@@ -611,6 +611,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 #pExport { position: sticky; bottom: 0; z-index: 1; }
 #pExport.ready { border-color: #7051a9; background: linear-gradient(180deg, #211934, var(--surface)); }
 #pExport details label { display: grid; gap: 5px; margin: 8px 0; color: var(--muted); font-size: 12px; }
+.send-back { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#sendBack { margin-top: 9px; }
+.send-back .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drag-out { cursor: grab; }
 #expResult { overflow-wrap: anywhere; }
 #expResult:not(:empty) { margin-top: 9px; padding: 9px 10px; background: #11261d; border: 1px solid #2f6e52; color: #c9f0dd; display: flex; flex-direction: column; gap: 6px; }
 #expResult a.btn { color: #fff; text-decoration: none; align-self: flex-start; }

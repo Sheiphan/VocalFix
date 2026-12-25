@@ -362,6 +362,7 @@ def parser():
     p.add_argument("--range", type=span, metavar="A-B")
     p.add_argument("--backing-gain", type=float, default=0.6)
     p.add_argument("--with-backing", action="store_true", help="song: include the backing")
+    add("send-back", "Save the result beside the file it was opened from, as 'NAME tuned.wav', for a DAW. Again updates that file.")
     p = add("midi", "Write the notes, or the tempo map, as MIDI.")
     p.add_argument("out", type=Path)
     p.add_argument("--tempo", type=float)
