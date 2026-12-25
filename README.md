@@ -81,7 +81,7 @@ The [VocalFix skill](plugins/vocalfix/skills/vocalfix/SKILL.md) teaches Claude C
 - **Claude Code:** `/plugin marketplace add Sheiphan/VocalFix`, then `/plugin install vocalfix@vocalfix`.
 - **Codex:** `codex plugin marketplace add Sheiphan/VocalFix`, then `codex plugin add vocalfix@vocalfix`. Inside a clone of this repository, Codex finds the skill by itself.
 
-Then ask in your own words, such as "tune my_take.wav to singer.wav, but keep it sounding like me".
+Then ask in your own words, such as "tune my_take.wav to singer.wav, but keep it sounding like me". The user guide shows [what to ask for and what to tell it](guide/USER_GUIDE.md#let-an-agent-tune-it-for-you).
 
 ## Optional models
 
