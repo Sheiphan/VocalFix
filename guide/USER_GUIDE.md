@@ -7,6 +7,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 ## Contents
 
 - [Before you start](#before-you-start)
+- [From raw take to finished song](#from-raw-take-to-finished-song)
 - [Start a session](#start-a-session)
 - [A tour of the studio](#a-tour-of-the-studio)
 - [Listen and move around](#listen-and-move-around)
@@ -34,6 +35,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Feedback, sessions and the Mac app](#feedback-sessions-and-the-mac-app)
 - [Chat with Claude Code or Codex](#chat-with-claude-code-or-codex)
 - [Let an agent tune it for you](#let-an-agent-tune-it-for-you)
+- [Get mixing advice](#get-mixing-advice)
 - [Use the command line](#use-the-command-line)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Tips and troubleshooting](#tips-and-troubleshooting)
@@ -43,6 +45,27 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - **Use an isolated vocal.** VocalFix works on one voice with no music behind it: a dry lead vocal or a stem exported from your DAW. Reverb and doubled parts make the pitch harder to read.
 - **Open the app.** In the browser version, start VocalFix (see the project README for setup) and it opens at `http://127.0.0.1:8770`. The Mac app opens in its own window.
 - **Know what you can open.** WAV, MP3, FLAC, AIFF and M4A all work.
+
+## From raw take to finished song
+
+You can use any part of VocalFix on its own. For a whole song, this order works best, because each step makes the next one easier:
+
+1. **Record a few takes, dry.** No reverb, and headphones on, so no music gets into the microphone. A good take beats any fix.
+2. **Choose a take.** Put them side by side on the [Takes page](#compare-takes-and-keep-one), tune them all, and keep the one that feels best. Start with **Natural**.
+3. **Fix what still bothers you.** Open it in the editor and go through the [issues](#review-the-issues-vocalfix-found). Leave slides and small flaws that sound like you.
+4. **Ask what a mixing engineer would change.** Do this before you add effects. See [Get mixing advice](#get-mixing-advice).
+5. **Let VocalFix do the corrective part.** Even out the level first, then turn down S sounds. In the other order, evening out brings some of the S sounds back up.
+6. **Move to your DAW.** [Export](#export-your-take) the vocal, then add EQ, compression, reverb and delay, with the advice as a starting point.
+7. **Check again.** Export the new version and compare it with the last one. This catches the most common mistake: a good idea taken too far.
+8. **Stop after two or three rounds.** Listen on a phone, in a car and on headphones. If you like it, it's done.
+
+Where to ask for help along the way:
+
+| You want | Use |
+| --- | --- |
+| Tuning, timing, or a softer or warmer line in what you have open | The [chat](#chat-with-claude-code-or-codex) inside VocalFix |
+| Mixing advice, whole songs, harmonies, or work on files on your computer | [Claude Code or Codex in a terminal](#let-an-agent-tune-it-for-you) |
+| Full control over one note | The editor, by hand |
 
 ## Start a session
 
@@ -74,7 +97,7 @@ Click **Sessions** at the top to search, rename or reopen earlier work. Accepted
 
 ![The studio with its main areas numbered](images/03-studio-overview.jpg)
 
-1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. Beside them, **Undo** steps back, **Takes** [compares several takes](#compare-takes-and-keep-one), **Sessions** reopens earlier work and **New session** starts again.
+1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. Beside them, **Undo** steps back, **Takes** [compares several takes](#compare-takes-and-keep-one), **Sessions** reopens earlier work, **New session** starts again and **Chat** [does what you ask in your own words](#chat-with-claude-code-or-codex).
 2. **Pitch editor.** The detected key, your tuning offset (in cents from A440), the number of notes and the length. **Add track** adds [doubles and harmonies](#doubles-and-harmonies-several-tracks). The live spectrum on the right follows whatever is playing.
 3. **Transport.**
    - Play or stop.
@@ -769,6 +792,101 @@ For a single take, you get files: the tuned vocal, your take at the same loudnes
 
 You can also open the result in the editor and go on by hand: it's under **Sessions**.
 
+## Get mixing advice
+
+Once a vocal is in tune, ask what a mixing engineer would change. The **vocal mix skill** measures your vocal and gives you a short list of moves, in the order to make them, with starting values for your DAW. It also says what is fine, so you don't fix what isn't broken.
+
+This works in Claude Code or Codex in a terminal, not in the chat inside VocalFix. It comes with the VocalFix plugin: [add the skill](#add-the-skill) once, or update the plugin if you already have it.
+
+### Prepare your files
+
+| Give it | What you get |
+| --- | --- |
+| Your vocal, and the music without the vocal, as two files | The best answer, including how loud the vocal sits in the song |
+| Only your vocal | Good advice for the vocal, nothing about the balance |
+| Only the finished song | A rougher answer. It takes the vocal out first, which needs an Apple Silicon Mac and the [song separator](../README.md#extract-a-reference-vocal-from-a-song) |
+| One to three songs whose vocal you love | Advice aimed at that sound. **This helps more than anything else.** Choose a voice and style close to yours |
+
+- Export the vocal and the music **from the start of the project**, at the volume they have in your mix, so they line up.
+- To plan your effects, export the vocal **without** them. To check a mix, export it **with** them.
+
+### Ask
+
+Open a terminal in your VocalFix folder, start `claude` or `codex`, and change the parts in capitals:
+
+```
+Use the vocal mix skill. My vocal is VOCAL.wav and the beat is BEAT.wav.
+I love the vocal in LIKED SONG.wav. I use FL STUDIO.
+I want it AIRY BUT CLOSE. What would a pro change?
+```
+
+You can drag files into the terminal to fill in their names. Say how it should feel, such as warm, sad, energetic, in your face or in the background, and which second bothers you most.
+
+It runs a check like this one and explains it in plain words:
+
+![A check of a vocal against a singer they like: five things to change, what is fine, and what it could not judge](images/52-mix-audit.png)
+
+How to read it:
+
+- **To change** is in working order, not in order of importance. Start with what matters **a lot** and is **strong**. Here, that is the S sounds and the missing presence near 3 kHz.
+- **Sure: weak** or **fair** is only a hint. *Dry* can be exactly what you want.
+- **Try** is a starting point. Part of any difference is simply another voice, so go about half-way, then listen.
+- **Fine** means nothing odd was measured. Leave those alone.
+- **Not judged** is what it can't know from these files.
+
+Ask for the picture too:
+
+![The same check as a picture: tone against the reference on top, level along the song below](images/53-mix-picture.png)
+
+The top half compares the tone of your vowels (blue) with the singer you like (pink). The dip near 3.15 kHz is the missing presence. The lower half follows your song from start to end: each bar is a phrase, orange dots are the loudest S sounds, and purple marks are low thumps. Go to those times and listen.
+
+### Let it make the first fixes
+
+It never changes anything by itself. To have it do the part VocalFix can do, answer "do the level and the S sounds for me, and let me hear it first".
+
+| VocalFix can do it | You do it in your DAW |
+| --- | --- |
+| Even out loud and quiet phrases | Compression |
+| Turn down S sounds and breaths | Precise EQ and saturation |
+| Simple EQ on chosen notes | Reverb, delay and other effects |
+| Pitch, timing, doubles and harmonies | The final mix and master |
+
+It makes a file for you to hear first, and keeps the change only after you say yes. You can take it back later, and your original recording is never changed.
+
+In the example above, turning S sounds down by 4 dB took them from -6.3 to -10.3 dB against the voice. The tone, the level and the space stayed as they were.
+
+### Check your new mix
+
+After you add effects, export again and ask:
+
+```
+Use the vocal mix skill. My new version is VOCAL V2.wav and the old one is VOCAL.wav.
+Is it better, or did I overdo it?
+```
+
+![A comparison of two versions: what to look out for, and the numbers before and after](images/54-mix-compare.png)
+
+**Look out** comes first. This new version went too far: the boost near 3 kHz was a good idea, but it is about twice too big, and it pulled the S sounds up with it. When that happens, **undo before you add**: halve the boost first, and only then treat the S sounds that are left.
+
+Then compare by ear, at the same loudness, because the louder one always seems better. Ask for a copy of the new version that is as loud as the old one. If you still like the old one better, keep it, whatever the numbers say.
+
+### Good to know
+
+- **It can't hear.** It measures, so every point is a place to listen, not a verdict. It can't tell you that a song is ready for release.
+- **Your audio stays on your computer.** The measurements, file names and your messages go to Anthropic or OpenAI, whichever you use.
+- **If the agent answers without measuring,** say "use the vocal mix skill and run the check".
+
+### Run the check yourself
+
+You don't need an agent for the check itself:
+
+```sh
+uv run --locked vocalfix audit vocal.wav --backing music.wav --reference liked.wav --separate-reference --picture look.png
+uv run --locked vocalfix audit new.wav --before old.wav --matched new-same-loudness.wav
+```
+
+Leave out `--separate-reference` if the reference is already a vocal on its own. `--matched` saves the new version as loud as the old one. To check a finished song, use `audit song.wav --separate`.
+
 ## Use the command line
 
 Everything the editor does to a recording also works from the command line. Setup is in the [README](../README.md#use-it-from-the-command-line).
@@ -901,4 +1019,5 @@ These keys can't be changed. Shortcuts pause while you type in a text field.
 - **No issues found.** Your take may already be in tune. You can still select any phrase and fix it.
 - **A word won't move.** Pin its neighbours first: without pins, the whole phrase flexes. Check that the phrase isn't protected.
 - **No beat grid or click.** VocalFix couldn't find a steady beat in the backing. A track with clear drums works best.
+- **In tune, but it doesn't sound professional.** That is usually the level, S sounds, tone or space, not the pitch. See [Get mixing advice](#get-mixing-advice).
 - **The reference sounds out of place.** It needs to be an isolated vocal. A full mix won't line up well.

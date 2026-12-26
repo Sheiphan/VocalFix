@@ -175,6 +175,8 @@ Keep it short:
 
 If they settle on a taste ("always this natural", "never touch my timing"), offer to save it in `vocalfix-preferences.md` next to the take.
 
+If they ask about the sound rather than the notes (EQ, compression, reverb, a vocal chain, "make it professional"), use the [vocal-mix skill](../vocal-mix/SKILL.md): it checks the vocal in its mix and says what to change. The chat inside VocalFix can't run that check: there, point them to *Get mixing advice* in the user guide.
+
 ## Beyond one-step tuning
 
 Every tool in the editor has a command, working on a saved session (its id, its title, or `last`). Read [references/workflows.md](references/workflows.md) for step-by-step jobs: fixing by hand, single notes, harmonies and doubles, tone, breaths, drums, song length, lyrics.
