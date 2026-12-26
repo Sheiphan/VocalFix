@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="loading">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=40">
+  <link rel="stylesheet" href="app.css?v=44">
 </head>
-<body data-state="empty">
+<body data-state="home">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.86l11.6-7.2a1 1 0 0 0 0-1.72L8.5 3.94A1 1 0 0 0 7 4.8Z" fill="currentColor"/></symbol>
@@ -40,6 +40,9 @@
     <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
     <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M2 10v4m4-8v12m4-16v20m4-14v8m4-11v14m4-9v4"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H11l-5 4v-4H4Z"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5Z"/><path d="M3 13l9 5 9-5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></symbol>
   </defs>
 </svg>
 
@@ -48,40 +51,17 @@
 <input class="sr-only" type="file" id="fileBacking" tabindex="-1" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Open backing track">
 
 <header class="topbar">
-  <div class="brand"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>VocalFix</h1></div>
-
-  <div class="session-files" id="sessionFiles" hidden>
-    <button class="file-pill" type="button" data-pick="take" title="Choose a different take">
-      <svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg>
-      <span class="pill-text"><span class="pill-label">Take</span><strong id="nameTake">Choose audio file</strong></span>
-    </button>
-    <div class="file-pill-wrap">
-      <button class="file-pill" type="button" data-pick="orig" title="Choose a reference vocal">
-        <svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg>
-        <span class="pill-text"><span class="pill-label">Reference</span><strong id="nameOrig">Add reference</strong></span>
-      </button>
-      <button class="icon-btn clear-orig" type="button" aria-label="Remove reference vocal" title="Remove reference vocal" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="file-pill-wrap">
-      <button class="file-pill empty" type="button" data-pick="backing" title="Add a backing track to hear fixes in the mix. It stays in this browser and is not analysed.">
-        <svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg>
-        <span class="pill-text"><span class="pill-label">Backing</span><strong id="nameBacking">Add backing</strong></span>
-      </button>
-      <button class="icon-btn" type="button" id="clearBacking" aria-label="Remove backing track" title="Remove backing track" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <button class="btn primary" id="btnReanalyze" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Analyse new files</button>
-  </div>
-
+  <button class="brand" type="button" id="brand" title="Home"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><h1>VocalFix</h1></button>
+  <nav class="pages" aria-label="Pages">
+    <button type="button" id="btnHome">Home</button>
+    <button type="button" id="btnTakes" title="Compare several takes of one part and keep the best">Takes</button>
+    <button type="button" id="backEditor" title="Fix pitch and timing">Editor</button>
+    <button type="button" id="btnChain" title="Finish the sound: tone, compression, echo, reverb and effects">Vocal chain</button>
+  </nav>
   <div class="header-actions">
-    <button class="btn ghost" id="btnUndo" type="button" aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" title="Undo" hidden disabled>Undo</button>
-    <button class="btn ghost" id="btnTakes" type="button" title="Compare several takes of one part and keep the best"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> <span>Takes</span></button>
-    <button class="btn ghost" id="btnChain" type="button" title="Finish the sound: tone, compression, echo, reverb and effects"><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg> <span>Vocal chain</span></button>
-    <button class="btn ghost" id="btnSessions" type="button" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> <span>Sessions</span></button>
-    <button class="btn ghost" id="newSession" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> New session</button>
-    <button class="btn ghost" id="backEditor" hidden>Back to editor <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
-    <button class="btn ghost" id="helpButton" aria-label="How it works" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>How it works</span></button>
-    <button class="btn ghost" id="btnChat" type="button" aria-pressed="false" aria-controls="chatPanel" title="Ask Claude Code or Codex (/)"><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><span>Chat</span></button>
-    <button class="btn shortcut-button" id="btnShortcuts" aria-label="Keyboard shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg><span>Shortcuts</span></button>
+    <button class="btn ghost" id="newSession" type="button"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span>New</span></button>
+    <button class="btn ghost" id="btnChat" type="button" aria-pressed="false" aria-controls="chatPanel" title="Ask Claude Code or Codex (/)"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span>Chat</span></button>
+    <button class="btn ghost" id="helpButton" type="button" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>Help</span></button>
   </div>
 </header>
 
@@ -99,8 +79,36 @@
   </form>
 </section>
 
+<!-- ============================================================ home -->
+<section id="home" aria-labelledby="homeTitle" hidden>
+  <div class="home-main">
+    <h2 class="sr-only" id="homeTitle">Home</h2>
+    <section id="homeLast" aria-labelledby="lastTitle">
+      <div class="last-text">
+        <h3 id="lastTitle"></h3>
+        <p id="lastAbout"></p>
+      </div>
+      <div class="last-go"><button class="btn primary" type="button" id="lastEditor">Open in the editor</button><button class="btn" type="button" id="lastChain">Vocal chain</button><span id="lastMore"></span></div>
+      <div class="last-wave"><button class="hear" type="button" id="lastHear"></button><canvas id="lastWave" aria-hidden="true"></canvas></div>
+    </section>
+    <section class="starts" aria-label="Start something new">
+      <button type="button" id="startTune"><svg class="ico" aria-hidden="true"><use href="#i-upload"/></svg><span><b>Tune a vocal</b><small>Choose a file, or drop it anywhere</small></span></button>
+      <button type="button" id="startRecord"><svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg><span><b>Record a take</b><small>Sing it straight into VocalFix</small></span></button>
+      <button type="button" id="startTakes"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg><span><b>Compare takes</b><small>Find the best of several</small></span></button>
+    </section>
+    <section id="homeWork" aria-labelledby="workTitle">
+      <div class="work-head"><h3 id="workTitle">Earlier work</h3>
+        <input id="sessionSearch" type="search" placeholder="Find by name" aria-label="Find by name">
+        <button class="text-btn" type="button" id="importSession">Open a session file…</button></div>
+      <div id="workList"></div>
+      <button class="text-btn" type="button" id="workMore" hidden></button>
+    </section>
+  </div>
+  <input type="file" id="fileSession" accept=".zip" aria-label="Open a session file" hidden><input type="file" id="fileReplace" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Choose the replacement audio" hidden>
+</section>
+
 <!-- ============================================================ welcome -->
-<section id="welcome" aria-labelledby="welcomeTitle">
+<section id="welcome" aria-labelledby="welcomeTitle" hidden>
   <div class="studio-art" aria-hidden="true"></div>
   <div class="welcome-card">
     <h2 id="welcomeTitle">New session<span>.</span></h2>
@@ -126,9 +134,6 @@
     </div>
     <label id="separateReferenceWrap" class="separate-reference" hidden><input type="checkbox" id="separateReference"> Extract vocals from a full reference song <small>Apple Silicon · first use downloads a model</small></label>
     <button class="btn primary lg" type="button" id="btnAnalyze" hidden disabled><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg><span class="lbl">Analyse take</span><svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
-    <div class="resume" id="resumeBar" hidden>
-      <button type="button" id="resumeSession"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg> Reopen last session <strong id="resumeTake"></strong></button>
-    </div>
     <div class="private"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Your audio stays on this device</div>
   </div>
 </section>
@@ -218,8 +223,8 @@
       <button class="btn" type="button" id="pickReference" data-song="reference"><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg><span id="setupReference">Add reference vocal</span></button>
       <button class="btn" type="button" id="pickBacking" data-song="backing"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><span id="setupBacking">Add backing track</span></button>
       <input id="setupTitle" type="text" maxlength="120" placeholder="Name, such as Verse 1" aria-label="Name for these takes">
+      <button class="btn primary" type="button" id="setupStart" disabled>Compare takes</button>
     </div>
-    <button class="btn primary lg" type="button" id="setupStart" disabled>Compare takes</button>
   </div>
   <div id="takesStage" hidden>
     <div class="takes-tune">
@@ -255,7 +260,28 @@
   <div class="desk">
   <section id="editor" aria-label="Pitch editor">
     <div class="track-head">
-      <h2><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> <span id="editorTitle">Pitch editor</span></h2>
+      <h2 class="sr-only" id="editorTitle">Pitch editor</h2>
+      <div class="session-files" id="sessionFiles">
+        <button class="file-pill" type="button" data-pick="take" title="Choose a different take">
+          <svg class="ico" aria-hidden="true"><use href="#i-mic"/></svg>
+          <span class="pill-text"><span class="pill-label">Take</span><strong id="nameTake">Choose audio file</strong></span>
+        </button>
+        <div class="file-pill-wrap">
+          <button class="file-pill" type="button" data-pick="orig" title="Add a reference vocal to match">
+            <svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg>
+            <span class="pill-text"><span class="pill-label">Reference</span><strong id="nameOrig">Reference</strong></span>
+          </button>
+          <button class="icon-btn clear-orig" type="button" aria-label="Remove reference vocal" title="Remove reference vocal" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <div class="file-pill-wrap">
+          <button class="file-pill empty" type="button" data-pick="backing" title="Add a backing track to hear fixes in the mix. It stays in this browser and is not analysed.">
+            <svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg>
+            <span class="pill-text"><span class="pill-label">Backing</span><strong id="nameBacking">Backing</strong></span>
+          </button>
+          <button class="icon-btn" type="button" id="clearBacking" aria-label="Remove backing track" title="Remove backing track" hidden><svg aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <button class="btn primary" id="btnReanalyze" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Analyse new files</button>
+      </div>
       <div class="session-meta" id="info" aria-live="polite"></div>
       <button class="btn sm ghost" id="btnTracks" type="button" aria-haspopup="dialog" title="Add doubles and harmonies, and mix them (Shift+V)" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><span>Add track</span></button>
       <button id="motion" type="button" title="Toggle playback animations" aria-pressed="true" aria-label="Playback animations"><canvas width="228" height="56" id="spectrum" aria-hidden="true"></canvas></button>
@@ -292,6 +318,7 @@
         <label class="toggle" id="auditionWrap" title="Hear the pitch while you drag a note"><input class="sr-only" type="checkbox" id="audition" aria-label="Hear the pitch while you drag a note"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4ZM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></label>
         <label class="toggle" id="snapWrap" title="Pull drawn points to semitones in your take's tuning. Hold Shift to place a point freely." hidden><input class="sr-only" type="checkbox" id="snap" aria-label="Snap drawn points to notes"><svg class="ico" aria-hidden="true"><use href="#i-magnet"/></svg><span class="hide-md" id="snapLabel">Snap</span></label>
         <label class="toggle" id="drawNoteWrap" title="Start on a visible note to keep the drawn pitch inside that note" hidden><input class="sr-only" type="checkbox" id="drawNote" aria-label="Draw inside one note"><span>Within note</span></label>
+        <button class="btn ghost sm" id="btnUndo" type="button" aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" title="Undo" hidden disabled>Undo</button>
         <div class="seg zoom" role="group" aria-label="Timeline zoom">
           <button class="seg-btn icon" type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out (−)" disabled><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
           <button class="seg-btn icon" type="button" id="zoomFit" aria-label="Fit full take" title="Fit full take (F)" disabled><svg aria-hidden="true"><use href="#i-fit"/></svg></button>
@@ -505,6 +532,7 @@
         <button class="btn" type="button" id="btnSendBack" disabled title="Save the fixed take beside the clip you opened, for your DAW"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span class="lbl">Send back</span></button>
         <span class="hint" id="sendBackHint"></span>
       </div>
+      <button class="inline-link" type="button" id="toChain" hidden>Next: finish the sound in Vocal chain</button>
       <div class="format">Full take · WAV · 44.1 kHz · 24-bit</div>
       <details class="subpanel" id="exportOptions">
         <summary>What to export, name and folder</summary>
@@ -532,6 +560,7 @@
   <section><svg class="ico" aria-hidden="true"><use href="#i-timing"/></svg><div><h3>Land words on the beat</h3><p>With Timing (T), click to pin the syllables that are already in time, then drag a late or early one onto the beat. The pins either side hold. Vowels and pauses stretch; consonants keep their speed, so they stay crisp. Add a backing track to see its beats on the timeline and hear a click with K. Choose Keep pitch to change timing only, or any other target to fix pitch and timing together.</p></div></section>
   <section><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><div><h3>Compare the sound</h3><p>Preview a fix and press C to compare before and after. Ease Strength down until your own slides come back: the audio updates without losing your place. Add a backing track to judge a phrase in the mix. After each preview, VocalFix points out sharp joins, renderer slips and clipping worth a listen.</p></div></section>
   <section><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg><div><h3>Export your take</h3><p>Accept the fixes you like. In a batch, keep most fixes and skip or adjust the exceptions. Protect a slide or ad-lib you love so batch passes leave it alone. Export saves the complete take as a 24-bit WAV, ready to line up with your project.</p></div></section>
+  <div class="help-foot"><button class="btn" type="button" id="btnShortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"><svg class="ico" aria-hidden="true"><use href="#i-keyboard"/></svg>Keyboard shortcuts</button></div>
 </dialog>
 <dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
   <div class="shortcut-heading">
@@ -742,13 +771,6 @@
     <div class="shape-actions"><button class="btn sm" type="button" id="exportMix">Vocal mix</button><button class="btn sm" type="button" id="exportTracks">Each track as a file</button></div></div>
   <p class="hint" id="tracksStatus" role="status"></p>
 </dialog>
-<dialog id="sessionsDialog" class="note-dialog" aria-labelledby="sessionsTitle">
-  <div class="shortcut-heading"><h2 id="sessionsTitle">Sessions</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
-  <input id="sessionSearch" type="search" placeholder="Find a session" aria-label="Find a session">
-  <div id="sessionList" class="session-list"></div>
-  <div class="center-actions"><button class="btn sm" type="button" id="replaceAudio" title="Swap this take for another version of the same recording, such as a cleaned one, and keep every fix">Replace this take's audio…</button><button class="btn sm" type="button" id="importSession">Open a session file…</button></div>
-  <input type="file" id="fileSession" accept=".zip" aria-label="Open a session file" hidden><input type="file" id="fileReplace" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Choose the replacement audio" hidden>
-</dialog>
 <dialog id="recordDialog" class="note-dialog" aria-labelledby="recordTitle">
   <div class="shortcut-heading"><h2 id="recordTitle">Record a take</h2><form method="dialog"><button class="icon-btn" aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></form></div>
   <p class="hint">Wear headphones, so the microphone picks up only your voice.</p>
@@ -766,14 +788,15 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=53"></script>
+<script src="app.js?v=56"></script>
 <script src="notetools.js?v=17"></script>
 <script src="song.js?v=8"></script>
-<script src="tracks.js?v=4"></script>
-<script src="library.js?v=4"></script>
-<script src="takes.js?v=6"></script>
-<script src="chain.js?v=1"></script>
-<script src="chat.js?v=4"></script>
+<script src="tracks.js?v=5"></script>
+<script src="library.js?v=5"></script>
+<script src="takes.js?v=8"></script>
+<script src="chain.js?v=3"></script>
+<script src="home.js?v=3"></script>
+<script src="chat.js?v=5"></script>
 <script src="arrange.js?v=1"></script>
 <script src="together.js?v=3"></script>
 <script src="tone.js?v=2"></script>

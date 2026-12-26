@@ -21,19 +21,13 @@ const keyOf = v => `${v.sid}:${v.sig}`;
 const span = () => Math.max(0.1, ...versionsOf(T.stage).map(v => T.data.get(keyOf(v))?.seconds ?? v.seconds ?? 0));
 
 // ------------------------------------------------------------------ opening and closing the page
-async function showTakes(stage) {
+async function showTakes(stage, fresh) {
   if (S.busy) return;
   stop();
-  window.leaveChain?.();
-  $('#welcome').hidden = $('#workspace').hidden = $('#sessionFiles').hidden = true;
-  $('#takes').hidden = false;
-  document.body.dataset.state = 'takes';
-  $('#newSession').hidden = false;
-  $('#backEditor').hidden = !S.sess;
-  updateUndoButton();
+  goPage('takes');
   try { T.stages = await api('/api/stages'); } catch (error) { T.stages = []; }
   T.known = new Set(T.stages.map(s => s.id));
-  const wanted = stage || T.stage?.id || !T.setup.takes.length && T.stages[0]?.id;           // the latest takes, unless new ones are being chosen
+  const wanted = fresh ? null : stage || T.stage?.id || !T.setup.takes.length && T.stages[0]?.id;           // the latest takes, unless new ones are being chosen
   if (wanted) await openStage(wanted); else newStage();
   look();
 }
@@ -41,7 +35,6 @@ function leaveTakes() {
   if (!takesOpen()) return;
   stopTake();
   clearTimeout(T.timer);
-  $('#takes').hidden = true;
 }
 function newStage() {
   stopTake();
@@ -70,9 +63,9 @@ async function openStage(id) {
 function showStages() {
   const pick = $('#stagePick');
   pick.replaceChildren(...T.stages.map(s => { const o = el('option', null, s.title); o.value = s.id; return o; }));
-  if (!T.stage) { const o = el('option', null, T.stages.length ? 'Open earlier takes…' : 'No earlier takes'); o.value = ''; pick.prepend(o); }
+  if (!T.stage) { const o = el('option', null, 'Open earlier takes…'); o.value = ''; pick.prepend(o); }
   pick.value = T.stage?.id ?? '';
-  pick.disabled = !T.stages.length;
+  pick.hidden = !T.stages.length;
   $('#stageNew').hidden = !T.stage;
 }
 
@@ -425,7 +418,7 @@ async function hear(sid) {
   T.play.voice = start(buf, volume, v ? 0 : T.data.get(keyOf(base))?.numbers?.reference_late_s ?? 0);
   setBackingSound();
   $('#takesPlay').setAttribute('aria-pressed', 'true');
-  $('#takesPlay span').textContent = 'Stop';
+  $('#takesPlay span').textContent = 'Stop'; $('#takesPlay use').setAttribute('href', '#i-stop');
 }
 function setBackingSound() {
   if (!T.play) return;
@@ -440,7 +433,7 @@ function stopTake() {
   hush(T.play.voice); hush(T.play.backing);
   T.play = null;
   $('#takesPlay').setAttribute('aria-pressed', 'false');
-  $('#takesPlay span').textContent = 'Play';
+  $('#takesPlay span').textContent = 'Play'; $('#takesPlay use').setAttribute('href', '#i-play');
   drawWaves(); drawLines(); clockTake();
 }
 const clockTake = () => { $('#takesClock').textContent = fmtClock(position()); };
@@ -564,5 +557,5 @@ const takesPlaying = () => ({ sid: T.sel, at: Math.max(0, position()), loop: T.r
 const takesStage = () => takesOpen() ? T.stage?.id ?? '' : null;                    // null when another page is open
 Object.assign(window, { takesStage, takesVersions, takesPlaying, chooseVersion: choose, showTakes, leaveTakes, dropOnTakes, takesFrom });          // what the rest of the page uses
 const linked = new URLSearchParams(location.search).get('stage');
-if (linked) showTakes(linked);
+if (linked) window.openFirst = () => showTakes(linked);
 })();

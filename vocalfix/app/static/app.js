@@ -146,7 +146,7 @@ let W = 0, H = 0;
 function resize() {
   const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
   if (!r.width || !r.height) return;
-  const wasFit = S.sess && Math.abs(S.view.pps * S.sess.duration - (W - GUT - 8)) < 1;
+  const wasFit = S.sess && (W <= GUT + 8 || Math.abs(S.view.pps * S.sess.duration - (W - GUT - 8)) < 1);     // or it was loaded before there was a width to fit
   W = r.width; H = r.height; WAVE_H = H < 300 ? 42 : 72; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); draw();
   if (wasFit) fit(); else syncScroll();
 }
@@ -168,7 +168,7 @@ function toast(msg, ms = 2600, type) {
 }
 function busy(on, text) {
   S.busy = on;
-  $('header').inert = $('#welcome').inert = $('#takes').inert = $('#chain').inert = $('main').inert = on;
+  $('header').inert = $('#home').inert = $('#welcome').inert = $('#takes').inert = $('#chain').inert = $('main').inert = on;
   if (text) $('#busyText').textContent = text;
   $('#busy').hidden = !on;
   updateUndoButton();
@@ -228,8 +228,9 @@ function updateFiles() {
   const takeName = take?.name || S.sess?.take_name;
   const origName = orig?.name || (sameTake && !orig && S.loaded.orig === null ? S.sess?.cover?.name : null);
   $('#nameTake').textContent = takeName || 'Choose audio file';
-  $('#nameOrig').textContent = origName || 'Add reference';
+  $('#nameOrig').textContent = origName || 'Reference';
   $('[data-pick=orig].file-pill').classList.toggle('empty', !origName);
+  $('[data-pick=orig].file-pill use').setAttribute('href', origName ? '#i-ref' : '#i-plus');
   $('[data-pick=take].file-pill').classList.toggle('dirty', !!S.sess && take !== S.loaded.take);
   $('[data-pick=orig].file-pill').classList.toggle('dirty', !!S.sess && orig !== S.loaded.orig);
   $$('.clear-orig').forEach(b => b.hidden = !orig);
@@ -272,7 +273,8 @@ async function setBacking(file) {
 }
 function updateBacking() {
   const has = !!S.backing.buf;
-  $('#nameBacking').textContent = S.backing.name || 'Add backing';
+  $('#nameBacking').textContent = S.backing.name || 'Backing';
+  $('[data-pick=backing] use').setAttribute('href', has ? '#i-wave' : '#i-plus');
   $('[data-pick=backing]').classList.toggle('empty', !has);
   $('#clearBacking').hidden = $('#mixWrap').hidden = !has;
   $('#mix').checked = has && S.backing.on;
@@ -356,7 +358,7 @@ window.addEventListener('drop', e => {
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   if (!$('#takes').hidden) return dropOnTakes(files, e.target);
-  if (chainOpen()) $('#newSession').click();              // a file dropped on the Vocal chain page is a new vocal
+  if (chainOpen() || !$('#home').hidden) $('#newSession').click();              // a file dropped on Home or Vocal chain is a new vocal
   if (files.length > 2) return takesFrom(files);          // more than a take and its reference: takes to compare
   const zone = zoneOf(e)?.dataset.pick;
   if (zone === 'backing') return setBacking(files[0]);
@@ -388,16 +390,22 @@ async function analyse() {
   }
 }
 
-function setView(hasSession) {
-  leaveTakes();
-  window.leaveChain?.();
-  document.body.dataset.state = hasSession ? 'session' : 'empty';
-  $('#welcome').hidden = hasSession;
-  $('#workspace').hidden = !hasSession;
-  $('#sessionFiles').hidden = $('#newSession').hidden = !hasSession;
-  $('#backEditor').hidden = hasSession || !S.sess;
+// Every page change goes through here, so the pages and the marked name in the top bar always agree.
+const PAGES = { home: ['#home', '#btnHome'], empty: ['#welcome', '#newSession'], takes: ['#takes', '#btnTakes'], session: ['#workspace', '#backEditor'], chain: ['#chain', '#btnChain'] };
+function goPage(page) {
+  if (page !== 'takes') leaveTakes();
+  if (page !== 'chain') leaveChain();
+  if (page !== 'home') leaveHome();
+  document.body.dataset.state = page;
+  for (const [name, [section, button]] of Object.entries(PAGES)) {
+    $(section).hidden = name !== page;
+    if (name === page) $(button).setAttribute('aria-current', 'page'); else $(button).removeAttribute('aria-current');
+  }
   updateUndoButton();
-  window.chatMoved?.();
+  chatMoved();
+}
+function setView(hasSession) {
+  goPage(hasSession ? 'session' : 'empty');
 }
 
 $('#newSession').onclick = () => {
@@ -409,6 +417,8 @@ $('#newSession').onclick = () => {
   $('#dropTake').focus({ preventScroll: true });
 };
 $('#backEditor').onclick = () => {
+  if (!S.sess) return openLatest();
+  if (!$('#workspace').hidden) return;
   $('#takeSource').value = S.sess.source ?? 'vocal';
   S.files = { ...S.loaded };
   setView(true);
@@ -471,7 +481,6 @@ async function loadSession(d, files = { take: null, orig: null }) {
   $('#btnSendBack .lbl').textContent = d.from_file ? 'Send back' : 'Get file to drag';
   $('#sendBackHint').textContent = d.from_file ? `Saves next to ${d.from_file.split('/').pop()}` : 'Then drag it into your DAW';
   $('#sendBackHint').title = d.from_file || 'Saved in the VocalFix folder in Music';
-  $('#resumeBar').hidden = true;
   $('#legendReference').hidden = !d.cover;
   $('#mOrig').disabled = !d.cover;
   $('#mOrigLabel').title = d.cover ? "Match the reference vocal's pitch" : 'Add a reference vocal to use this target';
@@ -528,32 +537,14 @@ function renderMeta(d) {
     chip('', [b('Mixed audio')], 'Edit timing and pitch on the whole recording');
   }
   if (d.channels === 2) chip('', [b('Stereo')], 'Both channels are edited together and exported in stereo');
-  chip('', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
+  chip('length', [b(d.duration.toFixed(1) + ' s')], 'Length of the take');
   if (c) {
     const oct = c.octave_shift_c ? `, ${c.octave_shift_c > 0 ? '+' : ''}${c.octave_shift_c / 1200} octave` : c.octave_changes ? ', an octave apart in places' : '';
-    chip('ref', [el('i'), 'Reference lined up ', b(`${c.lag_ms} ms${oct}`)], `The reference vocal${c.name ? ` (${c.name})` : ''} is time-aligned to your take. Offset ${c.lag_ms} ms${oct}.`);
+    chip('ref', [el('i'), el('span', 'wide', 'Lined up'), b(`${c.lag_ms} ms${oct}`)], `The reference vocal${c.name ? ` (${c.name})` : ''} is time-aligned to your take. Offset ${c.lag_ms} ms${oct}.`);
   }
   $('#info').replaceChildren(...chips);
 }
 
-{
-  api('/api/desktop/latest').then(previous => {
-    if (!previous || S.sess) return;
-    $('#resumeTake').textContent = previous.take_name;
-    $('#resumeBar').hidden = false;
-  }).catch(error => toast('Could not read the last session. ' + error.message, 6000));
-  $('#resumeSession').onclick = async () => {
-    ensureAudio();
-    busy(true, 'Reopening your last session…');
-    try {
-      await loadSession(await api('/api/desktop/resume', {}));
-    } catch (error) {
-      toast('Could not reopen the session. ' + error.message, 6000);
-    } finally {
-      busy(false);
-    }
-  };
-}
 if (!desktop) {
   window.addEventListener('beforeunload', e => { if (S.preview.length) { e.preventDefault(); e.returnValue = ''; } });
 }
@@ -2051,6 +2042,7 @@ function updateReview() {
   $('#btnExport').disabled = !n;
   $('#pExport').classList.toggle('ready', n > 0 && !count);
   $('#btnSendBack').disabled = !n;
+  $('#toChain').hidden = !n || !hasPitchAnalysis();
   $('#exportStatus').textContent = n
     ? `${plural(n, 'fix', 'fixes')} ready${count ? ' · finish reviewing the preview first' : ''}`
     : 'Accept a fix to enable export.';
@@ -3297,7 +3289,7 @@ function refreshLists() {
     badges: edit.rating ? [[edit.rating > 0 ? 'fixed' : 'likely', edit.rating > 0 ? 'Good' : 'Needs work']] : [],
     detail: edit.method === 'transpose' ? `${semitones(edit.transpose)}${edit.end - edit.start > S.sess.duration - 0.02 ? ' · whole recording' : ''}` : edit.method === 'paste' ? plural(edit.clips.length, 'pasted part') : edit.method === 'notes' ? shapeSummary(edit) : edit.centering ? `${plural(edit.centering.notes.length, 'eligible note')} · ${pct(edit.strength)} center · ${pct(1 - edit.drift)} drift reduction`
       : (edit.method === 'timing' ? `${plural(edit.anchors.filter(([a, b]) => Math.abs(a - b) >= 0.0005).length, 'syllable')} moved · ${pct(edit.timing ?? 1)} timing`
-      : `${rendererLabel[engineOf(edit)]} · ${Math.round(edit.strength * 100)}% strength` + (hasTiming(edit) ? ` · ${pct(edit.timing ?? 1)} timing` : '')) +
+      : `${engineOf(edit) === 'hifigan' ? '' : rendererLabel[engineOf(edit)] + ' · '}${Math.round(edit.strength * 100)}% strength` + (hasTiming(edit) ? ` · ${pct(edit.timing ?? 1)} timing` : '')) +
       (edit.method === 'original' ? (edit.cover_mode === 'notes' ? ' · notes' : ' · full curve') : '') +
       (edit.method === 'timing' ? '' : EXPRESSION.filter(key => (edit[key] ?? 1) !== 1).map(key => ` · ${key} ${pct(edit[key])}`).join('')) +
       (edit.spots?.length ? ` · ${plural(edit.spots.length, 'eased spot')}` : ''),
@@ -3508,7 +3500,7 @@ function escapeEditor() {
 
 const shortcutDialog = $('#shortcutDialog');
 $('#helpButton').onclick = () => $('#helpDialog').showModal();
-$('#btnShortcuts').onclick = () => shortcutDialog.showModal();
+$('#btnShortcuts').onclick = () => { $('#helpDialog').close(); shortcutDialog.showModal(); };
 const shortcutGroups = [
   ['Playback', [
     ['Space', 'Play or stop', togglePlay],
