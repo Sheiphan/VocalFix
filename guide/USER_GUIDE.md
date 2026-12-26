@@ -9,6 +9,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 ## Contents
 
 - [Before you start](#before-you-start)
+- [Find your way around](#find-your-way-around)
 - [From raw take to finished song](#from-raw-take-to-finished-song)
 - [Start a session](#start-a-session)
 - [A tour of the studio](#a-tour-of-the-studio)
@@ -49,6 +50,28 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - **Open the app.** In the browser version, start VocalFix (see the project README for setup) and it opens at `http://127.0.0.1:8770`. The Mac app opens in its own window.
 - **Know what you can open.** WAV, MP3, FLAC, AIFF and M4A all work.
 
+## Find your way around
+
+VocalFix opens on **Home**. The first time, that is the **New session** screen. After that, Home shows what you have:
+
+![Home: the last song at the top, three ways to start, and earlier work below](images/44-home.png)
+
+- **Your last song** is at the top. Hear it, open it in the editor, or go straight to its vocal chain.
+- **Start something new:** **Tune a vocal**, **Record a take** or **Compare takes**. You can also drop a file anywhere on the page.
+- **Earlier work** lists your other songs and sets of takes, newest first. **▶** plays the recording as you sang it, so you can tell two songs with the same name apart. Each row says how far you got: the number of fixes, and the versions in the vocal chain. Click either one to go there.
+
+The bar at the top is the same on every page, and the line under a name shows where you are:
+
+| | |
+| --- | --- |
+| **Home** | Everything you have worked on |
+| **Takes** | [Compare several takes](#compare-takes-and-keep-one) of one part, and keep one |
+| **Editor** | Fix pitch and timing, note by note if you like. Without an open song, it opens the last one |
+| **Vocal chain** | [Finish the sound](#finish-the-sound-the-vocal-chain): tone, compression, echo and reverb |
+| **New** | Start a [new session](#start-a-session) |
+| **Chat** | [Say what you want](#chat-with-claude-code-or-codex) in your own words |
+| **Help** | A short tour, and the keyboard shortcuts |
+
 ## From raw take to finished song
 
 You can use any part of VocalFix on its own. For a whole song, this order works best, because each step makes the next one easier:
@@ -73,7 +96,7 @@ Where to ask for help along the way:
 
 ![The New session screen with its drop zone for your vocal](images/01-welcome.jpg)
 
-1. Drop your vocal onto **Drop your vocal here**, or click **Browse files**.
+1. Click **New**, then drop your vocal onto **Drop your vocal here**, or click **Browse files**.
 2. Optional: for a cover, add the original singer's isolated vocal under **Add reference vocal**. VocalFix lines it up with your take (see [Match a reference vocal](#match-a-reference-vocal-covers)).
 3. Click **Analyse take**. VocalFix finds the pitch, the notes, the key and your tuning offset, then lists the spots worth checking.
 
@@ -81,31 +104,33 @@ For anything other than a voice, choose **Analyse as → Percussion** or **Mixed
 
 ![A take chosen and ready to analyse](images/02-welcome-ready.png)
 
-To swap a file, click it to replace it, or use × to remove it. **How it works** gives a short tour, and **Shortcuts** lists every key.
+To swap a file, click it to replace it, or use × to remove it. **Help** at the top gives a short tour, and **Keyboard shortcuts** at the end of it lists every key.
 
 ![How it works: a short tour inside the app](images/26-how-it-works.png)
 
 ### Record a take
 
-Click **Record a take instead** on the start screen. Choose a microphone, set a tempo and count-in, and add a backing track if you want to sing along. **Keep the metronome on while recording** helps when there is no beat to follow. Wear headphones, so only your voice is recorded. Listen back, then click **Analyse this take**. The first time, your browser or Mac asks for microphone access.
+Click **Record a take** on Home, or **Record a take instead** on the New session screen. Choose a microphone, set a tempo and count-in, and add a backing track if you want to sing along. **Keep the metronome on while recording** helps when there is no beat to follow. Wear headphones, so only your voice is recorded. Listen back, then click **Analyse this take**. The first time, your browser or Mac asks for microphone access.
 
-### Reopen earlier sessions
+### Reopen earlier work
 
-Click **Sessions** at the top to search, rename or reopen earlier work. Accepted fixes are saved as you go. **Save file** puts a whole session in one file, with every track if the song has several, to back up or move to another computer; **Open a session file** brings it back. **Replace this take's audio** swaps in another version of the same recording, such as a cleaned one of the same length, and keeps your notes and fixes. Sessions made in the browser before this version aren't listed.
+Click **Home**, then a song under **Earlier work**. **Find by name** appears once you have more than four. Accepted fixes are saved as you go. The **⋯** menu of a song has:
 
-![The Sessions window with two saved sessions](images/44-sessions.png)
+- **Rename.**
+- **Save a copy** puts everything in one file, with every track if the song has several, to back up or move to another computer. **Open a session file** brings it back.
+- **Replace the audio** swaps in another version of the same recording, such as a cleaned one of the same length, and keeps your notes and fixes. It is there for the song you have open.
 
 ## A tour of the studio
 
 ![The studio with its main areas numbered](images/03-studio-overview.jpg)
 
-1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. Beside them, **Undo** steps back, **Takes** [compares several takes](#compare-takes-and-keep-one), **Vocal chain** [finishes the sound](#finish-the-sound-the-vocal-chain), **Sessions** reopens earlier work, **New session** starts again and **Chat** [does what you ask in your own words](#chat-with-claude-code-or-codex).
-2. **Pitch editor.** The detected key, your tuning offset (in cents from A440), the number of notes and the length. **Add track** adds [doubles and harmonies](#doubles-and-harmonies-several-tracks). The live spectrum on the right follows whatever is playing.
+1. **The pages.** Home, Takes, Editor and Vocal chain. New, Chat and Help are on the right. See [Find your way around](#find-your-way-around).
+2. **Files and key.** Your take, the reference vocal and a backing track. Click one to add or replace it. Next to them are the detected key, your tuning offset (in cents from A440) and the number of notes. **Add track** adds [doubles and harmonies](#doubles-and-harmonies-several-tracks). The live spectrum on the right follows whatever is playing.
 3. **Transport.**
    - Play or stop.
    - Choose what you hear: **Mine** (your take), **Reference** (the lined-up reference, in a cover) and **Fixed** (the preview or your accepted fixes).
    - **Loop**, **Backing** and **Click**, and the clock.
-4. **Tools.** **Select** (S), **Move notes** (N), **Draw** (G) and **Timing** (T). Then the note snap menu, a speaker button for hearing notes as you drag them, and zoom out, fit and zoom in.
+4. **Tools.** **Select** (S), **Move notes** (N), **Draw** (G) and **Timing** (T). Then the note snap menu, a speaker button for hearing notes as you drag them, **Undo**, and zoom out, fit and zoom in.
 5. **Timeline.** It has three lanes:
    - **Wave**: your waveform.
    - **Issues**: a coloured block for each issue VocalFix found.
@@ -114,7 +139,7 @@ Click **Sessions** at the top to search, rename or reopen earlier work. Accepted
 7. **Guide bar.** A one-line hint for what to do next. It changes with the tool and the step you're on. With notes selected, links such as **Shape** and **Tone** appear beside it.
 8. **Pitch correction.** The selected range, the target pitch, the strength and other settings, and **Preview fix**. **Correct Pitch**, **Note tools** and **Song setup** open from here too.
 9. **Review.** Four tabs: **Issues**, **My marks** (marks and protected phrases), **Fixes** (accepted fixes) and **Lyrics**.
-10. **Export.** Save the finished take as a WAV.
+10. **Export.** Save the finished take as a WAV, or go on to the [Vocal chain](#finish-the-sound-the-vocal-chain).
 
 ## Listen and move around
 
@@ -460,7 +485,7 @@ Click **Add track** at the top of the editor (Shift+V). One song can hold a lead
 - **Record** plays the song's other tracks and the backing while you sing. Wear headphones.
 - **Make a harmony** copies the open track and moves the copy a third, fourth, fifth, sixth or octave away within the song's key. It is a preview, so accept or discard it. Moving far from the sung pitch sounds less natural.
 
-Click a track's name above the toolbar to edit it. The others' notes stay visible behind yours, and play along unless you press **V**. In **Tracks** you set each one's volume, pan, mute and solo; double-click a slider to reset it. **Remove** takes a track out of the song but keeps it in **Sessions**.
+Click a track's name above the toolbar to edit it. The others' notes stay visible behind yours, and play along unless you press **V**. In **Tracks** you set each one's volume, pan, mute and solo; double-click a slider to reset it. **Remove** takes a track out of the song but keeps it on **Home**.
 
 ![The Tracks window with a lead, a double and a harmony](images/42-tracks.png)
 
@@ -527,7 +552,7 @@ To fix lateness too, choose **Note tools → Quantize timing → Reference vocal
 
 ## Your fixes
 
-Accepted fixes are listed under **Fixes**. Each one shows its target, renderer, strength and any changed settings.
+Accepted fixes are listed under **Fixes**. Each one shows its target, strength and any changed settings, and the renderer if it isn't HiFiGAN.
 
 ![Three accepted fixes: Song key, Drawn line and Timing](images/22-fixes.png)
 
@@ -541,6 +566,8 @@ Accepted fixes are listed under **Fixes**. Each one shows its target, renderer, 
 
 1. Optional: open **What to export, name and folder**. Choose the fixed take, a mix with the backing track, or your voice and its sibilants and breaths as two files. Give the file a name, or enter your DAW project's audio folder to save a copy there as well. VocalFix never overwrites a file: it adds a number instead.
 2. Click **Export WAV** (E focuses it).
+
+**Next: finish the sound in Vocal chain** takes the same vocal on to compression, echo and reverb. You don't have to export first.
 
 ![After export: the file name and Download again](images/24-exported.png)
 
@@ -651,7 +678,7 @@ To come back later, open **Takes** and choose the part from the list at the top.
 
 A tuned vocal can still sound unfinished: uneven, sharp, or dry. The **Vocal chain** page takes it the rest of the way. You say how it should feel, and get a finished version that is fitted to your voice. You compare versions, change what you like, and export.
 
-Open a session, accept the fixes you want, and click **Vocal chain** at the top. Your recording and your pitch fixes stay as they are. The first time, a whole song can take up to half a minute to measure.
+Open a song, accept the fixes you want, and click **Vocal chain** at the top. Without an open song, the page lists yours to choose from. Your recording and your pitch fixes stay as they are. The first time, a whole song can take up to half a minute to measure.
 
 ![The Vocal chain page: feelings to choose from, and versions to compare](images/55-chain-page.png)
 
@@ -773,7 +800,7 @@ All files start with your take and are equally long, so drop them in at the star
 
 - VocalFix can't hear whether it sounds good. It measures, and you decide.
 - Use the finished file **or** your own chain on the prepared one, not both on top of each other.
-- Versions are saved with the session, so they are there when you open it again. **Save file** under **Sessions** takes them along to another computer.
+- Versions are saved with the session, so they are there when you open it again. **Save a copy**, in the song's **⋯** menu on Home, takes them along to another computer.
 - If you fix more notes later, your versions follow the new tuning.
 - The chain works on one vocal. In a song with [several tracks](#doubles-and-harmonies-several-tracks), each track has its own versions. **Background** suits doubles.
 
@@ -781,8 +808,8 @@ All files start with your take and are equally long, so drop them in at the star
 
 - **Feedback.** Dismissed issues, dismissed checks, marked problems and fix ratings are saved on your computer to help tune VocalFix. In the browser version they're in `outputs/app/feedback.jsonl`.
 - **Sessions.** Each session keeps a copy of your files in its own folder. Your original recording is never changed.
-- **Mac app.** The app saves your accepted fixes, protected phrases and backing track as you work. On the next launch, **Reopen last session** picks up where you left off.
-- **Browser version.** Reloading the page starts again: open and analyse your take again. Export or accept your work before reloading. The browser asks first if you have unexported fixes.
+- **Mac app.** The app saves your accepted fixes, protected phrases and backing track as you work. On the next launch, your last song is at the top of **Home**.
+- **Browser version.** It saves the same things. Reloading the page brings you back to **Home**, with your song at the top. Only a preview you haven't accepted is lost, and the browser asks first.
 
 ## Chat with Claude Code or Codex
 
@@ -834,9 +861,9 @@ It makes versions beside your takes, and you keep the one you like. See [Compare
 
 It adds versions with a different feeling or setting next to yours. See [Finish the sound](#finish-the-sound-the-vocal-chain).
 
-### On the start screen
+### On Home
 
-![The start screen with the chat: an answer about the last session, with a button to open it](images/51-chat-home.png)
+![Home with the chat on the right: questions you can ask](images/51-chat-home.png)
 
 Ask how something works, or for one of your sessions: "How do I match a reference singer?" or "Open the verse I worked on yesterday." It answers from this guide and gives you a button to open the session. It can't tune anything until a recording is open.
 
@@ -926,7 +953,7 @@ If you gave it takes to compare, open **Takes** in VocalFix. New versions appear
 
 For a single take, you get files: the tuned vocal, your take at the same loudness, and a report. With a backing track, you also get mixes. The agent can't hear, so it tells you which moments to check first. Answer in plain words, such as "too robotic", "still off at 0:42" or "I liked my own version there", and it changes only that. Your original file is never changed.
 
-You can also open the result in the editor and go on by hand: it's under **Sessions**.
+You can also open the result in the editor and go on by hand: it's on **Home**.
 
 ## Get mixing advice
 
@@ -1058,9 +1085,9 @@ The result is a normal session, so you can open it here and go on by hand. Sessi
 
 ## Keyboard shortcuts
 
-Use **Undo** in the editor header, or press **Cmd+Z** on Mac or **Ctrl+Z** on Windows and Linux. Undo restores edits within the active session, including accepted fixes and their previews.
+Use **Undo** in the editor's toolbar, or press **Cmd+Z** on Mac or **Ctrl+Z** on Windows and Linux. Undo restores edits within the active session, including accepted fixes and their previews.
 
-Press **?** or click **Shortcuts** to see them in the app. Click a key there to change it. If another command uses that key, the two swap. The tables below list the defaults.
+Press **?**, or click **Help** and then **Keyboard shortcuts**, to see them in the app. Click a key there to change it. If another command uses that key, the two swap. The tables below list the defaults.
 
 ![The shortcuts window](images/25-shortcuts.png)
 

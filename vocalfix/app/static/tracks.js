@@ -211,7 +211,7 @@ function showMixer() {
     };
     const leave = el('button', 'btn sm ghost', 'Remove');
     leave.type = 'button';
-    leave.title = 'Take this track out of the song. It stays in Sessions with its fixes.';
+    leave.title = 'Take this track out of the song. It stays on Home with its fixes.';
     leave.onclick = () => removeTrack(track);
     leave.disabled = index === 0;
     row.append(name, slider('gain_db', -30, 6, 0.5, v => signed(v, 1) + ' dB'), slider('pan', -1, 1, 0.05, v => !v ? 'Centre' : `${v < 0 ? 'L' : 'R'} ${Math.round(Math.abs(v) * 100)}`),
@@ -220,7 +220,7 @@ function showMixer() {
   }));
 }
 async function removeTrack(track) {
-  if (!window.confirm(`Take ${track.name} out of this song? It stays in Sessions with its fixes.`)) return;
+  if (!window.confirm(`Take ${track.name} out of this song? It stays on Home with its fixes.`)) return;
   const lead = S.project.tracks[0];
   if (track.sid === S.sess.sid && !await openTrack(lead.sid)) return;
   ++trackLoad;                              // stop waiting for the track that is leaving

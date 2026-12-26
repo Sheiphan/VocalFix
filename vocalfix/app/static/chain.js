@@ -16,7 +16,7 @@ const dataOf = v => v && V.made.get(keyOf(v));
 const latest = v => dataOf(v) ?? [...V.made].filter(([k]) => k.startsWith(v.id + ':')).pop()?.[1];         // while a change is being made, the one before it
 const span = () => Math.max(.1, V.d?.seconds ?? 0);
 const clock = t => { const x = Math.round(t * 10); return `${Math.floor(x / 600)}:${String(Math.floor(x / 10) % 60).padStart(2, '0')}.${x % 10}`; };
-const sign = x => (x > 0 ? '+' : '') + x;
+const sign = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x);
 function button(text, run, cls = 'text-btn', picture) {
   const b = el('button', cls);
   b.type = 'button';
@@ -30,14 +30,7 @@ function button(text, run, cls = 'text-btn', picture) {
 async function showChain(select) {
   if (S.busy) return;
   stop();
-  leaveTakes();
-  $('#welcome').hidden = $('#workspace').hidden = $('#sessionFiles').hidden = true;
-  $('#chain').hidden = false;
-  document.body.dataset.state = 'chain';
-  $('#newSession').hidden = false;
-  $('#backEditor').hidden = !S.sess;
-  updateUndoButton();
-  chatMoved();
+  goPage('chain');
   if (!S.sess) return showEmpty('Open a tuned vocal, and this page helps you finish its sound.');
   if ((S.sess.source ?? 'vocal') !== 'vocal') return showEmpty('This page works on vocals. The recording that is open was analysed as percussion or a mix.');
   if (V.sid !== S.sess.sid) { V.made.clear(); V.bufs.clear(); Object.assign(V, { d: null, seen: '', sel: null, range: null, pos: 0, blind: null }); }
@@ -62,7 +55,6 @@ function leaveChain() {
   if (!chainOpen()) return;
   halt();
   clearTimeout(V.timer);
-  $('#chain').hidden = true;
 }
 async function showEmpty(text) {
   $('#chainStage').hidden = true;
@@ -70,13 +62,9 @@ async function showEmpty(text) {
   $('#chainEmptyText').textContent = text;
   const list = $('#chainSessions');
   list.replaceChildren();
-  let sessions = [];
-  try { sessions = await api('/api/sessions'); } catch (error) { return; }
-  list.replaceChildren(...sessions.slice(0, 6).map(s => {
-    const b = button(s.title, async () => { await openSession(s.sid); if (S.sess?.sid === s.sid) showChain(); }, 'btn', 'wave');
-    b.append(el('small', null, s.fixes ? plural(s.fixes, 'fix', 'fixes') : 'not tuned'));
-    return b;
-  }));
+  let work = [];
+  try { work = await api('/api/home'); } catch (error) { return; }
+  list.replaceChildren(...work.filter(item => item.kind === 'session').slice(0, 6).map(item => workRow(item, 'chain')));
 }
 // Versions an agent makes show up by themselves.
 async function look() {
@@ -164,7 +152,7 @@ function row(v, number) {
   pick.setAttribute('aria-pressed', v.id === V.sel);
   name.append(el('b', null, v.label));
   if (v.by === 'agent') name.append(el('span', 'badge-kept agent', 'Chat'));
-  name.append(el('small', null, v.id === TUNED ? 'Before any chain' : v.note || (v.chain.vibe ? `${V.about.vibes.find(x => x.id === v.chain.vibe).title}, ${pct(v.chain.amount)}` : '')));
+  name.append(el('small', null, v.id === TUNED ? 'Before any chain' : v.note || madeFrom(v)));
   pick.append(el('kbd', null, number < 10 ? String(number) : ''), name);
   pick.onclick = () => choose(v.id);
   const wave = el('canvas', 'version-wave');
@@ -173,6 +161,12 @@ function row(v, number) {
   if (v.id !== TUNED) acts.append(button('Copy', () => addVersion(null, v.id)), button('Discard', () => dropVersion(v)));
   box.append(pick, el('div', 'version-numbers'), wave, acts);
   return box;
+}
+// "Warm, 60%", or only "60%" when the version is still called Warm.
+function madeFrom(v) {
+  if (!v.chain.vibe) return '';
+  const vibe = V.about.vibes.find(x => x.id === v.chain.vibe).title;
+  return (vibe === v.label ? '' : `${vibe}, `) + pct(v.chain.amount);
 }
 function blindRow(v, i) {
   const box = el('div', 'version blind' + (v.id === V.sel ? ' sel' : '')), pick = el('button', 'version-pick'), name = el('span', 'version-name');
@@ -467,7 +461,7 @@ async function hear(id) {
   V.play.voice = start(buf, level(v));
   setBacking();
   $('#chainPlay').setAttribute('aria-pressed', 'true');
-  $('#chainPlay span').textContent = 'Stop';
+  $('#chainPlay span').textContent = 'Stop'; $('#chainPlay use').setAttribute('href', '#i-stop');
 }
 async function fetchBacking() {
   const key = `${V.sid}:backing`;
@@ -488,7 +482,7 @@ function halt() {
   hush(V.play.voice); hush(V.play.backing);
   V.play = null;
   $('#chainPlay').setAttribute('aria-pressed', 'false');
-  $('#chainPlay span').textContent = 'Play';
+  $('#chainPlay span').textContent = 'Play'; $('#chainPlay use').setAttribute('href', '#i-play');
   drawWaves(); tick();
 }
 const tick = () => { $('#chainClock').textContent = fmtClock(position()); };

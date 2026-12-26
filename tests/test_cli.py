@@ -41,6 +41,8 @@ ONLY_IN_THE_WINDOW = {
                                                                 ("POST", "/at/{place}/stop"), ("POST", "/at/{place}/clear"))},
     **{f"{m} /api/session/{{sid}}/proposals/{{draft}}{path}": "the chat's suggestions, for the singer to hear and decide on" for m, path in (
         ("GET", ""), ("GET", "/audio"), ("POST", "/use"), ("POST", "/back"), ("POST", "/discard"))},
+    "GET /api/home": "the Home page; agents list songs with sessions and takes", "GET /api/home/{sid}/wave": "pictures on the Home page",
+    "GET /api/home/{sid}/listen": "plays audio in the page",
     "GET /api/chain": "names and limits for the page", "GET /api/session/{sid}/chain/versions/{vid}/audio/{sig}": "plays audio in the page",
     "POST /api/session/{sid}/chain/balance": "how loud the beat plays beside the vocal",
     "POST /api/stages/{stage}/keep": "only the singer keeps a version, after listening",

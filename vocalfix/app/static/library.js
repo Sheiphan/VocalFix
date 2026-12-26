@@ -2,13 +2,10 @@
 'use strict';
 
 // ------------------------------------------------------------------ sessions
-const sessionsDialog = $('#sessionsDialog');
-let sessionRows = [];
 const mayLeave = () => !S.preview.length || window.confirm('Discard the current preview and open another session?');
 async function openSession(sid) {
-  if (sid === S.sess?.sid || (!$('#workspace').hidden && S.project?.tracks.some(t => t.sid === sid))) { sessionsDialog.close(); if (!$('#backEditor').hidden) $('#backEditor').click(); return; }
+  if (sid === S.sess?.sid || (!$('#workspace').hidden && S.project?.tracks.some(t => t.sid === sid))) { $('#backEditor').click(); return; }
   if (!mayLeave()) return;
-  sessionsDialog.close();
   ensureAudio();
   stop();
   busy(true, 'Opening the session…');
@@ -22,68 +19,9 @@ async function openSession(sid) {
     busy(false);
   }
 }
-function renameSession(row, item) {
-  const input = el('input');
-  input.value = item.title;
-  input.maxLength = 120;
-  input.setAttribute('aria-label', 'Session name');
-  const label = row.firstChild;
-  label.replaceWith(input);
-  input.select();
-  let done = false;
-  const finish = async save => {
-    if (done) return;
-    done = true;
-    if (save && input.value.trim() !== item.title) {
-      try { item.title = (await api(`/api/sessions/${item.sid}/title`, { title: input.value })).title; } catch (error) { toast('Could not rename it. ' + error.message, 6000); }
-    }
-    showSessions();
-  };
-  input.onblur = () => finish(true);
-  input.onkeydown = e => {
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
-  };
-}
-const isOpen = item => item.sid === S.sess?.sid || !!S.project?.tracks.some(t => t.sid === item.sid);
-function showSessions() {
-  const query = $('#sessionSearch').value.trim().toLowerCase();
-  const rows = sessionRows.filter(item => [item.title, item.take_name, item.reference_name].some(text => text?.toLowerCase().includes(query)));
-  $('#sessionList').replaceChildren(...rows.map(item => {
-    const row = el('div', 'session-row' + (isOpen(item) ? ' current' : '')), text = el('div');
-    const when = new Date(item.changed * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    text.append(el('b', null, item.title), el('span', null, [when, item.duration && fmtClock(item.duration).replace(/\.\d+$/, ''), item.tracks > 1 && plural(item.tracks, 'track'), plural(item.fixes, 'fix', 'fixes'),
-      item.reference_name && 'reference', item.backing_name && 'backing'].filter(Boolean).join(' · ')));
-    const rename = el('button', 'btn sm ghost', 'Rename'), open = el('button', 'btn sm', isOpen(item) ? 'Current' : 'Open');
-    rename.type = open.type = 'button';
-    const keep = el('a', 'btn sm ghost', 'Save file');
-    keep.href = `/api/sessions/${item.sid}/package`;
-    keep.download = `${item.title} (${item.tracks > 1 ? 'song' : 'session'}).zip`;
-    keep.title = item.tracks > 1 ? 'The whole song with all its tracks as one file, to back up or open on another computer' : 'Everything in this session as one file, to back up or open on another computer';
-    rename.onclick = () => renameSession(row, item);
-    open.onclick = () => openSession(item.sid);
-    row.append(text, keep, rename, open);
-    return row;
-  }));
-  if (!rows.length) $('#sessionList').append(el('p', 'hint', sessionRows.length ? 'No session matches.' : 'Sessions you analyse are saved here.'));
-}
-$('#btnSessions').onclick = async () => {
-  if (S.busy) return;
-  try {
-    sessionRows = await api('/api/sessions');
-  } catch (error) {
-    return toast('Could not list your sessions. ' + error.message, 6000);
-  }
-  $('#sessionSearch').value = '';
-  $('#replaceAudio').hidden = !S.sess || $('#workspace').hidden;
-  showSessions();
-  sessionsDialog.showModal();
-};
-$('#sessionSearch').oninput = showSessions;
 // Open a saved session file, or swap the open take for a cleaner version of the same recording.
 async function sendSession(path, field, file, doing, failed) {
   if (!file || !mayLeave()) return;
-  sessionsDialog.close();
   ensureAudio();
   stop();
   busy(true, doing);
@@ -102,7 +40,6 @@ async function sendSession(path, field, file, doing, failed) {
 }
 const pickOne = (input, run) => { input.onchange = () => { const file = input.files[0]; input.value = ''; run(file); }; };
 $('#importSession').onclick = () => $('#fileSession').click();
-$('#replaceAudio').onclick = () => $('#fileReplace').click();
 pickOne($('#fileSession'), file => sendSession('/api/sessions/import', 'file', file, 'Opening the session file…', ''));
 pickOne($('#fileReplace'), async file => {
   if (await sendSession(`/api/session/${S.sess.sid}/replace-take`, 'take', file, 'Replacing the audio…', 'The audio was not replaced.')) toast('Audio replaced. Your notes and fixes are the same.', 3600, 'success');

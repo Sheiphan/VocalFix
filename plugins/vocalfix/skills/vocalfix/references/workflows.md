@@ -205,7 +205,7 @@ vocalfix transpose S -2                                 # semitones; small moves
 
 Only when the singer wants to see or hear it in the editor, or a picture would settle a question. Edits belong on the command line.
 
-- **Browser version:** `uv run --locked --project "$VOCALFIX_HOME" python -m vocalfix.app`, then open http://127.0.0.1:8770. **Sessions** lists what you made here, and `last` is under **Reopen last session**.
+- **Browser version:** `uv run --locked --project "$VOCALFIX_HOME" python -m vocalfix.app`, then open http://127.0.0.1:8770. **Home** lists what you made here, with the newest at the top.
 - **Mac app** (`dist/VocalFix.app` in the repository, if it was built): it has its own sessions, so make them with `--mac-app`. Quit the app before you change its sessions.
 - **With computer-use tools:** ask for control of VocalFix only. The window must be on a normal desktop, not full screen or behind a full-screen app, or clicks don't arrive. Clicks and drags on the page work in the background. Key presses, menus and the macOS open and save windows may not, so open files and export from the command line. The browser version can be driven with browser tools instead.
 - **What to look at** (or use `vocalfix picture`, which is quicker)**:** the reference is the pink line, the take blue, the result green. Zoom to the phrase in question. A green line that leaves the pink one, or jumps between two notes, is worth a listen.

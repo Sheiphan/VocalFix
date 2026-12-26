@@ -888,8 +888,10 @@ async def replace_take(sid: str, take: UploadFile = File(...)):
 @app.post("/api/desktop/session/{sid}/save")
 def save_desktop_session(sid: str, req: SaveReq):
     s = SESSIONS.get(sid) or _404()
-    _save_json(s.dir / "accepted.json", [edit.model_dump() for edit in req.edits])
-    _save_json(s.dir / "protected.json", req.protected)
+    for name, value in (("accepted.json", [edit.model_dump() for edit in req.edits]), ("protected.json", req.protected)):
+        path = s.dir / name
+        if not path.exists() or path.read_text(encoding="utf-8") != json.dumps(value):      # looking at a song must not make it the newest
+            _save_json(path, value)
     return {"saved": True}
 
 
@@ -2664,6 +2666,16 @@ def _404():
     raise HTTPException(404, "Session not found (the app was restarted): open the file again.")
 
 
-from vocalfix.app import chains, chat, proposals, takes  # noqa: E402, F401 - they use this module, and add their routes to app
+from vocalfix.app import chains, chat, home, proposals, takes  # noqa: E402, F401 - they use this module, and add their routes to app
 
-app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+
+class Pages(StaticFiles):
+    """Browsers must ask whether the page changed, or an update can go on showing the old one."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", Pages(directory=STATIC, html=True), name="static")
