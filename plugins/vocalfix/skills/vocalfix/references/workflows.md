@@ -127,6 +127,28 @@ vocalfix note S merge --notes 14,15                     # wrongly split
 - `vocalfix balance S --breaths -6 --sibilants -3`
 - `vocalfix tone S --preset "Less nasal" --range 4-6`, or `--match` to bring a dull phrase closer to the others.
 
+## The finished sound
+
+`chain` takes a tuned vocal to a finished one: low cut, level, S sounds, presence, tone, compression, colour, echo, reverb, and moments on single lines. It works on the whole vocal of a session, after tuning. Every call that makes something adds a **version** to the Vocal chain page. It never changes one that is there, and the pitch edits stay as they are.
+
+```sh
+vocalfix chain SESSION                                             # what was measured, the lines with their gaps, the versions so far
+vocalfix chain SESSION --vibe airy --amount 60% --label "Airy, close" --note "Bright room, no extra top"
+vocalfix chain SESSION --from VERSION --set room.db=-22 --set echo.on=no --label "Drier"
+vocalfix chain SESSION --vibe melancholy --moment echo=7 --moment dry=12
+vocalfix chain SESSION --version VERSION                           # every setting, with the reason for it
+vocalfix chain SESSION --version VERSION --export FOLDER           # files for a DAW, and settings for FL Studio
+```
+
+1. **Look first.** `chain SESSION` shows the faults that were measured. The repairs are already fitted to them.
+2. **Turn the feeling into a vibe:** clean, airy, warm, intimate, melancholy, dreamy, energetic, in your face, background, lo-fi. For a mix of two, start from the nearer one and move two or three settings. If two feelings pull apart, such as "background and in your face", ask one question.
+3. **Offer two versions that really differ,** such as one dry and close, one wide and dark. Picking between two is easier than judging one.
+4. **Read `measured` and `warnings`.** If a warning says something went too far, make a gentler one from it, twice at most. S sounds that got louder than before are always too much.
+5. **Moments are rare.** Use line numbers from the list, only where `gap_after` is 1.5 beats or more, none in the first two lines, three or four kinds in a song at most. `--ideas` suggests some. `echo` and `bloom` sit at the end of a line, `reverse` leads into one, `telephone` and `dry` last for the line.
+6. **Say what is different, in feelings and in numbers, and stop.** You can't hear, so never say which is better. The singer compares them on the page at the same loudness, or blind, and exports the one they like.
+
+Echoes follow the tempo of the song (`vocalfix song`). Without one they use a free time.
+
 ## Harmonies and doubles
 
 Finish the lead first.

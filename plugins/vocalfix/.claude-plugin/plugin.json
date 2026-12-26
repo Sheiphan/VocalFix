@@ -1,6 +1,6 @@
 {
   "name": "vocalfix",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Tune, time and shape vocal recordings, and get mixing advice for them, with VocalFix on your own computer",
   "author": { "name": "Sheiphan Joseph" },
   "license": "MIT",

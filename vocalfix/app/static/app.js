@@ -168,7 +168,7 @@ function toast(msg, ms = 2600, type) {
 }
 function busy(on, text) {
   S.busy = on;
-  $('header').inert = $('#welcome').inert = $('#takes').inert = $('main').inert = on;
+  $('header').inert = $('#welcome').inert = $('#takes').inert = $('#chain').inert = $('main').inert = on;
   if (text) $('#busyText').textContent = text;
   $('#busy').hidden = !on;
   updateUndoButton();
@@ -356,6 +356,7 @@ window.addEventListener('drop', e => {
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
   if (!$('#takes').hidden) return dropOnTakes(files, e.target);
+  if (chainOpen()) $('#newSession').click();              // a file dropped on the Vocal chain page is a new vocal
   if (files.length > 2) return takesFrom(files);          // more than a take and its reference: takes to compare
   const zone = zoneOf(e)?.dataset.pick;
   if (zone === 'backing') return setBacking(files[0]);
@@ -389,6 +390,7 @@ async function analyse() {
 
 function setView(hasSession) {
   leaveTakes();
+  window.leaveChain?.();
   document.body.dataset.state = hasSession ? 'session' : 'empty';
   $('#welcome').hidden = hasSession;
   $('#workspace').hidden = !hasSession;

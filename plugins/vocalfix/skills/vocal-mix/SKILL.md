@@ -93,7 +93,9 @@ VocalFix can do the corrective part, in its own folder and never in their file. 
 
 Add `--try before-you-keep.wav` to the first three. It writes what the change would sound like and saves nothing. **Let them hear it and say yes before you run it without `--try`.** `vocalfix undo SESSION` takes a change back.
 
-Compressors, saturation, reverb and delay belong in their DAW. VocalFix has none beyond the simple ones in its rough mix.
+**The whole chain.** `vocalfix chain SESSION --vibe warm` makes a finished version, with compression, colour, echo and reverb, fitted to what was measured. Make two that differ, let the singer compare them on the app's **Vocal chain** page, and export the one they choose: a prepared file for their own effects, a finished one, and settings for FL Studio. How to use it is in the vocalfix skill, under [the finished sound](../vocalfix/references/workflows.md#the-finished-sound). Use it when they want the sound made for them. When they mix by hand, give them the moves instead.
+
+The song's final balance, the master and any plugin they already love stay in their DAW.
 
 ## 6. Compare two versions
 

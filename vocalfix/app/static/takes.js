@@ -24,6 +24,7 @@ const span = () => Math.max(0.1, ...versionsOf(T.stage).map(v => T.data.get(keyO
 async function showTakes(stage) {
   if (S.busy) return;
   stop();
+  window.leaveChain?.();
   $('#welcome').hidden = $('#workspace').hidden = $('#sessionFiles').hidden = true;
   $('#takes').hidden = false;
   document.body.dataset.state = 'takes';

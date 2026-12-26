@@ -29,6 +29,9 @@ REACHED = {
     "POST /api/session/{sid}/tracks/export": "export", "POST /api/desktop/open-file": "open", "POST /api/session/{sid}/send-back": "send-back",
     "GET /api/stages": "takes", "POST /api/stages": "stage", "GET /api/stages/{stage}": "takes", "POST /api/stages/{stage}/takes": "stage",
     "POST /api/stages/{stage}/tune": "tune", "POST /api/stages/{stage}/key": "takes", "GET /api/stages/{stage}/versions/{sid}": "takes", "POST /api/stages/{stage}/discard": "takes",
+    "GET /api/session/{sid}/chain": "chain", "POST /api/session/{sid}/chain/versions": "chain", "POST /api/session/{sid}/chain/versions/{vid}": "chain",
+    "POST /api/session/{sid}/chain/versions/{vid}/ideas": "chain", "POST /api/session/{sid}/chain/versions/{vid}/discard": "chain",
+    "GET /api/session/{sid}/chain/versions/{vid}": "chain", "POST /api/session/{sid}/chain/export": "chain",
 }
 ONLY_IN_THE_WINDOW = {
     "GET /api/session/{sid}/audio/{name}": "plays audio in the page", "GET /api/desktop/latest": "start screen", "POST /api/desktop/resume": "start screen",
@@ -38,6 +41,8 @@ ONLY_IN_THE_WINDOW = {
                                                                 ("POST", "/at/{place}/stop"), ("POST", "/at/{place}/clear"))},
     **{f"{m} /api/session/{{sid}}/proposals/{{draft}}{path}": "the chat's suggestions, for the singer to hear and decide on" for m, path in (
         ("GET", ""), ("GET", "/audio"), ("POST", "/use"), ("POST", "/back"), ("POST", "/discard"))},
+    "GET /api/chain": "names and limits for the page", "GET /api/session/{sid}/chain/versions/{vid}/audio/{sig}": "plays audio in the page",
+    "POST /api/session/{sid}/chain/balance": "how loud the beat plays beside the vocal",
     "POST /api/stages/{stage}/keep": "only the singer keeps a version, after listening",
 }
 

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=39">
+  <link rel="stylesheet" href="app.css?v=40">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -75,6 +75,7 @@
   <div class="header-actions">
     <button class="btn ghost" id="btnUndo" type="button" aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" title="Undo" hidden disabled>Undo</button>
     <button class="btn ghost" id="btnTakes" type="button" title="Compare several takes of one part and keep the best"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> <span>Takes</span></button>
+    <button class="btn ghost" id="btnChain" type="button" title="Finish the sound: tone, compression, echo, reverb and effects"><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg> <span>Vocal chain</span></button>
     <button class="btn ghost" id="btnSessions" type="button" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> <span>Sessions</span></button>
     <button class="btn ghost" id="newSession" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> New session</button>
     <button class="btn ghost" id="backEditor" hidden>Back to editor <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
@@ -130,6 +131,75 @@
     </div>
     <div class="private"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Your audio stays on this device</div>
   </div>
+</section>
+
+<!-- ============================================================ vocal chain -->
+<section id="chain" aria-labelledby="chainHeading" hidden>
+ <div class="takes-main">
+  <div class="takes-top"><h2 id="chainHeading">Vocal chain</h2><span><b id="chainTitle"></b> <span class="hint" id="chainFrom"></span></span></div>
+  <div id="chainEmpty" hidden>
+    <p class="hint" id="chainEmptyText"></p>
+    <div id="chainSessions"></div>
+    <button class="btn primary" type="button" id="chainNew"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Open another vocal</button>
+  </div>
+  <div id="chainStage" hidden>
+    <section id="chainFeel">
+      <h3>How should it feel?</h3>
+      <p class="hint">Each one makes a version fitted to your voice. Make two or three, then compare them.</p>
+      <div id="chainVibes"></div>
+    </section>
+    <section id="chainListen" aria-label="Versions">
+      <div class="takes-bar">
+        <button class="btn primary" type="button" id="chainPlay" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Play</span></button>
+        <output id="chainClock">0:00.00</output>
+        <button class="btn sm" type="button" id="chainLoop" hidden><span id="chainLoopText"></span><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+        <label class="chk" id="chainBackingRow" hidden><input type="checkbox" id="chainBacking" checked> Beat</label>
+        <label class="chk" id="chainBalanceRow" title="How much louder the vocal is than the beat while you sing. Released pop averages about 2.7 dB." hidden>Vocal over the beat <input type="range" id="chainBalance" min="-3" max="9" step="0.5"> <output id="chainBalanceText"></output></label>
+        <label class="chk" title="A louder version always seems better. Turn this off to hear how near or far each one sits in the song."><input type="checkbox" id="chainMatched" checked> Same loudness</label>
+        <button class="btn sm" type="button" id="chainBlind" title="Hides the names and shuffles the versions, so only your ears decide">Compare blind</button>
+      </div>
+      <div id="chainList"></div>
+      <p class="hint" id="chainTip">Drag across a wave to loop a part. Press 1 to 9 to switch while it plays.</p>
+    </section>
+    <section id="chainEdit" hidden>
+      <div class="chain-head">
+        <input id="chainLabel" type="text" maxlength="40" aria-label="Name of this version">
+        <label class="chk">Amount <input type="range" id="chainAmount" min="0" max="1" step="0.05"> <output id="chainAmountText"></output></label>
+        <button class="text-btn" type="button" id="chainReset" hidden>Undo my changes</button>
+      </div>
+      <ul id="chainWarnings" hidden></ul>
+      <div id="chainSteps"></div>
+    </section>
+    <section id="chainMoments" hidden>
+      <div class="chain-head"><h3>Moments</h3><button class="btn sm" type="button" id="momentIdeas"><svg class="ico" aria-hidden="true"><use href="#i-wand"/></svg>Suggest some</button></div>
+      <p class="hint" id="momentNone">Effects on one word or line, such as an echo into a gap. A few go a long way.</p>
+      <ul id="momentList"></ul>
+      <div class="moment-add"><select id="momentKind" aria-label="Kind of moment"></select><select id="momentWhere" aria-label="Where"></select><button class="btn sm" type="button" id="momentAdd"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Add</button></div>
+    </section>
+    <div class="chain-foot">
+    <section id="chainFound">
+      <h3>What I found in this vocal</h3>
+      <ul id="chainFoundList"></ul>
+      <p class="hint" id="chainFine"></p>
+    </section>
+    <section id="chainExport" hidden>
+      <h3>Export <span id="chainExportName"></span></h3>
+      <div id="chainParts">
+        <label class="chk"><input type="checkbox" value="finished" checked> <span><b>Finished</b> <small>Stereo, with everything. Ready to place</small></span></label>
+        <label class="chk"><input type="checkbox" value="prepared" checked> <span><b>Prepared</b> <small>Mono, repairs only. Put your own effects on this one</small></span></label>
+        <label class="chk"><input type="checkbox" value="dry"> <span><b>Without space</b> <small>The whole chain, no echo or reverb</small></span></label>
+        <label class="chk"><input type="checkbox" value="space"> <span><b>Echo and reverb</b> <small>On their own, to set their level in your DAW</small></span></label>
+        <label class="chk"><input type="checkbox" value="moments"> <span><b>Moments</b> <small>Throws and swells on their own</small></span></label>
+        <label class="chk"><input type="checkbox" value="card" checked> <span><b>FL Studio settings</b> <small>The same moves for FL's own effects, as text</small></span></label>
+        <label class="chk"><input type="checkbox" value="mix" id="partMix"> <span><b>Rough mix</b> <small>Over the beat, to hear it in place. Not a master</small></span></label>
+      </div>
+      <label class="chain-folder">Also save to this folder <input id="chainFolder" type="text" placeholder="~/Music/Projects/My song/Audio" spellcheck="false"></label>
+      <button class="btn primary" type="button" id="btnChainExport"><svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Export</button>
+      <div id="chainExportResult" role="status"></div>
+    </section>
+    </div>
+  </div>
+ </div>
 </section>
 
 <!-- ============================================================ takes -->
@@ -696,13 +766,14 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=52"></script>
+<script src="app.js?v=53"></script>
 <script src="notetools.js?v=17"></script>
 <script src="song.js?v=8"></script>
 <script src="tracks.js?v=4"></script>
 <script src="library.js?v=4"></script>
-<script src="takes.js?v=5"></script>
-<script src="chat.js?v=3"></script>
+<script src="takes.js?v=6"></script>
+<script src="chain.js?v=1"></script>
+<script src="chat.js?v=4"></script>
 <script src="arrange.js?v=1"></script>
 <script src="together.js?v=3"></script>
 <script src="tone.js?v=2"></script>

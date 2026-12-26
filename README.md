@@ -24,6 +24,7 @@ Use it to polish an isolated vocal, adjust individual notes, or compare a cover 
 - **Drums and mixed recordings** — move, tune and shape individual hits, or retime and transpose a whole recording, in stereo.
 - **Listen before accepting** — compare the original and fixed take, review suggested fixes in batches, and check potential artifacts after rendering.
 - **Mixing advice** — check a vocal against its backing and against songs you like: S sounds, missing presence, uneven phrases, space, balance and loudness, each with a move to try.
+- **Vocal chain** — pick a feeling, such as airy, warm or in your face, and get a finished version fitted to your voice. Compare versions at the same loudness or blind, change any step, add echo throws and other moments, and export the parts with settings for FL Studio.
 - **Hear it in context** — add a backing track, set the tempo, bars and chords, and use a click while editing. Export your vocal, a mix, or separate voice and breath files.
 - **Doubles and harmonies** — keep several vocal tracks in one song, tighten them to the lead, build a harmony from it, edit notes on all of them at once, and export the mix or each track.
 - **Optional lyric alignment** — paste English or Hindi lyrics to estimate word timings and preview timing suggestions against a reference.
@@ -71,6 +72,7 @@ uv run --locked vocalfix inspect take.wav --reference singer.wav        # what i
 uv run --locked vocalfix tune take.wav --reference singer.wav           # timing, levels, pitch, export and a before/after check
 uv run --locked vocalfix tune take.wav --key "F minor" --style natural  # no reference
 uv run --locked vocalfix audit vocal.wav --backing music.wav            # what a mixing engineer would change, and what is fine
+uv run --locked vocalfix chain last --vibe warm                         # a finished version: compression, echo, reverb and more
 uv run --locked vocalfix --help                                         # single steps: open, issues, fix, shape, undo, ...
 ```
 
