@@ -265,7 +265,8 @@ def test_the_plugin_is_put_together_right():
     assert claude == codex
     market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
     assert (ROOT / market["plugins"][0]["source"]).resolve() == PLUGIN and market["plugins"][0]["name"] == claude["name"]
-    assert (ROOT / ".agents/skills/vocalfix/SKILL.md").read_text() == (PLUGIN / "skills/vocalfix/SKILL.md").read_text()
+    for skill in ("vocalfix", "vocal-mix"):
+        assert (ROOT / f".agents/skills/{skill}/SKILL.md").read_text() == (PLUGIN / f"skills/{skill}/SKILL.md").read_text()
     for doc in DOCS[1:]:
         for target in re.findall(r"\]\((?!https?:)([^)#]+)?(?:#([\w-]+))?\)", doc.read_text()):
             page = (doc.parent / target[0]) if target[0] else doc

@@ -151,6 +151,16 @@ def parser():
     p.add_argument("after", type=Path)
     p.add_argument("--reference", type=Path)
     p.add_argument("--range", type=span, metavar="A-B", help="measure timing and pitch only here")
+    p = add("audit", "Check a vocal, alone or in its mix, the way a mixing engineer would, and suggest what to change. Changes nothing.", False)
+    p.add_argument("vocal", type=Path, help="the vocal on its own, dry or with its effects; or a finished song, with --separate")
+    p.add_argument("--separate", action="store_true", help="the file is a finished song: take the vocal out of it first")
+    p.add_argument("--backing", type=Path, help="the music without the vocal, starting at the same moment and at the level it is mixed at")
+    p.add_argument("--reference", type=Path, action="append", help="a vocal you like the sound of, more than once if you like")
+    p.add_argument("--separate-reference", action="store_true", help="the references are finished songs: take their vocals out first")
+    p.add_argument("--before", type=Path, help="the same vocal before your last changes, to see what they did")
+    p.add_argument("--matched", type=Path, metavar="WAV", help="also save the vocal at the loudness of --before, for a fair comparison")
+    p.add_argument("--split", type=Path, metavar="FOLDER", help="with --separate, also save the vocal and the music it found")
+    p.add_argument("--picture", type=Path, metavar="PNG", help="draw tone, level and balance")
     p = add("mix", "Mix a finished vocal over a backing track.", False)
     p.add_argument("vocal", type=Path)
     p.add_argument("backing", type=Path)
@@ -457,12 +467,14 @@ def main(argv=None):
         os.environ.setdefault("VOCALFIX_CACHE_DIR", str(Path.home() / "Library/Caches/VocalFix"))
     warnings.filterwarnings("ignore")
     for name in ("take", "reference", "melody", "backing", "before", "after", "vocal", "file", "tempo_map", "add"):
-        path = getattr(args, name, None)
-        if isinstance(path, Path):
-            if not path.expanduser().is_file():
-                print(f"vocalfix: there is no file at {path}", file=sys.stderr)
-                return 2
-            setattr(args, name, path.expanduser())
+        given = getattr(args, name, None)
+        paths = given if isinstance(given, list) else [given]
+        if all(isinstance(path, Path) for path in paths):
+            for path in paths:
+                if not path.expanduser().is_file():
+                    print(f"vocalfix: there is no file at {path}", file=sys.stderr)
+                    return 2
+            setattr(args, name, [path.expanduser() for path in paths] if isinstance(given, list) else given.expanduser())
     for path in getattr(args, "files", ()):
         if not path.expanduser().is_file():
             print(f"vocalfix: there is no file at {path}", file=sys.stderr)

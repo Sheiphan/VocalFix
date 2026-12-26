@@ -23,6 +23,7 @@ Use it to polish an isolated vocal, adjust individual notes, or compare a cover 
 - **Timing edits** — pin syllables that are already in time and move the ones that need attention. You can edit timing on its own or alongside pitch.
 - **Drums and mixed recordings** — move, tune and shape individual hits, or retime and transpose a whole recording, in stereo.
 - **Listen before accepting** — compare the original and fixed take, review suggested fixes in batches, and check potential artifacts after rendering.
+- **Mixing advice** — check a vocal against its backing and against songs you like: S sounds, missing presence, uneven phrases, space, balance and loudness, each with a move to try.
 - **Hear it in context** — add a backing track, set the tempo, bars and chords, and use a click while editing. Export your vocal, a mix, or separate voice and breath files.
 - **Doubles and harmonies** — keep several vocal tracks in one song, tighten them to the lead, build a harmony from it, edit notes on all of them at once, and export the mix or each track.
 - **Optional lyric alignment** — paste English or Hindi lyrics to estimate word timings and preview timing suggestions against a reference.
@@ -69,6 +70,7 @@ Everything the editor does to a recording also works without a window:
 uv run --locked vocalfix inspect take.wav --reference singer.wav        # what it needs
 uv run --locked vocalfix tune take.wav --reference singer.wav           # timing, levels, pitch, export and a before/after check
 uv run --locked vocalfix tune take.wav --key "F minor" --style natural  # no reference
+uv run --locked vocalfix audit vocal.wav --backing music.wav            # what a mixing engineer would change, and what is fine
 uv run --locked vocalfix --help                                         # single steps: open, issues, fix, shape, undo, ...
 ```
 
@@ -92,6 +94,8 @@ The [VocalFix skill](plugins/vocalfix/skills/vocalfix/SKILL.md) teaches Claude C
 - **Codex:** `codex plugin marketplace add Sheiphan/VocalFix`, then `codex plugin add vocalfix@vocalfix`. Inside a clone of this repository, Codex finds the skill by itself.
 
 Then ask in your own words, such as "tune my_take.wav to singer.wav, but keep it sounding like me". The user guide shows [what to ask for and what to tell it](guide/USER_GUIDE.md#let-an-agent-tune-it-for-you).
+
+The plugin also has a [vocal mix skill](plugins/vocalfix/skills/vocal-mix/SKILL.md). It checks a vocal, alone or in a finished mix, and tells you what to boost, cut, compress or leave alone, with settings for your DAW: "what would a pro change in this mix?" See [mixing advice](guide/USER_GUIDE.md#get-mixing-advice).
 
 ## Optional models
 

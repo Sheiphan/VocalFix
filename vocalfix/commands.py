@@ -1,6 +1,7 @@
 """What each command does. The work is the app's own (server.py): this module only chooses, saves and reports."""
 import asyncio
 import copy
+import hashlib
 import io
 import json
 import re
@@ -15,10 +16,10 @@ import soundfile as sf
 from fastapi import HTTPException, UploadFile
 from pydantic import ValidationError
 
-from vocalfix import core, measure, melody, mixdown, notetools
+from vocalfix import audit, core, measure, melody, mixdown, notetools
 from vocalfix.app import server
 from vocalfix.cli import MAC_DATA, STYLES, TONES, Problem
-from vocalfix.cover import align, transfer
+from vocalfix.cover import align, separate, transfer
 
 SR = server.SR
 STATE = ("accepted", "protected", "assignment", "key", "song", "settings", "arrange")   # what undo puts back, by file
@@ -1373,6 +1374,100 @@ def do_mix(args):
     out = _free(args.out.expanduser())
     _write(out, y)
     return {"wrote": str(out), "loudness_lufs": measure.loudness(y), "true_peak_db": measure.true_peak(y)}
+
+
+def _taken_out(song):
+    """(vocal, everything else) of a finished song. Kept in the cache, since references are used again and again."""
+    out = core.CACHE_DIR / "vocals" / (hashlib.sha256(song.read_bytes()).hexdigest()[:24] + ".flac")
+    if not out.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        half = out.with_name(f"{uuid.uuid4().hex}.flac")
+        try:
+            separate.extract_vocals(song, half)
+            half.replace(out)
+        except RuntimeError as error:
+            raise Problem(str(error)) from error
+        finally:
+            half.unlink(missing_ok=True)
+    whole, vocal = _stereo(song).astype(np.float64), _stereo(out).astype(np.float64)
+    n = min(len(whole), len(vocal))
+    return vocal[:n], whole[:n] - vocal[:n], whole[:n]
+
+
+def _audited(path, song=False, backing=None):
+    if song:
+        vocal, backing, whole = _taken_out(path)
+    else:
+        two = core.load_stereo(path, SR)
+        vocal, whole = _load(path) if two is None else two, None
+    try:
+        return audit.read(vocal, measure.Heard(core.mono(vocal).astype(np.float32)).track.f0, backing, whole)
+    except ValueError as error:
+        raise ValueError(f"{path.name}: {error}") from error
+
+
+def do_audit(args):
+    if args.separate and args.backing:
+        raise Problem("--separate takes the music out of the song itself. Leave --backing out, or give the vocal on its own.")
+    if args.separate_reference and not args.reference:
+        raise Problem("--separate-reference needs a --reference.")
+    if args.matched and not args.before:
+        raise Problem("--matched makes the new vocal as loud as the one you give with --before.")
+    if args.split and not args.separate:
+        raise Problem("--split saves the parts that --separate finds.")
+    if args.picture and args.picture.suffix.lower() != ".png":
+        raise Problem("Name the picture with .png at the end.")
+    backing = _stereo(args.backing) if args.backing else None
+    r = _audited(args.vocal, args.separate, backing)
+    refs = [_audited(path, args.separate_reference) for path in args.reference or []]
+    found, fine, unknown = audit.findings(r, refs, args.separate, args.separate_reference)
+    out, notes, old = {}, [], None
+    if args.before:
+        old = _audited(args.before, args.separate, backing)
+        louder_s = None not in (r["s_usual_db"], old["s_usual_db"]) and r["s_usual_db"] > old["s_usual_db"] + 1
+        gone = audit.since(found, audit.findings(old, refs, args.separate, args.separate_reference)[0], ("s sounds",) if louder_s else ())
+        table, look_out = audit.changes(old, r)
+        out = {"look_out": look_out or "No signs of too much.", "what_changed": table, "no_longer_found": gone}
+    if not args.json:
+        found = [f"{k}. {x['what']} ({x['step']}{', ' + x['since_before'] if 'since_before' in x else ''}). Matters: {x['matters']}. Sure: {x['sure']}. Measured: {x['measured']}. Try: {x['try']}"
+                 + (f" At {', '.join(audit.clock(t) for t in x['at_s'])}." if x.get("at_s") else "") for k, x in enumerate(found, 1)]
+    out = {**out, "to_change": found or "Nothing stands out in what could be checked. If something still sounds wrong, look at the picture and the numbers, and at the music and the layers.",
+           "fine": fine, "not_judged": unknown}
+    gap = r["between_phrases_db"]
+    if not args.separate and gap is not None and gap > -12:
+        notes.append("There is a lot of sound between the phrases. If this is a finished song and not a vocal on its own, use --separate; the numbers mean little otherwise.")
+    if args.separate:
+        notes.append("The vocal was taken out of the song by a model. Exporting the vocal and the music on their own gives a surer answer.")
+    if args.separate_reference or any(map(audit._no_top, refs)):
+        notes.append("A reference taken out of a finished song carries that song's effects and lacks its highest part. Treat it as a direction, not a target to match.")
+    if args.backing:
+        notes.append("The balance is only right if both files are at the levels you mix them at.")
+    if args.split:
+        folder = _folder(args.split)
+        vocal, rest, _ = _taken_out(args.vocal)
+        files = {name: _free(folder / f"{args.vocal.stem} {name}.wav") for name in ("vocal", "music")}
+        _write(files["vocal"], vocal)
+        _write(files["music"], rest)
+        out["split"] = [str(path) for path in files.values()]
+    if args.matched:
+        new, path = _stereo(args.vocal) if core.load_stereo(args.vocal, SR) is not None else _load(args.vocal), _free(args.matched.expanduser())
+        want = (old["loudness_lufs"] or 0) - (r["loudness_lufs"] or 0)
+        gain = min(want, -0.3 - r["true_peak_db"]) if want > 0 else want
+        _write(path, new * 10 ** (gain / 20))
+        out["matched"] = str(path)
+        if gain < want - 0.1:
+            notes.append(f"The matched copy is still {want - gain:.1f} dB quieter: raising it further would clip. Turn the other one down by that much.")
+    if args.picture:
+        path = _free(args.picture.expanduser())
+        audit.picture(path, r, refs, old)
+        out["picture"] = str(path)
+    numbers = {k: v for k, v in r.items() if k not in ("phrase_levels", "s_worst", "thumps", "bands_db")}
+    if args.separate and not args.json:                 # not judged, so not shown as if they were
+        for name in ("noise_under_voice_db", "between_phrases_db", "phrase_spread_db", "fall_after_phrases_ms"):
+            numbers.pop(name)
+    if "in_the_mix" in numbers and not args.json:
+        numbers["in_the_mix"] = {k: v for k, v in r["in_the_mix"].items() if k not in ("phrases", "by_band_db")}
+    return {**out, "notes": notes, "numbers": r if args.json else numbers, **({"references": refs} if args.json and refs else {})}
 
 
 # ---------------------------------------------------------------- inspect and tune
