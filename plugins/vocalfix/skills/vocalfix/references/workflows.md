@@ -20,7 +20,7 @@
 
 ## The order that works
 
-1. **Clean source.** The best of several takes beats any fix. Remove noise first, elsewhere.
+1. **Clean source.** The best of several takes beats any fix: put them on the stage and let the singer choose (`vocalfix stage`, in the skill). Remove noise first, elsewhere.
 2. **Key, tempo, chords.** Everything after this depends on them.
 3. **Notes.** If the take was split wrongly, correct that before moving anything.
 4. **Timing**, then **level**, then **pitch**.

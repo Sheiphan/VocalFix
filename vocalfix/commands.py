@@ -1,5 +1,6 @@
 """What each command does. The work is the app's own (server.py): this module only chooses, saves and reports."""
 import asyncio
+import copy
 import io
 import json
 import re
@@ -16,7 +17,7 @@ from pydantic import ValidationError
 
 from vocalfix import core, measure, melody, mixdown, notetools
 from vocalfix.app import server
-from vocalfix.cli import STYLES, TONES, Problem
+from vocalfix.cli import MAC_DATA, STYLES, TONES, Problem
 from vocalfix.cover import align, transfer
 
 SR = server.SR
@@ -327,6 +328,104 @@ def do_open(args):
     if args.title:
         server.rename_session(sid, server.TitleReq(title=args.title))
     return _status(Work(sid))
+
+
+# ---------------------------------------------------------------- takes to choose from
+LISTEN = "These are drafts. The singer listens on the Takes page of the app and keeps one there. Don't call one the best: ask."
+
+
+def _stage(name):
+    """A stage id from an id, a title, or last."""
+    if server.takes.STAGE_ID.fullmatch(name) and (server.takes.folder_of(name) / "stage.json").is_file():
+        return name
+    known = server.takes.stages()
+    if name == "last":
+        if known:
+            return known[0]["id"]
+        raise Problem("There is no stage yet. Start with: vocalfix stage take1.wav take2.wav")
+    found = [s["id"] for s in known if s["title"].lower() == name.lower()]
+    if len(found) == 1:
+        return found[0]
+    raise Problem(f"{len(found)} stages are called {name}. Use the id from: vocalfix takes --list" if found
+                  else f"There is no stage called {name}. List them with: vocalfix takes --list")
+
+
+def do_stage(args):
+    if args.to and (args.reference or args.backing or args.title):
+        raise Problem("--reference, --backing and --title belong to a new stage. With --to, the takes use the stage's own.")
+    if args.separate_reference and not args.reference:
+        raise Problem("--separate-reference needs --reference.")
+    stage = _stage(args.to) if args.to else server.takes.create(args.title)
+    data = lambda path: (path.name, path.read_bytes()) if path else None        # noqa: E731
+    try:
+        with server.takes.working(stage, "Opening the takes…") as say:
+            server.takes.set_song(stage, data(args.reference), data(args.backing), args.separate_reference)
+            for k, path in enumerate(args.files, 1):
+                say(f"Opening take {k} of {len(args.files)}…")
+                sid = server.takes.add_take(stage, *data(path.expanduser()), origin=path)
+                server.takes.preview(sid)
+    except BaseException:
+        if not args.to:                                 # nothing half-made is left
+            for sid, _ in server.takes.members(stage):
+                server.takes.drop(sid)
+            shutil.rmtree(server.takes.folder_of(stage), ignore_errors=True)
+        raise
+    return _on_stage(stage)
+
+
+def _on_stage(stage):
+    s = server.takes.state(stage)
+    rows = []
+    for take in s["takes"]:
+        for v in take["versions"]:
+            n = v["numbers"] or {}
+            rows.append({"take": take["take"], "file": take["name"], "version": v["sid"], "label": v["label"], "cents_off": n.get("pitch_cents"),
+                         "ms_off": n.get("timing_ms"), "against": n.get("key") if n.get("against") == "key" else n.get("against"), "kept": v["kept"]})
+    return {"stage": stage, "title": s["title"], "reference": s["reference_name"], "backing": s["backing_name"], "versions": rows,
+            "lined_up": [f"Take {t['take']}: {t['note']}" for t in s["takes"] if t["note"]], "working": s["working"],
+            "singer_kept": s["kept"] or "nothing yet"}
+
+
+def do_takes(args):
+    if args.list:
+        return [{"stage": s["id"], "title": s["title"], "kept": s["kept"]} for s in server.takes.stages()]
+    stage = _stage(args.stage)
+    if args.discard:
+        return {"discarded": server.takes.discard(stage, args.discard)}
+    for _, versions in ((t, t["versions"]) for t in server.takes.state(stage)["takes"]):
+        for v in versions:
+            if v["numbers"] is None:                    # changed since it was last measured
+                server.takes.preview(v["sid"])
+    out = _on_stage(stage)
+    if args.show:
+        out["window"] = _show(stage)
+    return out
+
+
+def _show(stage):
+    import webbrowser
+
+    from vocalfix.app import __main__ as window
+    if server.APP_DIR.parent == MAC_DATA:
+        return "In the Mac app, click Takes and choose the stage."
+    if not window._already_running():
+        return "VocalFix is not running. Start it with: uv run --locked python -m vocalfix.app"
+    webbrowser.open(f"{window.URL}?stage={stage}")
+    return f"{window.URL}?stage={stage}"
+
+
+def do_draft(args):
+    sid = _find(args.session)
+    mark = server.takes.draft_info(server._saved(sid)[1])
+    if not mark:
+        raise Problem("That session is not on a stage. To try a change without saving it, use --try.")
+    fresh = server.takes.new_version(mark["id"], sid, args.label, args.note)
+    try:
+        label = server.takes.show(fresh)
+    except BaseException:
+        server.takes.drop(fresh)
+        raise
+    return {"stage": mark["id"], "take": mark["take"], "version": fresh, "label": label, "next": "Change it like any session, then ask the singer to listen."}
 
 
 def do_rename(args):
@@ -1377,6 +1476,12 @@ def _tune_timing(w, wanted, strength, ids):
 
 
 def do_tune(args):
+    if args.stage:
+        return _tune_stage(args)
+    if args.take is None:
+        raise Problem("Give a take to tune, or --stage for the takes on a stage.")
+    if args.takes or args.label or args.note:
+        raise Problem("--takes, --label and --note go with --stage.")
     if args.trial:
         args.trial = False
         args.out = args.out or _free(args.take.parent / f"{args.take.stem} trial")
@@ -1399,6 +1504,52 @@ def do_tune(args):
     except Exception:                                   # nothing half-tuned is left among the sessions
         _discard(sid, last)
         raise
+
+
+def _tune_stage(args):
+    """Tune takes on a stage. Every result is a draft beside the others: only the singer keeps one, in the app."""
+    if args.take or args.reference or args.backing or args.separate_reference or args.out or args.trial or args.title:
+        raise Problem("With --stage, the takes, reference and backing are the stage's own and nothing is exported. "
+                      "Leave out the take, --reference, --backing, --out, --title and --trial.")
+    stage = _stage(args.stage)
+    here = server.takes.state(stage)["takes"]
+    wanted = _ids(args.takes) if args.takes else {t["take"] for t in here}
+    if missing := sorted(wanted - {t["take"] for t in here}):
+        raise Problem(f"There is no take {missing[0]} on this stage. It has {', '.join(str(t['take']) for t in here) or 'none'}.")
+    chosen = [t for t in here if t["take"] in wanted]
+    tune = melody.read(args.melody.read_bytes(), args.melody.name) if args.melody else None
+    made, failed, notes = [], [], []
+    with server.takes.working(stage, "Getting ready…") as say:
+        sources = {t["take"]: t["versions"][0]["sid"] for t in chosen}
+        args.reference = server.takes.read(stage)["reference_path"]
+        args.backing = server.takes.read(stage)["backing_path"]
+        if not (args.key or args.reference or tune):    # takes of one part share a key, whatever each was detected as
+            found = [server._load(sid).an.key["name"] for sid in sources.values()]
+            args.key = max(found, key=found.count)
+            notes.append(f"The key was detected as {args.key} and used for every take. If that is wrong, tune again with --key.")
+        for k, take in enumerate(chosen, 1):
+            say(f"Tuning take {take['take']} ({k} of {len(chosen)}), {args.style}…")
+            sid = server.takes.new_version(stage, sources[take["take"]], args.label or args.style.capitalize(), args.note)
+            try:
+                with tempfile.TemporaryDirectory() as folder:
+                    mine = copy.copy(args)              # tuning fills in some of the options
+                    mine.no_mix = True
+                    r = _tune(mine, Work(sid), Path(take["name"]).stem, tune, Path(folder) / "out")
+                label = server.takes.show(sid)
+            except (Problem, HTTPException, ValueError) as error:
+                server.takes.drop(sid)                  # one take that can't be tuned doesn't stop the others
+                failed.append({"take": take["take"], "why": str(getattr(error, "detail", error))})
+                continue
+            except BaseException:
+                server.takes.drop(sid)
+                raise
+            made.append({"take": take["take"], "version": sid, "label": label, **{k: r[k] for k in ("did", "result", "worth_a_listen", "warnings") if k in r}})
+    if not made:
+        raise Problem("; ".join(f"Take {f['take']}: {f['why']}" for f in failed))
+    out = {"stage": stage, "style": args.style, "made": made, "not_tuned": failed, "notes": notes, "next": LISTEN}
+    return out if args.json else {**out, "made": [{"take": m["take"], "version": m["version"], "label": m["label"], **{
+        k: v for k, v in m["result"].items() if k.startswith(("notes_from", "timing_from"))}, "worth_a_listen": len(m["worth_a_listen"]),
+        "warnings": len(m["warnings"])} for m in made]}
 
 
 def _style(args):

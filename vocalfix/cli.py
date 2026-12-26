@@ -108,7 +108,11 @@ def parser():
     p.add_argument("--reference", type=Path)
     p.add_argument("--backing", type=Path)
     p = add("tune", "Tune a vocal in one go: timing, levels, pitch, export and a before/after check.", False)
-    p.add_argument("take", type=Path)
+    p.add_argument("take", type=Path, nargs="?")
+    p.add_argument("--stage", help="tune the takes on this stage instead of a file. Each result is a version the singer listens to and may keep")
+    p.add_argument("--takes", help="with --stage: only these takes, such as 1,3")
+    p.add_argument("--label", help="with --stage: a short name for the version, such as \"Softer\" (the style if you don't say)")
+    p.add_argument("--note", help="with --stage: one line for the singer about what is different")
     p.add_argument("--reference", type=Path, help="the original singer's vocal, without the band")
     p.add_argument("--separate-reference", action="store_true", help="the reference is a full song: extract its vocal first")
     p.add_argument("--melody", type=Path, help="the written notes: a MIDI file, or CSV rows of start, end, note")
@@ -156,6 +160,23 @@ def parser():
     p.add_argument("--reference-db", type=float, default=-11.0, help="the reference's level against the vocal")
     p.add_argument("--reverb", type=float, default=1.0, help="0 for none, 1 for a small room")
     p.add_argument("--loudness", type=float, default=-14.0, metavar="LUFS")
+
+    # takes to choose from
+    p = add("stage", "Put takes of the same part side by side in the app, for the singer to compare.", False)
+    p.add_argument("files", type=Path, nargs="+", metavar="TAKE")
+    p.add_argument("--reference", type=Path, help="the original singer's vocal, for all takes")
+    p.add_argument("--separate-reference", action="store_true", help="the reference is a full song: extract its vocal first")
+    p.add_argument("--backing", type=Path)
+    p.add_argument("--title")
+    p.add_argument("--to", metavar="STAGE", help="add the takes to this stage instead of a new one")
+    p = add("takes", "What is on a stage: takes, versions, how far off each is, and which one the singer kept.", False)
+    p.add_argument("stage", nargs="?", default="last", help="stage id, title, or last (the newest)")
+    p.add_argument("--list", action="store_true", help="list the stages instead")
+    p.add_argument("--show", action="store_true", help="open the stage in the browser, if VocalFix is running")
+    p.add_argument("--discard", metavar="VERSION", help="remove a version by its id. Kept ones stay")
+    p = add("draft", "Copy a version on a stage, to change the copy and keep the one the singer has heard.")
+    p.add_argument("--label", required=True, help="a short name for the new version")
+    p.add_argument("--note", help="one line for the singer about what is different")
 
     # sessions
     p = add("open", "Analyse a recording and save it as a session.", False)
@@ -436,6 +457,10 @@ def main(argv=None):
                 print(f"vocalfix: there is no file at {path}", file=sys.stderr)
                 return 2
             setattr(args, name, path.expanduser())
+    for path in getattr(args, "files", ()):
+        if not path.expanduser().is_file():
+            print(f"vocalfix: there is no file at {path}", file=sys.stderr)
+            return 2
     try:
         with contextlib.redirect_stdout(sys.stderr):        # the models print; results are the only thing on stdout
             from vocalfix import commands

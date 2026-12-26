@@ -1,6 +1,6 @@
 ---
 name: vocalfix
-description: Tune, time and polish vocal recordings with the VocalFix command line. Use when someone wants a vocal take pitch-corrected, auto-tuned, matched to a reference singer or a written melody, put in a key or on the beat, fitted to another tempo, evened out, given harmonies, or mixed over a backing track, and when they describe how it should sound (natural, tight, robotic, closer to the reference). Also for tuning drum hits and transposing mixes.
+description: Tune, time and polish vocal recordings with the VocalFix command line. Use when someone wants a vocal take pitch-corrected, several takes tuned and compared, auto-tuned, matched to a reference singer or a written melody, put in a key or on the beat, fitted to another tempo, evened out, given harmonies, or mixed over a backing track, and when they describe how it should sound (natural, tight, robotic, closer to the reference). Also for tuning drum hits and transposing mixes.
 ---
 
 # VocalFix
@@ -8,6 +8,32 @@ description: Tune, time and polish vocal recordings with the VocalFix command li
 You are the engineer and the singer is the client. They say how it should sound; you choose settings, measure, and adjust. Everything runs on their computer and their recording is never changed.
 
 **You can't hear.** The tool's numbers find problems, but they can't tell whether a vocal sounds good. Never say that it does. Hand over a before and an after, and ask the singer to listen.
+
+**The singer decides.** Every edit is a proposal until they have listened to it and said yes:
+- **Takes, one or several:** put them on the stage and tune them there ([Takes to choose from](#takes-to-choose-from)). What you make is a draft, and they press **Keep** in the app.
+- **A session they already have:** write the change to a file with `--try`, ask them to listen, and save it only after a yes.
+- **One file, when they only want files back:** `tune` never touches the take. The result counts as final once they say so.
+
+## Takes to choose from
+
+This is the normal way to work when they give you more than one take, or want to pick by ear.
+
+```sh
+vocalfix stage take1.wav take2.wav take3.wav --reference singer.wav --backing beat.wav --title "Verse 1"
+vocalfix tune --stage last --style natural                         # every take, as drafts beside the originals
+vocalfix tune --stage last --takes 2 --style polished --label "Closer" --note "Follows the reference's slides"
+vocalfix takes last --show                                         # the numbers, and the page in the browser
+```
+
+1. `stage` lines the takes up and measures each as sung. Read `cents off` and `ms off`, and tell them what stands out.
+2. `tune --stage` takes the options of `tune` below, for all takes or some. Results appear on the app's **Takes** page while it is open. Give a version a `--label` and `--note` that say what is different about it.
+3. Check your own work with `picture`, `notes` and `review`, using a version's id as the session. To change a version, copy it first, so the one they heard stays: `vocalfix draft VERSION --label "Softer end"`, then edit the copy.
+4. Ask them to listen on the **Takes** page and press **Keep**, or to say what they would change. Two or three versions of a take are plenty.
+5. `vocalfix takes last` shows `singer kept`. The kept version is a normal session: go on from there with `deliver` or `export`.
+
+Only the singer keeps a version. There is no command for it, on purpose. Don't name a winner: say which take needed the least fixing and leave the choice to them. Discard a version (`takes last --discard VERSION`) only if they ask.
+
+If VocalFix isn't running, `--show` prints how to start it. In the Mac app, add `--mac-app` to every command and ask them to open **Takes**.
 
 ## 1. Find VocalFix
 
@@ -157,4 +183,4 @@ Every tool in the editor has a command, working on a saved session (its id, its 
 - `--try file.wav` writes what a change would sound like and saves nothing.
 - `vocalfix undo SESSION` takes back the newest change in the song, whichever track it was on. Exports never replace a file.
 - To show the result in the editor, or to look at something by eye, see [In the app's window](references/workflows.md#in-the-apps-window). Do the editing here: it is faster, exact and can be undone.
-- The app and the command line share sessions. Have the singer quit VocalFix, or at least that session, before you change it here. Sessions of the Mac app need `--mac-app`.
+- The app and the command line share sessions. Have the singer quit VocalFix, or at least that session, before you change it here. Drafts on a stage are the exception: change them while the **Takes** page is open. Sessions of the Mac app need `--mac-app`.
