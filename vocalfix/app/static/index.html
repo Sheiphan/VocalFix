@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=34">
+  <link rel="stylesheet" href="app.css?v=35">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -74,6 +74,7 @@
 
   <div class="header-actions">
     <button class="btn ghost" id="btnUndo" type="button" aria-label="Undo" aria-keyshortcuts="Meta+Z Control+Z" title="Undo" hidden disabled>Undo</button>
+    <button class="btn ghost" id="btnTakes" type="button" title="Compare several takes of one part and keep the best"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg> <span>Takes</span></button>
     <button class="btn ghost" id="btnSessions" type="button" aria-haspopup="dialog"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg> <span>Sessions</span></button>
     <button class="btn ghost" id="newSession" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> New session</button>
     <button class="btn ghost" id="backEditor" hidden>Back to editor <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
@@ -114,6 +115,51 @@
     </div>
     <div class="private"><svg class="ico" aria-hidden="true"><use href="#i-lock"/></svg> Your audio stays on this device</div>
   </div>
+</section>
+
+<!-- ============================================================ takes -->
+<section id="takes" aria-labelledby="takesTitle" hidden>
+  <div class="takes-top">
+    <h2 id="takesTitle">Takes</h2>
+    <select id="stagePick" aria-label="Open earlier takes"></select>
+    <button class="btn sm" type="button" id="stageNew" hidden><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>New takes</button>
+  </div>
+  <div id="takesSetup">
+    <p class="hint">Add the takes you like of one part. Tune them all, listen to them side by side, and keep one.</p>
+    <button class="drop" type="button" id="dropTakes"><strong>Drop your takes here</strong><span class="drop-hint">Several at once is fine. WAV, MP3, FLAC, AIFF or M4A</span></button>
+    <ol id="setupTakes"></ol>
+    <div class="setup-song">
+      <button class="btn" type="button" id="pickReference" data-song="reference"><svg class="ico" aria-hidden="true"><use href="#i-ref"/></svg><span id="setupReference">Add reference vocal</span></button>
+      <button class="btn" type="button" id="pickBacking" data-song="backing"><svg class="ico" aria-hidden="true"><use href="#i-wave"/></svg><span id="setupBacking">Add backing track</span></button>
+      <input id="setupTitle" type="text" maxlength="120" placeholder="Name, such as Verse 1" aria-label="Name for these takes">
+    </div>
+    <button class="btn primary lg" type="button" id="setupStart" disabled>Compare takes</button>
+  </div>
+  <div id="takesStage" hidden>
+    <div class="takes-tune">
+      <label for="tuneStyle">Sound</label><select id="tuneStyle"><option value="natural">Natural</option><option value="polished">Polished</option><option value="tight">Tight</option><option value="robotic">Robotic</option></select>
+      <span id="tuneKeyRow"><label for="tuneKey">Key</label> <input id="tuneKey" type="text" maxlength="40" placeholder="Detected"></span>
+      <button class="btn primary" type="button" id="tuneAll">Tune all takes</button>
+      <button class="btn" type="button" id="addTakes"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Add takes</button>
+      <span class="hint" id="tuneHint"></span>
+    </div>
+    <p id="takesWorking" role="status" hidden><i aria-hidden="true"></i><span></span></p>
+    <p id="takesProblem" role="alert" hidden></p>
+    <div class="takes-bar">
+      <button class="btn primary" type="button" id="takesPlay" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Play</span></button>
+      <output id="takesClock">0:00.00</output>
+      <button class="btn sm" type="button" id="takesLoop" hidden><span id="takesLoopText"></span><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="btn sm" type="button" id="hearReference" aria-pressed="false" hidden>Hear reference</button>
+      <label class="chk" id="hearBackingRow" hidden><input type="checkbox" id="hearBacking"> Backing <input type="range" id="takesBackingGain" min="0" max="1" step="0.05" aria-label="Backing level"></label>
+      <span class="hint">All versions play equally loud. Drag across a wave to loop a part.</span>
+    </div>
+    <div class="takes-graph"><canvas id="takesPitch" role="img" aria-label="Pitch of the chosen version"></canvas>
+      <div class="takes-legend"><b id="takesPitchLabel"></b><span class="l-sung">As sung</span><span class="l-tuned">Tuned</span><span class="l-ref">Reference</span></div></div>
+    <div id="takesList"></div>
+  </div>
+  <input type="file" id="fileTakes" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Choose takes" multiple hidden>
+  <input type="file" id="fileTakesReference" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Choose a reference vocal" hidden>
+  <input type="file" id="fileTakesBacking" accept="audio/*,.wav,.mp3,.flac,.aiff,.aif,.m4a" aria-label="Choose a backing track" hidden>
 </section>
 
 <!-- ============================================================ workspace -->
@@ -632,11 +678,12 @@
 </dialog>
 <div id="busy" role="status" hidden><div class="busy-card"><div class="spinner" aria-hidden="true"></div><div id="busyText">Working…</div><div class="busy-sub">This runs on your computer and can take a few seconds.</div></div></div>
 <div id="toast" role="status"></div>
-<script src="app.js?v=49"></script>
+<script src="app.js?v=50"></script>
 <script src="notetools.js?v=17"></script>
 <script src="song.js?v=8"></script>
 <script src="tracks.js?v=4"></script>
 <script src="library.js?v=4"></script>
+<script src="takes.js?v=1"></script>
 <script src="arrange.js?v=1"></script>
 <script src="together.js?v=3"></script>
 <script src="tone.js?v=2"></script>

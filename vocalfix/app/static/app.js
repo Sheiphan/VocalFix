@@ -168,7 +168,7 @@ function toast(msg, ms = 2600, type) {
 }
 function busy(on, text) {
   S.busy = on;
-  $('header').inert = $('#welcome').inert = $('main').inert = on;
+  $('header').inert = $('#welcome').inert = $('#takes').inert = $('main').inert = on;
   if (text) $('#busyText').textContent = text;
   $('#busy').hidden = !on;
   updateUndoButton();
@@ -355,6 +355,8 @@ window.addEventListener('drop', e => {
   if (S.busy) return;
   const files = [...e.dataTransfer.files];
   if (!files.length) return;
+  if (!$('#takes').hidden) return dropOnTakes(files, e.target);
+  if (files.length > 2) return takesFrom(files);          // more than a take and its reference: takes to compare
   const zone = zoneOf(e)?.dataset.pick;
   if (zone === 'backing') return setBacking(files[0]);
   if (zone) { setFile(zone, files[0]); if (zone === 'take' && files[1]) setFile('orig', files[1]); return; }
@@ -386,6 +388,7 @@ async function analyse() {
 }
 
 function setView(hasSession) {
+  leaveTakes();
   document.body.dataset.state = hasSession ? 'session' : 'empty';
   $('#welcome').hidden = hasSession;
   $('#workspace').hidden = !hasSession;

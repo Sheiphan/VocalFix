@@ -688,6 +688,8 @@ def list_sessions():
             continue
         try:
             info = json.loads(info_path.read_text())
+            if takes.hidden(info):
+                continue                                # a version on the takes stage that nobody has kept
             accepted = folder / "accepted.json"
             fixes = len(json.loads(accepted.read_text())) if accepted.exists() else 0
             project = info.get("project") and projects.setdefault(info["project"], _project_of(folder.name))
@@ -746,7 +748,8 @@ def open_session(sid: str):
         if s.beats is None:
             s.beats = info.get("backing_beats") or _beats(folder / info["backing_path"], len(s.take) / SR)
         backing = {"name": info["backing_name"], "url": f"/api/session/{sid}/audio/{info['backing_path']}"}
-    _save_json(LAST_SESSION, {"sid": sid, "take_name": saved["take_name"]})
+    if not takes.hidden(saved):
+        _save_json(LAST_SESSION, {"sid": sid, "take_name": saved["take_name"]})
     return {**_session_json(s), "edits": edits, "protected": protected, "backing": backing,
             "project": _project_of(sid)}
 
@@ -797,6 +800,7 @@ def _unpack(z, inside, folder):
             raise ValueError("some of its audio is missing")
     info["take_name"] = Path(str(info["take_name"])).name
     info.pop("project", None)                           # songs get a new id with their new sessions
+    info.pop("stage", None)
     info.setdefault("reference_name", None)
     info.setdefault("reference_path", None)
     _save_json(folder / "session.json", info)
@@ -2659,5 +2663,7 @@ def feedback(sid: str, fb: Feedback):
 def _404():
     raise HTTPException(404, "Session not found (the app was restarted): open the file again.")
 
+
+from vocalfix.app import takes  # noqa: E402 - it uses this module, and adds its routes to app
 
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
