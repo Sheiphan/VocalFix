@@ -2067,7 +2067,7 @@ function updateGuide() {
   $('#btnNoteInspector').hidden = $('#btnShapeNotes').hidden = $('#btnTone').hidden = $('#btnSplitNote').hidden = !isNoteTool() || !S.noteSelection.size;
   $('#btnNoteInspector').hidden ||= !hasPitchAnalysis();
   $('#btnMergeNotes').hidden = !group;
-  if (selectedNotes().length < S.noteSelection.size) $('#btnSplitNote').hidden = $('#btnMergeNotes').hidden = true;
+  if (S.noteSelection.size && selectedNotes().length < S.noteSelection.size) $('#btnSplitNote').hidden = $('#btnMergeNotes').hidden = true;
   $('#btnCopyNotes').hidden = $('#btnDuplicateNotes').hidden = !isNoteTool() || !S.noteSelection.size;
   $('#btnPasteNotes').hidden = !isNoteTool() || !S.clipboard;
   if (!S.sess) return;
