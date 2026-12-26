@@ -1,6 +1,7 @@
 """The vocal chain: fitted to the voice, inside its limits, and never making S sounds louder than they were."""
 import io
 import json
+import re
 import zipfile
 from types import SimpleNamespace
 
@@ -54,6 +55,8 @@ def test_the_amount_grows_the_feeling_and_leaves_the_repairs():
     assert {k for k, s in none.items() if s["on"]} <= set(chain.REPAIRS) and none["sibilants"]["on"]
     assert some["room"]["db"] < all_["room"]["db"] and some["compress"]["db"] < all_["compress"]["db"]
     assert some["sibilants"] == all_["sibilants"]
+    said = [x["why"] for v in chain.VIBES for x in chain.suggest(r, v, .5)["steps"].values()]
+    assert not [w for w in said if re.search(r"\d\.\d\d\d", w)]                          # not "about 11.3333 is usual"
 
 
 def test_a_chain_with_nothing_on_gives_back_the_vocal(sharp):

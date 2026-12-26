@@ -143,7 +143,7 @@ def suggest(reading, vibe="clean", amount=USUAL, refs=()):
         aim = audit.S_USUAL - .5 - v.get("s", 0) * min(1, by)
         need = round(float(np.clip(s - aim, 0, 7)) * 2) / 2
         if need >= 1:
-            use("sibilants", f"They are {-s:g} dB under your voice; about {-aim:g} is usual." if s <= 0 else "They are louder than your voice.", db=need)
+            use("sibilants", f"They are {-s:g} dB under your voice; about {round(-aim, 1):g} is usual." if s <= 0 else "They are louder than your voice.", db=need)
         else:
             use("sibilants", "They are fine. This only keeps later steps from bringing them up.", db=0)
 
