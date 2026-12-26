@@ -1,6 +1,8 @@
 # VocalFix user guide
 
-VocalFix is a pitch and timing editor for isolated vocal takes. It listens to your take, points out notes worth checking, and lets you fix them your way. You can pull notes to the song's key, match a reference singer, move notes by hand, draw the pitch line you want, or move a word onto the beat. Every change is a preview you can compare by ear before you accept it. When you're done, export a WAV that lines up with your DAW project.
+VocalFix is a pitch and timing editor for isolated vocal takes. It listens to your take, points out notes worth checking, and lets you fix them your way. You can pull notes to the song's key, match a reference singer, move notes by hand, draw the pitch line you want, or move a word onto the beat. Every change is a preview you can compare by ear before you accept it.
+
+Once it's in tune, the [Vocal chain](#finish-the-sound-the-vocal-chain) page finishes the sound: level, S sounds, tone, compression, echo and reverb, fitted to your voice and to the feeling you want. When you're done, export files that line up with your DAW project.
 
 Everything runs on your own computer. Your audio is never uploaded anywhere.
 
@@ -85,7 +87,7 @@ To swap a file, click it to replace it, or use × to remove it. **How it works**
 
 ### Record a take
 
-Click **Record a take instead** on the start screen. Choose a microphone, set a tempo and count-in, and add a backing track if you want to sing along. Wear headphones, so only your voice is recorded. Listen back, then click **Analyse this take**. The first time, your browser or Mac asks for microphone access.
+Click **Record a take instead** on the start screen. Choose a microphone, set a tempo and count-in, and add a backing track if you want to sing along. **Keep the metronome on while recording** helps when there is no beat to follow. Wear headphones, so only your voice is recorded. Listen back, then click **Analyse this take**. The first time, your browser or Mac asks for microphone access.
 
 ### Reopen earlier sessions
 
@@ -649,9 +651,18 @@ To come back later, open **Takes** and choose the part from the list at the top.
 
 A tuned vocal can still sound unfinished: uneven, sharp, or dry. The **Vocal chain** page takes it the rest of the way. You say how it should feel, and get a finished version that is fitted to your voice. You compare versions, change what you like, and export.
 
-Open a session, accept the fixes you want, and click **Vocal chain** at the top. Your recording and your pitch fixes stay as they are.
+Open a session, accept the fixes you want, and click **Vocal chain** at the top. Your recording and your pitch fixes stay as they are. The first time, a whole song can take up to half a minute to measure.
 
 ![The Vocal chain page: feelings to choose from, and versions to compare](images/55-chain-page.png)
+
+### Your first five minutes
+
+1. Click **Clean**, then **Warm**, then the feeling your song has.
+2. Drag across a line you know well, to loop it. Pick one with a few S sounds in it.
+3. Press `1`, `2`, `3` and `4` to switch while it plays. If you have a beat, leave **Beat** on: a vocal that sounds great alone can still sit wrong in the song.
+4. Click **Compare blind** and choose with your ears only.
+5. Change one thing in the winner, such as **Amount** or the reverb. Listen again, and stop when you like it.
+6. **Export** it. Take **Finished** if you want it as it is, or **Prepared** if you would rather use your own effects.
 
 ### Make a version
 
@@ -670,15 +681,25 @@ Click a feeling. Each click makes a new version next to **Tuned only**, so you c
 | **Background** | Softer and further back, for layers and ad-libs |
 | **Lo-fi** | Like an old small speaker |
 
-They are not fixed presets. VocalFix measures your vocal first: how loud your S sounds are, whether your vowels lack presence, how much your lines jump in level. **What I found in this vocal**, at the bottom, lists it. If your S sounds are already sharp, for example, *Airy* adds no brightness to your voice and takes the air from the reverb instead.
+They are not fixed presets. VocalFix measures your vocal first: how loud your S sounds are, whether your vowels lack presence, how much your lines jump in level. If your S sounds are already sharp, for example, *Airy* adds no brightness to your voice and takes the air from the reverb instead.
+
+**What I found in this vocal**, further down the page, lists what it measured:
+
+![What I found in this vocal: loud S sounds, a dip in presence, and the times to listen to](images/60-chain-found.png)
+
+Click a time to hear that spot. *Matters a lot* comes first when you decide what to work on. *Small* things are often fine as they are.
 
 ### Compare
+
+![Six versions over the beat, with the volume of the vocal over it](images/58-chain-compare.png)
 
 - **Play and switch.** Press `Space`, then `1` to `9`. The music carries on from the same place.
 - **Loop a line.** Drag across a wave. `Esc` plays the whole song again.
 - **Same loudness** is on, because a louder version always seems better. Turn it off to hear how near or far each one sits.
 - **Beat** plays your backing track, if the session has one. **Vocal over the beat** sets how loud you sit in it: about +3 dB is usual for released pop, +1.5 sits in the track, +4.5 is up front.
-- **Compare blind** hides the names and shuffles the versions. Choose the one you like, and it tells you which it was. This is the best test there is.
+- **Compare blind** hides the names and shuffles the versions. Click **I like this one**, and it tells you which it was. This is the best test there is.
+
+![The blind test: Version A to F, with no names, waves or numbers](images/59-chain-blind.png)
 
 ### Change it
 
@@ -690,6 +711,23 @@ Click a version to see its steps, from first to last. Each says why it is set th
 - **Turn a step off** with its box to hear what it does. If you can't tell, leave it off.
 - **Move a control** and the sound follows a few seconds later, while it keeps playing. What you set by hand stays when you change the amount. **Undo my changes** brings back the fitted settings.
 - **Copy** a version before you try something big.
+
+What each step does, in the order it works:
+
+| Step | What it does | Too much sounds |
+| --- | --- | --- |
+| **Low cut** | Removes rumble and breath thumps below your lowest note | Thin |
+| **Even level** | Brings quiet and loud lines closer together, and turns breaths down | Flat, with no big moment |
+| **S sounds** | Turns down sharp S and SH sounds | Like a lisp |
+| **Presence** | Lifts the part of your vowels that makes words clear | Harsh or nasal |
+| **Tone** | More or less body, bite and air | Muddy, sharp or hissy |
+| **Compression** | Turns down the loudest moments, so the voice stays close | Squashed, with loud breaths |
+| **Colour** | Warm distortion, for grit | Fuzzy |
+| **Narrow sound** | Keeps only the middle, like a small speaker | Far away and dull |
+| **Echo** | Repeats, in time with your song if it has a tempo | Busy, with words on top of each other |
+| **Reverb** | The room around your voice | Washed out and far back |
+| **Space between lines** | Turns echo and reverb down while you sing, and lets them open up in the gaps | Reverb that seems to pump |
+| **Level in the song** | How near or far the version sits. You only hear it with **Same loudness** off | Sticks out, or gets lost |
 
 A yellow line warns you when something may have gone too far, such as S sounds that got louder.
 
@@ -707,7 +745,7 @@ Moments are effects on one word or line:
 | **Telephone line** | One line sounds like a small speaker |
 | **Dry line** | Echo and reverb stop for one line |
 
-**Suggest some** puts a few in the longest gaps. Listen to each with its play button, and turn off what you don't need. Three or four in a song are often enough.
+**Suggest some** puts a few in the longest gaps. Listen to each with its play button, and turn off what you don't need. Three or four in a song are often enough. If it finds no gap that is long enough, it says so: choose a kind and a line yourself, and click **Add**.
 
 Echoes follow your song's tempo. If there is no backing track with a clear beat, set the tempo under [Song setup](#song-setup-tempo-bars-and-chords).
 
@@ -716,6 +754,10 @@ Echoes follow your song's tempo. If there is no backing track with a clear beat,
 Click **Chat** and say how it should feel: "Airy but close", "Same as this one, but less reverb" or "Put an echo at the end of line 7". It adds new versions and leaves yours alone. See [how to set it up](#set-up-the-chat).
 
 ### Export for your DAW
+
+![Choosing what to export, and the files it made](images/61-chain-export.png)
+
+Choose the version, tick what you need and click **Export**. To save copies in your project as well, type its folder. Existing files are never overwritten.
 
 | File | Use it for |
 | --- | --- |
@@ -731,6 +773,7 @@ All files start with your take and are equally long, so drop them in at the star
 
 - VocalFix can't hear whether it sounds good. It measures, and you decide.
 - Use the finished file **or** your own chain on the prepared one, not both on top of each other.
+- Versions are saved with the session, so they are there when you open it again. **Save file** under **Sessions** takes them along to another computer.
 - If you fix more notes later, your versions follow the new tuning.
 - The chain works on one vocal. In a song with [several tracks](#doubles-and-harmonies-several-tracks), each track has its own versions. **Background** suits doubles.
 
@@ -1002,6 +1045,9 @@ uv run --locked vocalfix tune take.wav --reference singer.wav --style natural --
 | `inspect take.wav --reference singer.wav` | Maps the song before you change anything: where you follow the reference, in which octave, and where you sing alone |
 | `picture last pitch.png --range 57-93` | Draws your pitch, the reference and the result over each other |
 | `notes last --range 57-75` | Lists each note: what you sang, what it is now, the reference's note, and how late it is |
+| `chain last --vibe airy --amount 50%` | Makes a version on the [Vocal chain](#finish-the-sound-the-vocal-chain) page. `chain last` alone lists your versions and the lines you can put a moment on |
+| `audit vocal.wav --backing music.wav` | Checks a vocal in its mix, as in [Get mixing advice](#run-the-check-yourself) |
+| `mix vocal.wav music.wav out.wav` | Puts a finished vocal over a backing track, to hear it in place |
 | `undo last` | Takes back the last change made from the command line |
 | `send-back last` | Saves the result next to the file you opened, as `NAME tuned.wav`, for your DAW |
 | `deliver last results` | Writes the tuned vocal, your take at the same loudness, and a report. With a backing track, it adds mixes |
@@ -1113,4 +1159,8 @@ These keys can't be changed. Shortcuts pause while you type in a text field.
 - **A word won't move.** Pin its neighbours first: without pins, the whole phrase flexes. Check that the phrase isn't protected.
 - **No beat grid or click.** VocalFix couldn't find a steady beat in the backing. A track with clear drums works best.
 - **In tune, but it doesn't sound professional.** That is usually the level, S sounds, tone or space, not the pitch. Open the [Vocal chain](#finish-the-sound-the-vocal-chain) page.
+- **My chain versions all sound alike.** Raise **Amount**, or compare feelings that are far apart, such as *Intimate* and *Dreamy*. **Same loudness** also hides how loud each one is, on purpose.
+- **The chain made me lisp.** Lower **S sounds** by 1 or 2 dB.
+- **It sounds squashed, or the breaths are loud.** Lower **Compression**, or turn **Breaths** down under **Even level**.
+- **I can't hear a difference between Tuned only and Clean.** That is a good sign: your vocal needed little. Try it over the beat before you add more.
 - **The reference sounds out of place.** It needs to be an isolated vocal. A full mix won't line up well.
