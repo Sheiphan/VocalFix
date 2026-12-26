@@ -173,6 +173,7 @@ def parser():
     p.add_argument("stage", nargs="?", default="last", help="stage id, title, or last (the newest)")
     p.add_argument("--list", action="store_true", help="list the stages instead")
     p.add_argument("--show", action="store_true", help="open the stage in the browser, if VocalFix is running")
+    p.add_argument("--key", help='set the song\'s key for every take, such as "F minor", or auto for the best fit')
     p.add_argument("--discard", metavar="VERSION", help="remove a version by its id. Kept ones stay")
     p = add("draft", "Copy a version on a stage, to change the copy and keep the one the singer has heard.")
     p.add_argument("--label", required=True, help="a short name for the new version")

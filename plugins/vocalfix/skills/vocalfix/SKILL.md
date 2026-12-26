@@ -26,10 +26,11 @@ vocalfix takes last --show                                         # the numbers
 ```
 
 1. `stage` lines the takes up and measures each as sung. Read `cents off` and `ms off`, and tell them what stands out.
-2. `tune --stage` takes the options of `tune` below, for all takes or some. Results appear on the app's **Takes** page while it is open. Give a version a `--label` and `--note` that say what is different about it.
-3. Check your own work with `picture`, `notes` and `review`, using a version's id as the session. To change a version, copy it first, so the one they heard stays: `vocalfix draft VERSION --label "Softer end"`, then edit the copy.
-4. Ask them to listen on the **Takes** page and press **Keep**, or to say what they would change. Two or three versions of a take are plenty.
-5. `vocalfix takes last` shows `singer kept`. The kept version is a normal session: go on from there with `deliver` or `export`.
+2. **Without a reference, settle the key first.** `takes` prints a `key` line. When it says it is a guess, ask for the song's key and set it for every take: `vocalfix takes last --key "F minor"`. A short part often fits several keys, and only the singer knows which. `tune --stage` then uses it by itself.
+3. `tune --stage` takes the options of `tune` below, for all takes or some. Results appear on the app's **Takes** page while it is open. Give a version a `--label` and `--note` that say what is different about it.
+4. Check your own work with `picture`, `notes` and `review`, using a version's id as the session. To change a version, copy it first, so the one they heard stays: `vocalfix draft VERSION --label "Softer end"`, then edit the copy.
+5. Ask them to listen on the **Takes** page and press **Keep**, or to say what they would change. Two or three versions of a take are plenty.
+6. `vocalfix takes last` shows `singer kept`. The kept version is a normal session: go on from there with `deliver` or `export`.
 
 Only the singer keeps a version. There is no command for it, on purpose. Don't name a winner: say which take needed the least fixing and leave the choice to them. Discard a version (`takes last --discard VERSION`) only if they ask.
 

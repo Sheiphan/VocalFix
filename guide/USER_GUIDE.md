@@ -562,7 +562,7 @@ Either way, you do the listening and choosing. Nothing is final until you click 
 1. Click **Takes** at the top of the window and drop your takes in, all at once if you like.
 2. Add a reference vocal and a backing track if you have them. They can't be added later, so do it now. Give the part a name, such as *Verse 1*.
 3. Click **Compare**. VocalFix lines the takes up with the first one and measures each as you sang it.
-4. Without a reference, type the song's key in **Key**, such as `F minor`. If you leave it empty, VocalFix detects the key, and a wrong guess pulls notes to the wrong place.
+4. Without a reference, choose the song's key under **Key**. The keys that fit what you sang come first (see [Choose the key](#choose-the-key)).
 5. Choose a **Sound** and click **Tune all**. Each take gets a tuned version under the one you sang. Tune again with another sound to compare more.
 
 What each sound does:
@@ -575,6 +575,18 @@ What each sound does:
 | **Robotic** | Audible auto-tune | Audible auto-tune on the singer's notes and timing |
 
 All of them also even out loud and quiet notes a little. Without a reference, only **Tight** and **Robotic** change the timing, and only if there is a backing track with a beat to follow.
+
+### Choose the key
+
+![The key picker with a best guess, and a hint that several keys fit equally well](images/48-takes-key.png)
+
+Without a reference, the key decides where every note goes, and a wrong key pulls notes to the wrong place. VocalFix listens to all your takes together and suggests the keys that fit. A short part often fits several keys equally well: if you never sing an F, nothing in the recording says whether the song is in F minor or C minor. So it shows a hint until you choose.
+
+- **You know the key:** choose it. All takes are then tuned to it, and an agent uses it too.
+- **You don't know it:** the chords of your beat usually tell you. Otherwise, try the keys listed first. If they fit equally well, they often give the same result.
+- **"May be wrong"** on a version means its key fits your singing clearly worse than others do. Choose another key and tune again.
+
+All takes on a page also share one tuning, so they sit together with each other and with your backing.
 
 ### Let Claude Code do it for you
 

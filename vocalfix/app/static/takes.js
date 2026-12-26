@@ -11,6 +11,9 @@ const STYLE_HINT = {
   tight: 'A modern pop sound.', robotic: 'Audible auto-tune.',
 };
 const REFERENCE = 'reference';
+const ALL_KEYS = NAMES.flatMap(n => [n + ' major', n + ' minor']);
+const FLATS = { 'C#': 'Db', 'D#': 'Eb', 'F#': 'Gb', 'G#': 'Ab', 'A#': 'Bb' };
+const keyLabel = name => { const [tonic, scale] = name.split(' '); return FLATS[tonic] ? `${tonic} / ${FLATS[tonic]} ${scale}` : name; };       // both spellings, so yours is there
 const takesOpen = () => !$('#takes').hidden;
 const versionsOf = stage => stage ? stage.takes.flatMap(t => t.versions.map(v => ({ ...v, take: t.take, first: t.versions[0] }))) : [];
 const selected = () => versionsOf(T.stage).find(v => v.sid === T.sel);
@@ -211,13 +214,39 @@ function showStage() {
   $('#takesProblem').textContent = stage.problem ? `Tuning stopped: ${stage.problem}` : '';
   $('#tuneAll').disabled = busyNow;
   $('#tuneAll').textContent = stage.takes.length > 1 ? `Tune all ${stage.takes.length} takes` : 'Tune this take';
-  $('#tuneKeyRow').hidden = !!stage.reference_name;
+  showKey();
   $('#hearReference').hidden = !stage.reference_name;
   $('#hearReference').setAttribute('aria-pressed', T.sel === REFERENCE);
   $('#hearBackingRow').hidden = !stage.backing_name;
   showNumbers();
   drawWaves();
   drawLines();
+}
+// The notes sung often fit several keys, so the best fits come first and the page says how sure it is.
+function showKey() {
+  const key = T.stage.key, pick = $('#tuneKey'), hint = $('#keyHint');
+  $('#tuneKeyRow').hidden = hint.hidden = !key;
+  if (!key) return;
+  if (document.activeElement !== pick || pick.dataset.stage !== T.stage.id) {
+    const option = (value, text) => { const o = el('option', null, text); o.value = value; return o; };
+    const group = (label, options) => { const g = el('optgroup'); g.label = label; g.append(...options); return g; };
+    const fit = key.fit.flat();
+    pick.replaceChildren(option('', `Best guess: ${key.chosen ? key.fit[0][0] : key.use}`), group(key.sure ? 'Fits your takes best' : 'Fit your takes equally well', fit.map(n => option(n, keyLabel(n)))),
+      group('Other keys', [...ALL_KEYS.filter(n => !fit.includes(n)).map(n => option(n, keyLabel(n))), option('chromatic', 'No key: nearest semitone')]));
+    if (key.chosen && ![...pick.options].some(o => o.value === key.chosen)) pick.prepend(option(key.chosen, key.chosen));       // such as a dorian set by an agent
+    pick.value = key.chosen ?? '';
+    pick.dataset.stage = T.stage.id;
+  }
+  const pairs = key.fit.map(names => names.join(' or ')).join(', ');
+  hint.classList.toggle('warn', key.poor || !key.chosen);
+  hint.textContent = key.chosen
+    ? key.poor ? `${key.chosen} fits what you sang less well than ${pairs}. Check that it is the song's key.` : ''
+    : key.sure ? `The key is a guess from the notes you sang. If you know the song's key, choose it.`
+      : `What you sang fits several keys equally well: ${pairs}. Choose the song's key if you know it.`;
+  hint.hidden = !hint.textContent;
+}
+async function chooseKey() {
+  try { takeStage(await api(`/api/stages/${T.stage.id}/key`, { key: $('#tuneKey').value })); } catch (error) { toast('Could not set the key. ' + error.message, 6000); }
 }
 function action(text, run, cls = 'text-btn') {
   const b = el('button', cls, text);
@@ -255,11 +284,17 @@ function showNumbers() {
     if (!now) { box.replaceChildren(el('span', 'hint', 'Measuring…')); continue; }
     const change = (field, unit) => {
       if (now[field] == null) return null;
-      const from = !v.original && was?.[field] != null && Math.round(was[field]) !== Math.round(now[field]) ? Math.round(was[field]) + ' → ' : '';
+      const before = now.against === 'key' ? now.was_cents : was?.[field];
+      const from = !v.original && before != null && Math.round(before) !== Math.round(now[field]) ? Math.round(before) + ' → ' : '';
       return `${from}${Math.round(now[field])} ${unit}`;
     };
     const parts = [['Pitch', change('pitch_cents', 'cents off')], ['Timing', change('timing_ms', 'ms off')]].filter(p => p[1]);
     box.replaceChildren(...parts.map(([label, text]) => { const s = el('span'); s.append(el('i', null, label), text); return s; }));
+    if (now.against === 'key') {
+      const line = el('span', now.poor_key ? 'warn' : null);
+      line.append(el('i', null, 'Key'), now.key + (now.poor_key ? ': may be wrong' : ''));
+      box.append(line);
+    }
     if (now.new_clicks?.length) box.append(el('span', 'warn', `Listen for a click at ${now.new_clicks.slice(0, 3).map(fmt).join(', ')}`));
     box.title = now.against === 'key' ? `Measured against ${now.key}` : 'Measured against the reference';
   }
@@ -458,9 +493,8 @@ function dragWave(event, node, sid) {
 
 // ------------------------------------------------------------------ tuning and choosing
 async function tuneAll() {
-  const key = $('#tuneKey').value.trim();
   try {
-    takeStage(await api(`/api/stages/${T.stage.id}/tune`, { style: $('#tuneStyle').value, key: T.stage.reference_name ? null : key || null }));
+    takeStage(await api(`/api/stages/${T.stage.id}/tune`, { style: $('#tuneStyle').value, key: T.stage.key ? $('#tuneKey').value : null }));
     look();
   } catch (error) { toast('Could not start tuning. ' + error.message, 6000); }
 }
@@ -488,6 +522,7 @@ $('#setupStart').onclick = startStage;
 $('#tuneAll').onclick = tuneAll;
 $('#tuneStyle').onchange = event => { $('#tuneHint').textContent = STYLE_HINT[event.target.value]; };
 $('#tuneHint').textContent = STYLE_HINT[$('#tuneStyle').value];
+$('#tuneKey').onchange = chooseKey;
 $('#takesPlay').onclick = toggleTake;
 $('#hearReference').onclick = () => choose(REFERENCE);
 $('#takesLoop').onclick = () => setLoop(null);

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090e">
   <title>VocalFix</title>
-  <link rel="stylesheet" href="app.css?v=35">
+  <link rel="stylesheet" href="app.css?v=36">
 </head>
 <body data-state="empty">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -138,11 +138,12 @@
   <div id="takesStage" hidden>
     <div class="takes-tune">
       <label for="tuneStyle">Sound</label><select id="tuneStyle"><option value="natural">Natural</option><option value="polished">Polished</option><option value="tight">Tight</option><option value="robotic">Robotic</option></select>
-      <span id="tuneKeyRow"><label for="tuneKey">Key</label> <input id="tuneKey" type="text" maxlength="40" placeholder="Detected"></span>
+      <span id="tuneKeyRow"><label for="tuneKey">Key</label> <select id="tuneKey" aria-describedby="keyHint"></select></span>
       <button class="btn primary" type="button" id="tuneAll">Tune all takes</button>
       <button class="btn" type="button" id="addTakes"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>Add takes</button>
       <span class="hint" id="tuneHint"></span>
     </div>
+    <p id="keyHint" role="status" hidden></p>
     <p id="takesWorking" role="status" hidden><i aria-hidden="true"></i><span></span></p>
     <p id="takesProblem" role="alert" hidden></p>
     <div class="takes-bar">
@@ -683,7 +684,7 @@
 <script src="song.js?v=8"></script>
 <script src="tracks.js?v=4"></script>
 <script src="library.js?v=4"></script>
-<script src="takes.js?v=1"></script>
+<script src="takes.js?v=2"></script>
 <script src="arrange.js?v=1"></script>
 <script src="together.js?v=3"></script>
 <script src="tone.js?v=2"></script>

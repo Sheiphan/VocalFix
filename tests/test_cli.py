@@ -28,7 +28,7 @@ REACHED = {
     "POST /api/session/{sid}/tone": "tone", "POST /api/session/{sid}/together": "shape", "POST /api/session/{sid}/together/undo": "undo",
     "POST /api/session/{sid}/tracks/export": "export", "POST /api/desktop/open-file": "open", "POST /api/session/{sid}/send-back": "send-back",
     "GET /api/stages": "takes", "POST /api/stages": "stage", "GET /api/stages/{stage}": "takes", "POST /api/stages/{stage}/takes": "stage",
-    "POST /api/stages/{stage}/tune": "tune", "GET /api/stages/{stage}/versions/{sid}": "takes", "POST /api/stages/{stage}/discard": "takes",
+    "POST /api/stages/{stage}/tune": "tune", "POST /api/stages/{stage}/key": "takes", "GET /api/stages/{stage}/versions/{sid}": "takes", "POST /api/stages/{stage}/discard": "takes",
 }
 ONLY_IN_THE_WINDOW = {
     "GET /api/session/{sid}/audio/{name}": "plays audio in the page", "GET /api/desktop/latest": "start screen", "POST /api/desktop/resume": "start screen",

@@ -227,7 +227,7 @@ def drop(sid):
 # ---------------------------------------------------------------- hearing and measuring a version
 def signature(folder, info):
     """Changes whenever the version would sound different, whichever program changed it."""
-    h = hashlib.sha1()
+    h = hashlib.sha1(b"2")                              # raise it when previews hold something new
     for name in STATE_FILES:
         path = folder / f"{name}.json"
         h.update(name.encode() + (path.read_bytes() if path.exists() else b"-"))
@@ -245,16 +245,21 @@ def known_preview(folder, info):
     return made if made["sig"] == signature(folder, info) and (folder / f"preview-{made['sig']}.wav").is_file() else None
 
 
-def _off_key(s, edits, track):
-    """Mean distance in cents of the notes that are heard from the nearest note of the key."""
-    key, off = s.an.key, []
-    scale = np.array([pc * 100 + 1200 * o + key["offset"] for o in range(11) for pc in key["scale_pcs"]])
+def _middles(s, edits, track):
+    """The pitch in the middle of every note that is heard, in cents."""
+    out = []
     for n in server._heard_notes(s, edits):
         a, b = int(n["start"] * 100), int(n["end"] * 100)
         middle = track.cents[a + (b - a) // 4:b - (b - a) // 4]
         if b - a >= 10 and np.isfinite(middle).sum() > 3:
-            off.append(np.abs(scale - np.nanmedian(middle)).min())
-    return round(float(np.mean(off)), 1) if off else None
+            out.append(round(float(np.nanmedian(middle)), 1))
+    return out
+
+
+def _off_key(middles, scale_pcs, offset):
+    """Mean distance in cents from the nearest note of a key."""
+    scale = np.array([pc * 100 + 1200 * o + offset for o in range(11) for pc in scale_pcs])
+    return round(float(np.mean([np.abs(scale - m).min() for m in middles])), 1) if middles else None
 
 
 def _measured(s, edits, out):
@@ -272,7 +277,9 @@ def _measured(s, edits, out):
         line = s.tr_or.cents[:n] + up[:n]
         line = np.r_[np.full(late, np.nan), line] if late > 0 else line[-late:]
     else:
-        found["pitch_cents"] = _off_key(s, edits, track)
+        key = s.an.key["scale_pcs"], s.an.key["offset"]         # before and after are measured against the same key
+        found.update(pitch_cents=_off_key(_middles(s, edits, track), *key), was_cents=_off_key(_middles(s, [], s.an.track), *key),
+                     scale_pcs=[int(pc) for pc in s.an.key["scale_pcs"]])
     found["new_clicks"] = measure.new_clicks(s.take, out) if changed else []
     return found, track.cents, line
 
@@ -304,11 +311,69 @@ def preview(sid):
         low, high = server._peaks(out, hop)
         made = {"sig": sig, "seconds": round(len(out) / server.SR, 3), "lufs": measure.loudness(out), "peak_db": measure.true_peak(out),
                 "numbers": numbers, "min": low, "max": high, "pitch": _thin(cents), "reference": None if line is None else _thin(line)}
+        if info["stage"]["original"] and s.orig is None:
+            made["notes"] = [[round(n.start, 3), round(n.end, 3), round(float(n.centre), 1)] for n in s.auto_notes if np.isfinite(n.centre)]
+            made["middles"] = _middles(s, [], s.an.track)
         server._save_json(folder / "preview.json", made)
         for old in folder.glob("preview-*.wav"):
             if old.name != f"preview-{sig}.wav":
                 old.unlink(missing_ok=True)
     return made
+
+
+# ---------------------------------------------------------------- the key all takes share
+ALIKE = 3.0                                 # cents: keys this close to the best one fit as well as it does
+WORSE = 5.0                                 # cents: a key this much further off is probably not the song's
+
+
+def _notes(stage):
+    """The notes of every take as sung, or None while one is still to be measured."""
+    out = []
+    for sid, info in members(stage):
+        if info["stage"]["original"]:
+            made = known_preview(server.APP_DIR / sid, info)
+            if made is None or "notes" not in made:
+                return None
+            out += made["notes"]
+    return out or None
+
+
+def scale_of(name):
+    """The notes of a key by its name, such as F minor."""
+    if name == "chromatic":
+        return list(range(12))
+    tonic, _, scale = name.partition(" ")
+    return sorted((server.NAMES.index(tonic) + s) % 12 for s in server.SCALES[scale])
+
+
+def keys(stage):
+    """Which keys fit what was sung on all takes together, and the one to tune to. None with a reference, which decides
+    the notes itself, or before every take is measured."""
+    info = read(stage)
+    notes = None if info["reference_path"] else _notes(stage)
+    ranked = server.keymod.fits(notes) if notes else []
+    if not ranked:
+        return None
+    best = ranked[0]["cents"]
+    alike = [f for f in ranked if f["cents"] <= best + ALIKE]
+    chosen = info.get("key")
+    use = chosen or alike[0]["names"][0]
+    cents, offset = server.keymod.miss(notes, scale_of(use))
+    return {"chosen": chosen, "use": use, "fit": [f["names"] for f in alike], "sure": len(alike) == 1, "cents": round(cents, 1), "best_cents": best,
+            "offset": offset, "poor": cents > best + WORSE}
+
+
+def choose_key(stage, name):
+    """Remember the song's key for every take. None goes back to the best fit."""
+    info = read(stage)
+    if name:
+        from vocalfix import cli, commands
+        try:
+            tonic, scale = commands._key(name)
+        except cli.Problem as error:
+            raise HTTPException(400, str(error)) from error
+        name = "chromatic" if scale == "chromatic" else f"{server.NAMES[tonic]} {scale}"
+    _write(stage, {**info, "key": name or None})
 
 
 # ---------------------------------------------------------------- who is working on it
@@ -352,10 +417,16 @@ def _busy(stage):
 
 def state(stage):
     """Everything the window and the command line show. Cheap: nothing is rendered or loaded."""
-    info, takes = read(stage), {}
+    info, takes, key = read(stage), {}, keys(stage)
+    sung = _notes(stage) if key else None
     for sid, own in members(stage):
         mark, folder = own["stage"], server.APP_DIR / sid
         made = known_preview(folder, own)
+        if made and key and made["numbers"]["against"] == "key":
+            if mark["original"]:                        # as sung, against the key that would be used now
+                made["numbers"].update(key=key["use"], pitch_cents=_off_key(made["middles"], scale_of(key["use"]), key["offset"]), was_cents=None)
+            else:
+                made["numbers"]["poor_key"] = server.keymod.miss(sung, made["numbers"]["scale_pcs"])[0] > key["best_cents"] + WORSE
         row = takes.setdefault(mark["take"], {"take": mark["take"], "name": own["take_name"], "note": None, "versions": []})
         if mark["original"]:
             row.update(name=own["take_name"], note=mark["note"])
@@ -373,7 +444,7 @@ def state(stage):
         info["problem"] = None if code == 0 else (lines[-1].removeprefix("vocalfix: ") if lines else "It stopped before it was done.")
         _write(stage, info)
     doing = _busy(stage) or (["Starting…"] if stage in JOBS else [])
-    return {**{k: info.get(k) for k in ("id", "title", "reference_name", "backing_name", "kept", "problem")}, "working": doing,
+    return {**{k: info.get(k) for k in ("id", "title", "reference_name", "backing_name", "kept", "problem")}, "working": doing, "key": key,
             "takes": [takes[k] for k in sorted(takes)]}
 
 
@@ -412,6 +483,10 @@ class TuneReq(BaseModel):
     style: str = Field("natural", pattern="^(natural|polished|tight|robotic)$")
     key: str | None = Field(None, max_length=40)
     takes: list[int] = Field(default_factory=list, max_length=MAX_TAKES)
+
+
+class KeyChoice(BaseModel):
+    key: str = Field("", max_length=40)
 
 
 class PickReq(BaseModel):
@@ -464,8 +539,8 @@ def tune(stage: str, req: TuneReq):
     if stage in JOBS and JOBS[stage]["process"].poll() is None:
         raise HTTPException(400, "It is already tuning. Wait until that is done.")
     command = [sys.executable, "-m", "vocalfix", "tune", "--stage", stage, "--style", req.style]
-    if req.key and req.key.strip():
-        command += [f"--key={req.key.strip()}"]
+    if req.key is not None:
+        choose_key(stage, req.key.strip())
     if req.takes:
         command += ["--takes", ",".join(map(str, req.takes))]
     env = {**os.environ, "PYTHONPATH": str(core.ROOT), "PYTHONDONTWRITEBYTECODE": "1", "VOCALFIX_DATA_DIR": str(server.APP_DIR.parent)}
@@ -473,6 +548,12 @@ def tune(stage: str, req: TuneReq):
     info = read(stage)
     _write(stage, {**info, "problem": None})
     JOBS[stage] = {"process": subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=server.APP_DIR), "log": log}
+    return state(stage)
+
+
+@server.app.post("/api/stages/{stage}/key")
+def set_stage_key(stage: str, req: KeyChoice):
+    choose_key(stage, req.key.strip())
     return state(stage)
 
 

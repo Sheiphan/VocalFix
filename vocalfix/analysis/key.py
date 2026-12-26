@@ -152,6 +152,34 @@ def scale_ideas(notes, key, scales, limit=2):
     return [{"name": f"{NAMES[t]} {scale}", "tonic": t, "scale": scale} for _, t, scale in found[:limit]]
 
 
+def miss(notes, scale_pcs):
+    """(cents, offset): how far notes are from a scale on average, by length, at the tuning where they are closest.
+    notes are (start, end, centre). A singer far from A440 is possible but less likely, so it costs a little."""
+    c, w = (np.array(x, dtype=float) for x in zip(*((n[2], n[1] - n[0]) for n in notes if n[2] is not None and np.isfinite(n[2]))))
+    grid = np.array([100 * pc + turn for pc in scale_pcs for turn in (-1200, 0, 1200)])
+    far = lambda off: float(np.average(np.abs(((c - off) % 1200)[:, None] - grid).min(1), weights=w))       # noqa: E731
+    cost, off = min((far(off) + 0.15 * abs(off), abs(off), off) for off in range(-45, 50, 5))[::2]
+    return cost, off
+
+
+def fits(notes):
+    """The 12 major and relative minor pairs, best first: [{"names", "cents", "offset"}]. A melody of few notes fits
+    several equally well, which a single detected key hides. Names are in order of how likely the tonic is."""
+    if not any(n[2] is not None and np.isfinite(n[2]) for n in notes):
+        return []
+    out = []
+    for t in range(12):
+        cents, off = miss(notes, [(t + s) % 12 for s in MAJOR_STEPS])
+        hist = np.zeros(12)
+        for a, b, centre in notes:
+            if centre is not None and np.isfinite(centre):
+                hist[int(np.round((centre - off) / 100)) % 12] += b - a
+        like = {f"{NAMES[k]} {q}": float(np.nan_to_num(np.corrcoef(hist, np.roll(prof, k))[0, 1])) for k, q, prof in ((t, "major", MAJOR), ((t + 9) % 12, "minor", MINOR))}
+        out.append({"names": sorted(like, key=lambda n: -like[n]), "cents": round(cents, 1), "offset": off, "like": max(like.values())})
+    out.sort(key=lambda f: (f["cents"], -f["like"]))
+    return [{k: f[k] for k in ("names", "cents", "offset")} for f in out]
+
+
 A_OCTAVES = tuple(range(21, 118, 12))  # A0 through A8
 
 
