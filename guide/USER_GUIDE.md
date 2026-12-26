@@ -30,6 +30,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Match a reference vocal (covers)](#match-a-reference-vocal-covers)
 - [Your fixes](#your-fixes)
 - [Export your take](#export-your-take)
+- [Compare takes and keep one](#compare-takes-and-keep-one)
 - [Feedback, sessions and the Mac app](#feedback-sessions-and-the-mac-app)
 - [Let an agent tune it for you](#let-an-agent-tune-it-for-you)
 - [Use the command line](#use-the-command-line)
@@ -72,7 +73,7 @@ Click **Sessions** at the top to search, rename or reopen earlier work. Accepted
 
 ![The studio with its main areas numbered](images/03-studio-overview.jpg)
 
-1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. Beside them, **Undo** steps back, **Sessions** reopens earlier work and **New session** starts again.
+1. **Files.** Your take, the reference vocal and a backing track. Click one to replace it. Beside them, **Undo** steps back, **Takes** [compares several takes](#compare-takes-and-keep-one), **Sessions** reopens earlier work and **New session** starts again.
 2. **Pitch editor.** The detected key, your tuning offset (in cents from A440), the number of notes and the length. **Add track** adds [doubles and harmonies](#doubles-and-harmonies-several-tracks). The live spectrum on the right follows whatever is playing.
 3. **Transport.**
    - Play or stop.
@@ -541,6 +542,76 @@ If you change something later, click **Send back** again. It updates the same tu
 
 Open the original or the tuned file again and VocalFix brings back the session with your fixes. If you record over the original, it starts a new session. A stereo vocal comes back with the same sound on both sides, because VocalFix works on one voice.
 
+## Compare takes and keep one
+
+When you have several takes of the same part, put them side by side on the **Takes** page. Each one gets tuned versions, you listen to them all, and you keep the one that feels right.
+
+There are two ways to make the versions, and you can mix them:
+
+| | How it works | Good for |
+| --- | --- | --- |
+| **In the app** | You choose a sound and click **Tune all** | A quick, even tuning of every take |
+| **With Claude Code or Codex** | You say what you want in your own words, and the versions appear on the same page | Changes to the tone, one line or one take, such as "warmer and airier" |
+
+Either way, you do the listening and choosing. Nothing is final until you click **Keep**, and your original files are never changed.
+
+### Do it yourself in the app
+
+![The Takes page with three takes, a reference and a backing track, ready to compare](images/45-takes-setup.png)
+
+1. Click **Takes** at the top of the window and drop your takes in, all at once if you like.
+2. Add a reference vocal and a backing track if you have them. They can't be added later, so do it now. Give the part a name, such as *Verse 1*.
+3. Click **Compare**. VocalFix lines the takes up with the first one and measures each as you sang it.
+4. Without a reference, type the song's key in **Key**, such as `F minor`. If you leave it empty, VocalFix detects the key, and a wrong guess pulls notes to the wrong place.
+5. Choose a **Sound** and click **Tune all**. Each take gets a tuned version under the one you sang. Tune again with another sound to compare more.
+
+What each sound does:
+
+| Sound | Without a reference | With a reference |
+| --- | --- | --- |
+| **Natural** | Moves notes part of the way to the key | Moves notes most of the way to the singer's notes, and timing part of the way |
+| **Polished** | Moves notes closer to the key, with less drift | Follows the singer's whole pitch line, slides included, and their timing |
+| **Tight** | Puts notes on the key, with less natural movement | Puts notes on the singer's notes and timing, with less natural movement |
+| **Robotic** | Audible auto-tune | Audible auto-tune on the singer's notes and timing |
+
+All of them also even out loud and quiet notes a little. Without a reference, only **Tight** and **Robotic** change the timing, and only if there is a backing track with a beat to follow.
+
+### Let Claude Code do it for you
+
+Claude Code uses the same tools as the app, from a terminal on your computer. [Add the skill](#add-the-skill) once. Then:
+
+1. Open VocalFix and click **Takes**. Leave the page open.
+2. Start Claude Code and tell it what you want. It can open the takes for you, or work on the ones already on the page.
+3. New versions appear on the page as they are made, each with a short name and a note about what is different.
+4. Listen, and answer in your own words. It makes another version and leaves the ones you've heard as they were.
+
+Things you can say:
+
+- "Put `take1.wav`, `take2.wav` and `take3.wav` on the Takes page with `singer.wav` as the reference, and tune them all. Keep it natural."
+- "Give the takes on my Takes page a warmer, airier sound."
+- "Take 2, but make the last line softer."
+- "Tune take 1 tighter, but leave 4 to 6 seconds as I sang it."
+
+![A take with the version as sung, a Natural version, and a Warm and airy version made by an agent and kept](images/47-takes-agent.png)
+
+Claude Code can't hear, so it goes by measurements and by what you tell it. It also can't click **Keep**: that is up to you. Your audio stays on your computer. Your messages, file names, the measurements and any pitch pictures it looks at go to the company that runs the agent.
+
+If you use the Mac app instead of the browser version, tell it so: the two keep separate sessions.
+
+### Listen and choose
+
+![Three takes with their tuned versions, looping one line, with the pitch graph on top](images/46-takes-compare.png)
+
+- **Play and switch.** Press `Space` to play and `1` to `9` to switch versions, or `↑` and `↓` to step through them. The music carries on from the same place, and every version plays equally loud, so a louder one doesn't win by being louder.
+- **Loop a line.** Drag across a wave. Press `Esc` to play the whole take again.
+- **Compare with the song.** **Hear reference** plays the original singer from the same place, and **Backing** adds the music.
+- **Look at the pitch.** The graph shows the chosen version in green, the take as you sang it in blue and the reference in pink.
+- **Read the numbers.** *40 → 20 cents off* means the notes were 40 cents from the reference on average and are now 20 (100 cents is a semitone). Without a reference, they are measured against the key. They show closeness, not feeling, so let your ears decide. *Listen for a click* marks a spot worth checking, not a certain fault.
+
+Click **Keep** on the one you want. It becomes a normal session: click **Open in editor** to go on with it, export it or drag it into your DAW. The other versions stay on the page, so you can still change your mind. **Discard** removes one you don't need.
+
+To come back later, open **Takes** and choose the part from the list at the top.
+
 ## Feedback, sessions and the Mac app
 
 - **Feedback.** Dismissed issues, dismissed checks, marked problems and fix ratings are saved on your computer to help tune VocalFix. In the browser version they're in `outputs/app/feedback.jsonl`.
@@ -554,7 +625,9 @@ With the VocalFix skill, an agent such as Claude Code or Codex works like a stud
 
 ### Add the skill
 
-**Claude Code:** type these inside Claude Code.
+The skill teaches the agent how to use VocalFix. You add it once. You need VocalFix on the same computer ([setup](../README.md#install-and-run)) and [Claude Code](https://code.claude.com/docs) or Codex, signed in to your own account.
+
+**Claude Code:** start it with `claude` in a terminal, then type these inside it.
 
 ```
 /plugin marketplace add Sheiphan/VocalFix
@@ -568,16 +641,42 @@ codex plugin marketplace add Sheiphan/VocalFix
 codex plugin add vocalfix@vocalfix
 ```
 
-Then start a new session. The skill needs VocalFix itself on the same computer. If the agent can't find it, it asks before it downloads anything.
+Then:
+
+1. Start a new session **in your VocalFix folder**, so the agent finds the program: `cd VocalFix`, then `claude` or `codex`. From another folder, tell it where VocalFix is.
+2. Check that it works. Ask: *"Use the VocalFix skill. List my takes and sessions."*
+3. Allow the `vocalfix` commands when it asks for permission.
+
+If the agent can't find VocalFix, it asks before it downloads anything. To get a newer version of the skill later, run `claude plugin marketplace update vocalfix` and `claude plugin update vocalfix@vocalfix` in a terminal, then start a new session.
 
 ### Ask in your own words
 
-- "Tune `my_take.wav` to `singer.wav`, as close as you can."
-- "Match the original's notes, but keep it sounding like me. Leave 8.5 to 9.4 seconds as I sang it."
-- "No reference. It's in F minor at 105 BPM. Make it tight and put it on the beat."
-- "I sang at 105 BPM but my beat is 95. Fit my vocal to it."
-- "Only fix the note at 8.6 seconds. It should be an F."
-- "Add a harmony a third above, quiet and slightly to the right."
+A good first message says what you have, what is right, how it should sound and what to leave alone. Copy this and change the parts in capitals:
+
+```
+Use the VocalFix skill. My takes are TAKE1.wav, TAKE2.wav and TAKE3.wav, all of VERSE 1.
+The reference is SINGER.wav and the beat is BEAT.wav. The key is F MINOR.
+Make it sound NATURAL, and leave 8.5 TO 9.4 SECONDS as I sang it.
+Put the versions on the Takes page so I can listen and choose.
+```
+
+You don't need all of it. Leave out what you don't have. You can drag files into the terminal to fill in their names.
+
+| You want | Say |
+| --- | --- |
+| Several takes to choose from | "Tune the takes on my Takes page, keep them natural." |
+| Warmth and air | "Give take 2 a warmer, airier sound." |
+| Less of it | "That's too airy. Half as much." |
+| Very close to the original | "Tune `my_take.wav` to `singer.wav`, as close as you can." |
+| Your own character | "Match the original's notes, but keep it sounding like me." |
+| No reference | "It's in F minor at 105 BPM. Make it tight and put it on the beat." |
+| One note | "Only fix the note at 8.6 seconds. It should be an F." |
+| One line | "Take 3, make the last line softer." |
+| Another tempo | "I sang at 105 BPM but my beat is 95. Fit my vocal to it." |
+| A harmony | "Add a harmony a third above, quiet and slightly to the right." |
+| A second opinion | "Which take needs the least fixing, and where are the problems?" |
+
+Times help: "at 0:42" gets you further than "somewhere in the middle".
 
 ### What to tell it
 
@@ -591,7 +690,9 @@ Then start a new session. The skill needs VocalFix itself on the same computer. 
 
 ### Then listen
 
-You get the tuned vocal, your take at the same loudness, and a report. With a backing track, you also get mixes. The agent can't hear, so it tells you which moments to check first. Answer in plain words, such as "too robotic", "still off at 0:42" or "I liked my own version there", and it changes only that. Your original file is never changed.
+If you gave it takes to compare, open **Takes** in VocalFix. New versions appear there as the agent makes them, and you click **Keep** on the one you want. See [Compare takes and keep one](#compare-takes-and-keep-one).
+
+For a single take, you get files: the tuned vocal, your take at the same loudness, and a report. With a backing track, you also get mixes. The agent can't hear, so it tells you which moments to check first. Answer in plain words, such as "too robotic", "still off at 0:42" or "I liked my own version there", and it changes only that. Your original file is never changed.
 
 You can also open the result in the editor and go on by hand: it's under **Sessions**.
 
@@ -707,7 +808,16 @@ Press **?** or click **Shortcuts** to see them in the app. Click a key there to 
 | `Shift` + `3` | Show fixes |
 | `?` | Show shortcuts |
 
-Shortcuts pause while you type in a text field.
+**On the Takes page**
+
+| Key | What it does |
+| --- | --- |
+| `Space` | Play or stop |
+| `1` to `9` | Listen to that version |
+| `↑` / `↓` | Previous or next version |
+| `Esc` | Stop looping a part |
+
+These keys can't be changed. Shortcuts pause while you type in a text field.
 
 ## Tips and troubleshooting
 

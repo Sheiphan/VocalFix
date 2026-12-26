@@ -74,6 +74,14 @@ uv run --locked vocalfix --help                                         # single
 
 `tune` saves a normal session, so you can open the result in the browser editor and go on by hand (add `--mac-app` to use the Mac app's sessions instead). Close a session in the app while you change it from the command line.
 
+To choose between several takes, put them side by side. The results appear on the app's **Takes** page, where you listen and keep one:
+
+```sh
+uv run --locked vocalfix stage take1.wav take2.wav take3.wav --reference singer.wav --title "Verse 1"
+uv run --locked vocalfix tune --stage last --style natural
+uv run --locked vocalfix takes last --show
+```
+
 ### Let an agent do it
 
 The [VocalFix skill](plugins/vocalfix/skills/vocalfix/SKILL.md) teaches Claude Code and Codex how to tune a vocal the way you ask for it: how natural or tight, how close to a reference, to a key, chords or a beat.
