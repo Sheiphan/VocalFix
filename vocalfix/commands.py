@@ -430,8 +430,13 @@ def do_draft(args):
     mark = server.takes.draft_info(server._saved(sid)[1])
     if not mark:
         raise Problem("That session is not on a stage. To try a change without saving it, use --try.")
+    key = server.takes.keys(mark["id"]) if mark["original"] else None
     fresh = server.takes.new_version(mark["id"], sid, args.label, args.note)
     try:
+        if key:                                         # a take as sung still has the key it was detected in by itself
+            Work(fresh)
+            tonic, scale = _key(key["use"])
+            server.set_key(fresh, server.KeyReq(tonic=tonic, scale=scale, reference_hz=440 * 2 ** (key["offset"] / 1200)))
         label = server.takes.show(fresh)
     except BaseException:
         server.takes.drop(fresh)
@@ -1573,6 +1578,26 @@ def _tune_stage(args):
     return out if args.json else {**out, "made": [{"take": m["take"], "version": m["version"], "label": m["label"], **{
         k: v for k, v in m["result"].items() if k.startswith(("notes_from", "timing_from"))}, "worth_a_listen": len(m["worth_a_listen"]),
         "warnings": len(m["warnings"])} for m in made]}
+
+
+def tune_proposal(sid, args):
+    """Tune a session from the start, on a copy the singer can hear and use in the editor."""
+    if args.take or args.reference or args.backing or args.separate_reference or args.out or args.trial or args.title or args.takes or args.stage or args.fit_tempo:
+        raise Problem("The session has its own take, reference and backing. Leave those options, --takes, --fit-tempo, --out, --title and --trial out.")
+    _, info = server._saved(sid)
+    if info.get("source", "vocal") != "vocal":
+        raise Problem("tune works on vocals. For drums and mixes make a draft, and use transpose, tune-hits, shape and quantize.")
+    draft = server.proposals.make(sid, sid, args.label or args.style.capitalize(), args.note, empty=True)
+    try:
+        args = copy.copy(args)
+        args.no_mix, args.reference, args.backing = True, info.get("reference_path"), info.get("backing_path")
+        with tempfile.TemporaryDirectory() as folder:
+            r = _tune(args, Work(draft), Path(info["take_name"]).stem, None, Path(folder) / "out")
+        label = server.proposals.show(draft)
+    except BaseException:
+        server.takes.drop(draft)
+        raise
+    return {"version": draft, "label": label, **{k: r[k] for k in ("did", "result", "worth_a_listen", "warnings") if k in r}}
 
 
 def _style(args):

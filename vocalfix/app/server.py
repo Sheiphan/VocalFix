@@ -2664,6 +2664,6 @@ def _404():
     raise HTTPException(404, "Session not found (the app was restarted): open the file again.")
 
 
-from vocalfix.app import takes  # noqa: E402 - it uses this module, and adds its routes to app
+from vocalfix.app import chat, proposals, takes  # noqa: E402, F401 - they use this module, and add their routes to app
 
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

@@ -82,6 +82,8 @@ uv run --locked vocalfix tune --stage last --style natural
 uv run --locked vocalfix takes last --show
 ```
 
+Every page also has a **chat**. It runs the Claude Code or Codex installed on your computer, with your own subscription, and gives it only VocalFix's tools for what is open. You hear each suggestion before anything changes. See [how to set it up](guide/USER_GUIDE.md#set-up-the-chat).
+
 ### Let an agent do it
 
 The [VocalFix skill](plugins/vocalfix/skills/vocalfix/SKILL.md) teaches Claude Code and Codex how to tune a vocal the way you ask for it: how natural or tight, how close to a reference, to a key, chords or a beat.

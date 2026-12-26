@@ -395,6 +395,7 @@ function setView(hasSession) {
   $('#sessionFiles').hidden = $('#newSession').hidden = !hasSession;
   $('#backEditor').hidden = hasSession || !S.sess;
   updateUndoButton();
+  window.chatMoved?.();
 }
 
 $('#newSession').onclick = () => {
@@ -434,7 +435,7 @@ async function loadSession(d, files = { take: null, orig: null }) {
   S.click.buf = S.song.buf = null;
   S.song.guide = false;
   Object.assign(S, {
-    sess: d, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
+    sess: d, offer: null, edits, preview: [], editingId: null, plan: rendered?.plan ?? null,
     cache: new Map(), heard: edits, heardKey: null, pending: false, checks: [], measured: null, dismissedChecks: new Set(),
     batchFocus: null, spot: null, clipFocus: null, clipboard: null, protected: d.protected || [], curves: [], curveFocus: null,
     timings: [], timingFocus: null, lyricSuggestions: [], beats: d.song.grid?.beats ?? null, sung: rendered?.sung ?? null, timed: rendered?.timed ?? [],
@@ -752,6 +753,7 @@ function draw() {
   drawClips();
   line(d.pitch, '#7bdfff', 1.7, 0.95);
   if (S.layers.measured && S.measured) { g.setLineDash([2, 3]); line(S.measured, '#f4fff9', 1.4, 0.85); g.setLineDash([]); }
+  if (S.offer && S.lastSource === 'offer') line(S.offer.pitch, sourceColors.offer, 2, 0.95);       // the chat's version, while you listen to it
   if (S.plan) line(S.plan, '#55f3bc', 2, S.pending ? 0.35 : 0.95, S.planRegions);
   drawDraft();
   drawCurves();
@@ -1601,7 +1603,7 @@ function setTool(t) {
 const spectrum = $('#spectrum').getContext('2d');
 const motionToggle = $('#motion');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const sourceColors = { take: '#7bdfff', orig: '#ff81bd', render: '#55f3bc' };
+const sourceColors = { take: '#7bdfff', orig: '#ff81bd', render: '#55f3bc', offer: '#ffa06b' };
 let motion = localStorage.getItem('vf_motion') ?? (reduceMotion.matches ? 'off' : 'on');
 let analyser, bins, bands;
 
@@ -1707,6 +1709,7 @@ function drawPlayback(px, bottom, time) {
     const frame = Math.round(time * 100);
     let cents = S.sess.pitch[frame];
     if (p.src === 'orig') cents = S.sess.cover.pitch_warped[frame];
+    if (p.src === 'offer') cents = S.offer?.pitch[frame];
     if (p.src === 'render') cents = (S.layers.measured && S.measured?.[frame]) ?? S.plan?.[frame] ?? cents;
     if (cents != null) {
       const y = cy(cents);
@@ -1808,6 +1811,7 @@ function highlightPlay() {
   $('#playToggle').setAttribute('aria-label', playing ? 'Stop' : 'Play');
   $('#abBefore').classList.toggle('active', S.play?.src === 'take');
   $('#abAfter').classList.toggle('active', S.play?.src === 'render');
+  window.chatPlaying?.();
 }
 $('#playMine').onclick = () => playSrc('take'); $('#playOrig').onclick = () => playSrc('orig'); $('#playFixed').onclick = () => playSrc('render');
 $('#playToggle').onclick = togglePlay;
@@ -3551,7 +3555,7 @@ const shortcutGroups = [
     ['Enter', 'Accept the preview', '#btnAccept'], ['d', 'Discard the preview', '#btnDiscard'],
     ['m', 'Mark a problem', () => { if (!$('#btnMark').disabled) { $('#markOptions').open = true; $('#markTag').focus(); } }],
     ['Shift+1', 'Show issues', () => focusList('flags')], ['Shift+2', 'Show my marks', () => focusList('marks')],
-    ['Shift+3', 'Show fixes', () => focusList('edits')], ['?', 'Show shortcuts', '#btnShortcuts'],
+    ['Shift+3', 'Show fixes', () => focusList('edits')], ['/', 'Ask in the chat', () => openChat()], ['?', 'Show shortcuts', '#btnShortcuts'],
   ]],
 ];
 // A command is known by its default key. Only keys that differ from the default are stored.
@@ -3644,7 +3648,7 @@ window.addEventListener('keydown', event => {
   if (target.closest('input[type=range], input[type=radio]') && event.key.startsWith('Arrow')) return;
   const key = event.key === ' ' ? 'Space' : event.key;
   const command = shortcuts.get(keyCombo(event));
-  if (!command || ($('#workspace').hidden && !['o', 'Shift+o', 'a', '?'].includes(command[0]))) return;
+  if (!command || ($('#workspace').hidden && !['o', 'Shift+o', 'a', '?', '/'].includes(command[0]))) return;
   if (key === 'Enter' && target.closest('button, a, summary')) return;
   if (key === 'Space' && target.closest('a, summary')) return;
   if (['ArrowUp', 'ArrowDown'].includes(key) && S.tool !== 'notes') return;

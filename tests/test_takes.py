@@ -255,3 +255,19 @@ def test_the_command_line_uses_the_key_that_was_chosen(ask, client, stage, monke
     ask("tune", "--stage", "last", "--key", "Am")                                            # asked for once: the choice stays
     assert used[-1] == "A minor" and server.takes.read(stage["id"])["key"] == "A# dorian"
     assert "guess" in ask("takes", "last", "--key", "auto")["key"]
+
+
+def test_a_half_made_version_goes_when_its_program_is_gone(client, stage):  # noqa: F811
+    import subprocess
+    import sys
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    left, busy = (server.takes.new_version(stage["id"], stage["takes"][0]["versions"][0]["sid"], "Half") for _ in range(2))
+    path = server.APP_DIR / left / "session.json"
+    info = json.loads(path.read_text())
+    info["stage"]["pid"] = gone.pid
+    server._save_json(path, info)
+    assert server.takes.tidy(stage["id"]) is False                                          # the other one is still being made, by this program
+    assert not path.parent.exists() and (server.APP_DIR / busy).exists() and len(server.takes.members(stage["id"])) == 2
+    server.takes.show(busy)
+    assert server.takes.tidy(stage["id"]) and "pid" not in json.loads((server.APP_DIR / busy / "session.json").read_text())["stage"]

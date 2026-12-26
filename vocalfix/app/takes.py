@@ -192,19 +192,24 @@ def _label(stage, take, wanted):
     return label
 
 
-def new_version(stage, source, label, note=None):
-    """A copy of a take or version to change, off the stage until show() puts it there."""
-    folder, info = member(stage, source)
+def copy_session(source, mark):
+    """A hidden copy of a session, with what marks it as a draft."""
+    folder, info = server._saved(source)
     sid, target = _fresh()
     try:
         shutil.copytree(folder, target, ignore=lambda _, names: [n for n in names if OWN.fullmatch(n) or n == "session.json"])
-        mark = {**info["stage"], "label": label, "note": note, "original": False, "kept": False, "made": time.time()}
-        rest = {k: v for k, v in info.items() if k not in ("project", "title")}
-        server._save_json(target / "session.json", {**rest, "stage": {**mark, "id": None, "for": stage}})
+        server._save_json(target / "session.json", {**{k: v for k, v in info.items() if k not in ("project", "title")}, "stage": mark})
     except BaseException:
         shutil.rmtree(target, ignore_errors=True)
         raise
     return sid
+
+
+def new_version(stage, source, label, note=None):
+    """A copy of a take or version to change, off the stage until show() puts it there."""
+    _, info = member(stage, source)
+    return copy_session(source, {**info["stage"], "label": label, "note": note, "original": False, "kept": False, "made": time.time(),
+                                 "id": None, "for": stage, "pid": os.getpid()})
 
 
 def show(sid):
@@ -213,6 +218,7 @@ def show(sid):
     info = json.loads(path.read_text())
     mark = info["stage"]
     stage = mark.pop("for")
+    mark.pop("pid", None)
     mark.update(id=stage, label=_label(stage, mark["take"], mark["label"]), made=time.time())
     server._save_json(path, info)
     preview(sid)
@@ -222,6 +228,22 @@ def show(sid):
 def drop(sid):
     shutil.rmtree(server.APP_DIR / sid, ignore_errors=True)
     server.SESSIONS.pop(sid, None)
+
+
+def tidy(stage):
+    """Clear away versions for a stage, or proposals for a session, that were being made by a program that was stopped. True when nothing is left to wait for."""
+    waiting = False
+    for path in server.APP_DIR.glob("*/session.json"):
+        try:
+            mark = json.loads(path.read_text()).get("stage") or {}
+        except (OSError, ValueError):
+            continue
+        if mark.get("for") == stage and "pid" in mark:
+            if _alive(mark["pid"], mark["made"]):
+                waiting = True
+            else:
+                drop(path.parent.name)
+    return not waiting
 
 
 # ---------------------------------------------------------------- hearing and measuring a version
@@ -441,6 +463,7 @@ def state(stage):
         lines = [x for x in job["log"].read().decode(errors="replace").splitlines() if x.strip()]
         job["log"].close()
         JOBS.pop(stage)
+        tidy(stage)
         info["problem"] = None if code == 0 else (lines[-1].removeprefix("vocalfix: ") if lines else "It stopped before it was done.")
         _write(stage, info)
     doing = _busy(stage) or (["Starting…"] if stage in JOBS else [])

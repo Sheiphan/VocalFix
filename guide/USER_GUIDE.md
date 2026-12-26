@@ -32,6 +32,7 @@ Everything runs on your own computer. Your audio is never uploaded anywhere.
 - [Export your take](#export-your-take)
 - [Compare takes and keep one](#compare-takes-and-keep-one)
 - [Feedback, sessions and the Mac app](#feedback-sessions-and-the-mac-app)
+- [Chat with Claude Code or Codex](#chat-with-claude-code-or-codex)
 - [Let an agent tune it for you](#let-an-agent-tune-it-for-you)
 - [Use the command line](#use-the-command-line)
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -551,7 +552,7 @@ There are two ways to make the versions, and you can mix them:
 | | How it works | Good for |
 | --- | --- | --- |
 | **In the app** | You choose a sound and click **Tune all** | A quick, even tuning of every take |
-| **With Claude Code or Codex** | You say what you want in your own words, and the versions appear on the same page | Changes to the tone, one line or one take, such as "warmer and airier" |
+| **In the chat** | You say what you want in your own words, and Claude Code makes the versions on the same page | Changes to the tone, one line or one take, such as "warmer and airier" |
 
 Either way, you do the listening and choosing. Nothing is final until you click **Keep**, and your original files are never changed.
 
@@ -588,27 +589,24 @@ Without a reference, the key decides where every note goes, and a wrong key pull
 
 All takes on a page also share one tuning, so they sit together with each other and with your backing.
 
-### Let Claude Code do it for you
+### Ask in the chat
 
-Claude Code uses the same tools as the app, from a terminal on your computer. [Add the skill](#add-the-skill) once. Then:
+![The Takes page with the chat beside it: a request, the answer, and a button to hear the new version](images/49-takes-chat.png)
 
-1. Open VocalFix and click **Takes**. Leave the page open.
-2. Start Claude Code and tell it what you want. It can open the takes for you, or work on the ones already on the page.
-3. New versions appear on the page as they are made, each with a short name and a note about what is different.
-4. Listen, and answer in your own words. It makes another version and leaves the ones you've heard as they were.
+The chat is open on the right of the Takes page. Choose a version or loop a line, then say what you want: "Tune all takes, keep them natural", "Give this one a warmer, airier sound" or "Make the line I'm looping softer". New versions appear beside your takes, with a button under the answer to hear each one. The ones you've already heard stay as they are.
 
-Things you can say:
+See [Chat with Claude Code or Codex](#chat-with-claude-code-or-codex) to set it up and for more to ask.
+
+### Or use Claude Code in a terminal
+
+The chat works on what is open. From a terminal, Claude Code or Codex can do more: open the takes for you, add harmonies, change the length of a song and export. [Add the skill](#add-the-skill) once, leave the Takes page open, and ask, for example:
 
 - "Put `take1.wav`, `take2.wav` and `take3.wav` on the Takes page with `singer.wav` as the reference, and tune them all. Keep it natural."
-- "Give the takes on my Takes page a warmer, airier sound."
-- "Take 2, but make the last line softer."
 - "Tune take 1 tighter, but leave 4 to 6 seconds as I sang it."
 
 ![A take with the version as sung, a Natural version, and a Warm and airy version made by an agent and kept](images/47-takes-agent.png)
 
-Claude Code can't hear, so it goes by measurements and by what you tell it. It also can't click **Keep**: that is up to you. Your audio stays on your computer. Your messages, file names, the measurements and any pitch pictures it looks at go to the company that runs the agent.
-
-If you use the Mac app instead of the browser version, tell it so: the two keep separate sessions.
+New versions appear on the page as they are made. If you use the Mac app instead of the browser version, tell it so: the two keep separate sessions.
 
 ### Listen and choose
 
@@ -631,7 +629,70 @@ To come back later, open **Takes** and choose the part from the list at the top.
 - **Mac app.** The app saves your accepted fixes, protected phrases and backing track as you work. On the next launch, **Reopen last session** picks up where you left off.
 - **Browser version.** Reloading the page starts again: open and analyse your take again. Export or accept your work before reloading. The browser asks first if you have unexported fixes.
 
+## Chat with Claude Code or Codex
+
+Click **Chat** at the top of any page, or press `/`. You say what you want in your own words, and the agent does it with VocalFix's own tools.
+
+### Set up the chat
+
+The chat runs Claude Code or Codex on your computer, with **your own subscription**. You need one of them.
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| **Account** | A Claude plan that includes Claude Code, such as Pro or Max, or an API key | A ChatGPT plan that includes Codex, or an API key |
+| **Install** | `curl -fsSL https://claude.ai/install.sh \| bash` ([other ways](https://code.claude.com/docs/en/setup)) | `npm install -g @openai/codex` ([other ways](https://learn.chatgpt.com/docs/codex/cli)) |
+| **Sign in** | Run `claude` in a terminal and follow the steps in your browser | Run `codex` in a terminal and choose **Sign in with ChatGPT** |
+
+1. Open the **Terminal** app, paste the install command and press Return.
+2. Run `claude` or `codex` once and sign in. Then close it.
+3. Open VocalFix and click **Chat**. If you have more than one account, it asks which one to use. **Account**, under the message box, changes it later.
+
+You don't need the [skill](#add-the-skill) for the chat: it brings its own instructions. VocalFix never sees your password. Every message counts towards your plan's limits, like any other use of Claude Code or Codex. An API key set in your terminal is only used if you choose it, since that may cost money or belong to your work.
+
+If the chat says nothing is signed in, run `claude` or `codex` in a terminal and check that it answers there first.
+
+### In the editor
+
+![The editor with the chat on the right: two suggestions, each with buttons to hear it, use it or discard it](images/50-chat-editor.png)
+
+Select a range first and say "this part", or ask about the whole take:
+
+- "What needs fixing here?"
+- "Fix the pitch in my selection, but keep it natural."
+- "Make this line softer and a bit warmer."
+- "The word at 4.2 seconds is late."
+- "Even out the loud and quiet words."
+
+The agent works on a copy, so your session doesn't change. Each suggestion comes with buttons:
+
+- **This** and **Mine** play the suggestion and your own version, at the same place. While you listen, the suggestion's pitch is drawn in orange.
+- **Use it** puts it in your session, with its fixes listed under **Fixes** like your own. **Go back** undoes that, until you change something else.
+- **Discard** removes it.
+
+If you changed the session after a suggestion was made, VocalFix asks before it replaces your changes. The chat covers the Review and Export column unless your window is wide. Close it with **×** to export.
+
+### On the Takes page
+
+It makes versions beside your takes, and you keep the one you like. See [Compare takes and keep one](#compare-takes-and-keep-one).
+
+### On the start screen
+
+![The start screen with the chat: an answer about the last session, with a button to open it](images/51-chat-home.png)
+
+Ask how something works, or for one of your sessions: "How do I match a reference singer?" or "Open the verse I worked on yesterday." It answers from this guide and gives you a button to open the session. It can't tune anything until a recording is open.
+
+### Good to know
+
+- **Each session and each set of takes has its own conversation.** **New chat** starts over. In the editor, that also discards suggestions you haven't used.
+- **It can't hear.** It works from measurements and what you tell it, so say what you hear: "that's too airy, half as much".
+- **It only has VocalFix's tools, for what is open.** It can't open your files, use your terminal, or keep, use, export or delete anything.
+- **Stop** ends an answer half-way.
+- **Sonnet** is quick and right for most requests. **Opus** thinks longer and uses more of your plan. Codex chooses its own model.
+- **Your audio stays on your computer.** Your messages, file names, the measurements and any pitch pictures it looks at are sent to Anthropic or OpenAI, whichever you chose.
+
 ## Let an agent tune it for you
+
+This is for working from a terminal. To ask for changes inside VocalFix, use the [chat](#chat-with-claude-code-or-codex).
 
 With the VocalFix skill, an agent such as Claude Code or Codex works like a studio engineer. You say how you want to sound. It picks the settings, tunes the take, measures the result and fixes what's off. VocalFix does its audio work on your computer.
 
@@ -818,6 +879,7 @@ Press **?** or click **Shortcuts** to see them in the app. Click a key there to 
 | `Shift` + `1` | Show issues |
 | `Shift` + `2` | Show my marks |
 | `Shift` + `3` | Show fixes |
+| `/` | Ask in the chat (on every page) |
 | `?` | Show shortcuts |
 
 **On the Takes page**

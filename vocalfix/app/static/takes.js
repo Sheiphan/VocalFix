@@ -32,7 +32,7 @@ async function showTakes(stage) {
   updateUndoButton();
   try { T.stages = await api('/api/stages'); } catch (error) { T.stages = []; }
   T.known = new Set(T.stages.map(s => s.id));
-  const wanted = stage || T.stage?.id;
+  const wanted = stage || T.stage?.id || !T.setup.takes.length && T.stages[0]?.id;           // the latest takes, unless new ones are being chosen
   if (wanted) await openStage(wanted); else newStage();
   look();
 }
@@ -47,6 +47,7 @@ function newStage() {
   T.stage = null; T.seen = ''; T.sel = null; T.range = null;
   $('#takesStage').hidden = true;
   $('#takesSetup').hidden = false;
+  window.chatMoved?.();
   showSetup();
   showStages();
 }
@@ -59,6 +60,7 @@ async function openStage(id) {
     $('#takesSetup').hidden = true;
     $('#takesStage').hidden = false;
     takeStage(stage);
+    window.chatMoved?.();
   } catch (error) {
     toast('Could not open those takes. ' + error.message, 6000);
     newStage();
@@ -539,7 +541,7 @@ function dropOnTakes(files, target) {
 window.addEventListener('keydown', event => {
   if (!takesOpen() || S.busy || $('dialog[open]') || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.target instanceof Element && event.target.closest('input:not([type=checkbox]), select, textarea')) return;
-  if (event.key === '?' || event.key === 'Tab' || event.key === 'Enter') return;
+  if (['?', '/', 'Tab', 'Enter'].includes(event.key)) return;
   event.stopImmediatePropagation();                     // the editor's keys mean nothing here
   const all = versionsOf(T.stage), at = all.findIndex(v => v.sid === T.sel);
   const go = v => { event.preventDefault(); if (v) choose(v.sid); };
@@ -555,7 +557,11 @@ async function takesFrom(files) {
   if (T.stage) newStage();
   addFiles(files);
 }
-Object.assign(window, { showTakes, leaveTakes, dropOnTakes, takesFrom });          // what the rest of the page uses
+// What the chat needs from the page.
+const takesVersions = () => versionsOf(T.stage);
+const takesPlaying = () => ({ sid: T.sel, at: Math.max(0, position()), loop: T.range });
+const takesStage = () => takesOpen() ? T.stage?.id ?? '' : null;                    // null when another page is open
+Object.assign(window, { takesStage, takesVersions, takesPlaying, chooseVersion: choose, showTakes, leaveTakes, dropOnTakes, takesFrom });          // what the rest of the page uses
 const linked = new URLSearchParams(location.search).get('stage');
 if (linked) showTakes(linked);
 })();

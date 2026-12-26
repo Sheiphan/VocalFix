@@ -439,7 +439,7 @@ def show(value, indent=0):
     return "\n".join(out)
 
 
-def main(argv=None):
+def parse(argv=None):
     top = parser()
     args, rest = top.parse_known_args(argv)
     if rest:                                            # argparse loses name=value settings that follow an option
@@ -447,6 +447,11 @@ def main(argv=None):
         if not hasattr(args, "settings") or any(x.startswith("-") or "=" not in x and not names for x in rest):
             top.error(f"unrecognized arguments: {' '.join(rest)}")
         args.settings = [*args.settings, *map(setting, rest)]
+    return args
+
+
+def main(argv=None):
+    args = parse(argv)
     if args.mac_app:
         os.environ["VOCALFIX_DATA_DIR"] = str(MAC_DATA)
         os.environ.setdefault("VOCALFIX_CACHE_DIR", str(Path.home() / "Library/Caches/VocalFix"))
