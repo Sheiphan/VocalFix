@@ -56,7 +56,7 @@ Model setup verifies downloaded files against pinned hashes. To check installed 
 
 ### Your first edit
 
-1. Open **New session**, add your isolated vocal, and select **Analyse take**. To make a cover, add a **Reference vocal** before analysing. To use a full song instead, install and enable [song separation](#extract-a-reference-vocal-from-a-song) first.
+1. Click **New**, add your isolated vocal, and select **Analyse take**. To make a cover, add a **Reference vocal** before analysing. To use a full song instead, install and enable [song separation](#extract-a-reference-vocal-from-a-song) first.
 2. Choose a suggested issue or select a region on the timeline. Pick a target: song key, reference, your own notes, a drawn line, or **Keep pitch** for timing-only edits.
 3. Select **Preview fix**. Compare the original and fixed audio, adjust strength and expression, and accept or discard the result. Protect any phrase you want batch fixes to leave alone.
 4. Add a backing track if you want to listen in context, then select **Export WAV**. The export is a mono, 44.1 kHz, 24-bit vocal, starting at the same timeline position as your take; the backing track is not included.
@@ -109,7 +109,7 @@ On an Apple Silicon Mac, install the optional local HTDemucs separator:
 uv sync --locked --extra separation
 ```
 
-Restart VocalFix, open **New session**, add your isolated take and a full song as the reference, and check **Extract vocals from a full reference song** before analysing. The first use downloads approximately 168 MB of model weights from Hugging Face into its cache; later uses can use the cached files. Separation runs locally and can take several minutes. Review the extracted reference: backing instruments, harmonies, or separation artifacts may affect pitch matching. The uploaded song is not modified.
+Restart VocalFix, click **New**, add your isolated take and a full song as the reference, and check **Extract vocals from a full reference song** before analysing. The first use downloads approximately 168 MB of model weights from Hugging Face into its cache; later uses can use the cached files. Separation runs locally and can take several minutes. Review the extracted reference: backing instruments, harmonies, or separation artifacts may affect pitch matching. The uploaded song is not modified.
 
 When building the Mac app, install the extra before running the build command. The model is downloaded on first use rather than included in the bundle. Existing standalone app builds must be rebuilt to include the separator.
 
@@ -131,11 +131,11 @@ After completing setup and installing Xcode Command Line Tools, build a personal
 uv run --locked python scripts/build_macos_app.py
 ```
 
-Open `dist/VocalFix.app` in Finder. Add `--with-lyrics` to the build command to include the lyric model after installing it; use `--replace` to rebuild an existing beta. The app supports **Reopen last session**, saves sessions in `~/Library/Application Support/VocalFix`, and keeps caches in `~/Library/Caches/VocalFix`.
+Open `dist/VocalFix.app` in Finder. Add `--with-lyrics` to the build command to include the lyric model after installing it; use `--replace` to rebuild an existing beta. The app opens on your last song, saves sessions in `~/Library/Application Support/VocalFix`, and keeps caches in `~/Library/Caches/VocalFix`.
 
 ## Local files and sessions
 
-The browser editor stores sessions under `outputs/app/<session>/` and feedback in `outputs/app/feedback.jsonl`. Reopen earlier work from **Sessions**, including accepted fixes and the backing track. Recordings, downloaded models, generated files, and app builds are excluded from Git.
+The browser editor stores sessions under `outputs/app/<session>/` and feedback in `outputs/app/feedback.jsonl`. Reopen earlier work from **Home**, including accepted fixes and the backing track. Recordings, downloaded models, generated files, and app builds are excluded from Git.
 
 ## Development
 
