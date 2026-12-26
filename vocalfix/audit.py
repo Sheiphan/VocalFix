@@ -57,7 +57,7 @@ def _thirds(f, p):
 def _perceived(x):
     """K-weighted, the way loudness meters hear it."""
     for stage in pyloudnorm.Meter(SR)._filters.values():
-        x = stage.apply_filter(x)
+        x = stage.apply_filter(x.T).T                   # it filters along the last axis, which has to be time
     return x
 
 
