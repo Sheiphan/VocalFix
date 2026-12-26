@@ -132,15 +132,18 @@ def test_the_command_line_tunes_drafts_and_cannot_keep(ask, client, tmp_path, mo
     made = ask("stage", *paths, "--title", "Chorus")
     assert [v["label"] for v in made["versions"]] == ["As sung", "As sung"] and made["singer_kept"] == "nothing yet"
 
+    keys = set()
+
     def tune(args, w, stem, melody, out):
         if w.s.take_name == "t2.wav" and args.style == "tight":
             raise cli.Problem("No notes were found in this recording.")
-        assert args.key == "C major"                    # one key for all takes
+        keys.add((args.key, round(w.s.an.key["offset"])))
         server.save_desktop_session(w.sid, server.SaveReq(edits=[server.Edit(id="p", start=0, end=.9, method="auto")]))
         return {"did": [], "result": {"notes_from_key": "40.0 -> 5.0 cents"}, "worth_a_listen": [], "warnings": []}
     monkeypatch.setattr(commands, "_tune", tune)
     first = ask("tune", "--stage", "last", "--style", "natural", "--note", "Light touch")
     assert [(m["take"], m["label"]) for m in first["made"]] == [(1, "Natural"), (2, "Natural")]
+    assert len(keys) == 1 and "guess" in first["notes"][0]                                   # one key and tuning for all takes
     second = ask("tune", "--stage", "Chorus", "--style", "tight")
     assert [m["take"] for m in second["made"]] == [1] and second["not_tuned"][0]["take"] == 2
     assert "no take 5" in ask("tune", "--stage", "last", "--takes", "5", code=1)
@@ -177,9 +180,94 @@ def test_tuning_from_the_window_reports_what_went_wrong(client, stage, monkeypat
         return real([sys.executable, "-c", "import sys; print('vocalfix: That key is unknown.', file=sys.stderr); sys.exit(1)"], **kw)
     monkeypatch.setattr(server.takes.subprocess, "Popen", popen)
     root = f"/api/stages/{stage['id']}"
-    assert client.post(root + "/tune", json={"style": "tight", "key": "--force", "takes": [1]}).json()["working"]
-    assert seen[0][3:] == ["tune", "--stage", stage["id"], "--style", "tight", "--key=--force", "--takes", "1"]
+    assert client.post(root + "/tune", json={"style": "tight", "key": "--force"}).status_code == 400 and not seen
+    assert client.post(root + "/tune", json={"style": "tight", "key": "F minor", "takes": [1]}).json()["working"]
+    assert seen[0][3:] == ["tune", "--stage", stage["id"], "--style", "tight", "--takes", "1"]
+    assert server.takes.read(stage["id"])["key"] == "F minor"
     server.takes.JOBS[stage["id"]]["process"].wait(20)
     now = client.get(root).json()
     assert now["problem"] == "That key is unknown." and now["working"] == []
     assert client.post(root + "/tune", json={"style": "loud"}).status_code == 422
+
+
+# ---------------------------------------------------------------- the key
+def _sung(*names):
+    """Notes a quarter second long."""
+    return [[k * .25, k * .25 + .25, 100. * (60 + server.NAMES.index(n))] for k, n in enumerate(names)]
+
+
+def test_a_melody_of_few_notes_fits_several_keys():
+    fits = server.keymod.fits(_sung("G", "G#", "A#", "C", "G"))                              # sung in F minor, without a single F
+    alike = [f["names"] for f in fits if f["cents"] == fits[0]["cents"]]
+    assert {n for pair in alike for n in pair} == {"D# major", "C minor", "G# major", "F minor"}
+    worse = next(f for f in fits if "G minor" in f["names"])
+    assert worse["cents"] > fits[0]["cents"] + server.takes.WORSE
+    whole = server.keymod.fits(_sung("F", "G", "G#", "A#", "C", "C#", "D#", "F", "F"))
+    assert whole[0]["names"][0] == "F minor" and whole[1]["cents"] > whole[0]["cents"]
+    sharp = [[a, b, c + 30] for a, b, c in _sung("F", "G", "G#", "A#", "C", "C#", "D#", "F", "F")]
+    assert server.keymod.fits(sharp)[0] | {"cents": 0} == {"names": ["F minor", "G# major"], "cents": 0, "offset": 30}
+    assert server.keymod.fits([]) == [] and server.keymod.fits([[0, 1, float("nan")]]) == []
+
+
+def _heard(stage, *names):
+    """Pretend the takes were these notes."""
+    for t in stage["takes"]:
+        path = server.APP_DIR / t["versions"][0]["sid"] / "preview.json"
+        server.takes.preview(path.parent.name)
+        server._save_json(path, json.loads(path.read_text()) | {"notes": _sung(*names)})
+
+
+def test_the_key_is_a_guess_until_it_is_chosen(client, stage):  # noqa: F811
+    root = f"/api/stages/{stage['id']}"
+    _heard(stage, "G", "G#", "A#", "C", "G")
+    key = client.get(root).json()["key"]
+    assert key["chosen"] is None and not key["sure"] and ["G# major", "F minor"] in [sorted(p, reverse=True) for p in key["fit"]]
+    chosen = client.post(root + "/key", json={"key": "Fm"}).json()
+    assert chosen["key"]["use"] == "F minor" and not chosen["key"]["poor"]
+    assert chosen["takes"][0]["versions"][0]["numbers"]["key"] == "F minor"                 # as sung is measured against it too
+    assert client.post(root + "/key", json={"key": "G minor"}).json()["key"]["poor"]
+    assert client.post(root + "/key", json={"key": "H minor"}).status_code == 400
+    assert client.post(root + "/key", json={"key": ""}).json()["key"]["chosen"] is None
+
+
+def test_a_version_in_a_key_that_fits_badly_says_so(client, stage):  # noqa: F811
+    _heard(stage, "G", "G#", "A#", "C", "G")
+    good, bad = _tuned(stage), _tuned(stage)
+    for sid, name in ((good, "F minor"), (bad, "G minor")):
+        tonic, scale = commands._key(name)
+        server._load(sid)
+        server.set_key(sid, server.KeyReq(tonic=tonic, scale=scale))
+        server.takes.preview(sid)
+    now = {v["sid"]: v["numbers"] for t in client.get(f"/api/stages/{stage['id']}").json()["takes"] for v in t["versions"] if v["numbers"]}
+    assert (now[good]["key"], now[good]["poor_key"]) == ("F minor", False) and (now[bad]["key"], now[bad]["poor_key"]) == ("G minor", True)
+
+
+def test_the_command_line_uses_the_key_that_was_chosen(ask, client, stage, monkeypatch):  # noqa: F811
+    used = []
+
+    def tune(args, w, stem, melody, out):
+        used.append(args.key)
+        server.save_desktop_session(w.sid, server.SaveReq(edits=[server.Edit(id="p", start=0, end=.9, method="auto")]))
+        return {"did": [], "result": {}, "worth_a_listen": [], "warnings": []}
+    monkeypatch.setattr(commands, "_tune", tune)
+    assert "chosen for this stage" in ask("takes", "last", "--key", "Bb dorian")["key"]
+    assert ask("tune", "--stage", "last")["notes"] == [] and set(used) == {"A# dorian"}
+    ask("tune", "--stage", "last", "--key", "Am")                                            # asked for once: the choice stays
+    assert used[-1] == "A minor" and server.takes.read(stage["id"])["key"] == "A# dorian"
+    assert "guess" in ask("takes", "last", "--key", "auto")["key"]
+
+
+def test_a_half_made_version_goes_when_its_program_is_gone(client, stage):  # noqa: F811
+    import subprocess
+    import sys
+    gone = subprocess.Popen([sys.executable, "-c", ""])
+    gone.wait()
+    left, busy = (server.takes.new_version(stage["id"], stage["takes"][0]["versions"][0]["sid"], "Half") for _ in range(2))
+    path = server.APP_DIR / left / "session.json"
+    info = json.loads(path.read_text())
+    info["stage"]["pid"] = gone.pid
+    server._save_json(path, info)
+    assert server.takes.tidy(stage["id"]) is False                                          # the other one is still being made, by this program
+    assert not path.parent.exists() and (server.APP_DIR / busy).exists() and len(server.takes.members(stage["id"])) == 2
+    server.takes.show(busy)
+    assert server.takes.tidy(stage["id"]) and "pid" not in json.loads((server.APP_DIR / busy / "session.json").read_text())["stage"]

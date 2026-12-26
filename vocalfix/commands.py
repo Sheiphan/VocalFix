@@ -373,6 +373,15 @@ def do_stage(args):
     return _on_stage(stage)
 
 
+def _unsure(key):
+    """What is known about the key, for whoever has to choose it."""
+    names = "; ".join(" / ".join(pair) for pair in key["fit"])
+    if key["chosen"]:
+        return f"{key['chosen']}, chosen for this stage" + (f". It fits the singing worse than {names}: check it with the singer" if key["poor"] else "")
+    return (f"{key['use']} is a guess from the notes sung" + ("" if key["sure"] else f". These fit equally well: {names}") +
+            ". Ask the singer for the song's key and set it with: vocalfix takes last --key \"F minor\"")
+
+
 def _on_stage(stage):
     s = server.takes.state(stage)
     rows = []
@@ -381,7 +390,7 @@ def _on_stage(stage):
             n = v["numbers"] or {}
             rows.append({"take": take["take"], "file": take["name"], "version": v["sid"], "label": v["label"], "cents_off": n.get("pitch_cents"),
                          "ms_off": n.get("timing_ms"), "against": n.get("key") if n.get("against") == "key" else n.get("against"), "kept": v["kept"]})
-    return {"stage": stage, "title": s["title"], "reference": s["reference_name"], "backing": s["backing_name"], "versions": rows,
+    return {"stage": stage, "title": s["title"], "reference": s["reference_name"], "backing": s["backing_name"], **({"key": _unsure(s["key"])} if s["key"] else {}), "versions": rows,
             "lined_up": [f"Take {t['take']}: {t['note']}" for t in s["takes"] if t["note"]], "working": s["working"],
             "singer_kept": s["kept"] or "nothing yet"}
 
@@ -390,6 +399,8 @@ def do_takes(args):
     if args.list:
         return [{"stage": s["id"], "title": s["title"], "kept": s["kept"]} for s in server.takes.stages()]
     stage = _stage(args.stage)
+    if args.key:
+        server.takes.choose_key(stage, None if args.key == "auto" else args.key)
     if args.discard:
         return {"discarded": server.takes.discard(stage, args.discard)}
     for _, versions in ((t, t["versions"]) for t in server.takes.state(stage)["takes"]):
@@ -419,8 +430,13 @@ def do_draft(args):
     mark = server.takes.draft_info(server._saved(sid)[1])
     if not mark:
         raise Problem("That session is not on a stage. To try a change without saving it, use --try.")
+    key = server.takes.keys(mark["id"]) if mark["original"] else None
     fresh = server.takes.new_version(mark["id"], sid, args.label, args.note)
     try:
+        if key:                                         # a take as sung still has the key it was detected in by itself
+            Work(fresh)
+            tonic, scale = _key(key["use"])
+            server.set_key(fresh, server.KeyReq(tonic=tonic, scale=scale, reference_hz=440 * 2 ** (key["offset"] / 1200)))
         label = server.takes.show(fresh)
     except BaseException:
         server.takes.drop(fresh)
@@ -1523,10 +1539,18 @@ def _tune_stage(args):
         sources = {t["take"]: t["versions"][0]["sid"] for t in chosen}
         args.reference = server.takes.read(stage)["reference_path"]
         args.backing = server.takes.read(stage)["backing_path"]
-        if not (args.key or args.reference or tune):    # takes of one part share a key, whatever each was detected as
-            found = [server._load(sid).an.key["name"] for sid in sources.values()]
-            args.key = max(found, key=found.count)
-            notes.append(f"The key was detected as {args.key} and used for every take. If that is wrong, tune again with --key.")
+        shared = None
+        if not (args.reference or tune):                # takes of one part share a key and a tuning, whatever each was detected as
+            for t in here:
+                server.takes.preview(t["versions"][0]["sid"])
+            shared = server.takes.keys(stage)
+            if args.key:
+                tonic, scale = _key(args.key)
+                args.key = "chromatic" if scale == "chromatic" else f"{server.NAMES[tonic]} {scale}"
+            elif shared:
+                args.key = shared["use"]
+                if not shared["chosen"]:
+                    notes.append(_unsure(shared))
         for k, take in enumerate(chosen, 1):
             say(f"Tuning take {take['take']} ({k} of {len(chosen)}), {args.style}…")
             sid = server.takes.new_version(stage, sources[take["take"]], args.label or args.style.capitalize(), args.note)
@@ -1534,7 +1558,11 @@ def _tune_stage(args):
                 with tempfile.TemporaryDirectory() as folder:
                     mine = copy.copy(args)              # tuning fills in some of the options
                     mine.no_mix = True
-                    r = _tune(mine, Work(sid), Path(take["name"]).stem, tune, Path(folder) / "out")
+                    w = Work(sid)
+                    if shared and args.key and not args.backing:
+                        tonic, scale = _key(args.key)
+                        server.set_key(sid, server.KeyReq(tonic=tonic, scale=scale, reference_hz=440 * 2 ** (shared["offset"] / 1200)))
+                    r = _tune(mine, w, Path(take["name"]).stem, tune, Path(folder) / "out")
                 label = server.takes.show(sid)
             except (Problem, HTTPException, ValueError) as error:
                 server.takes.drop(sid)                  # one take that can't be tuned doesn't stop the others
@@ -1550,6 +1578,26 @@ def _tune_stage(args):
     return out if args.json else {**out, "made": [{"take": m["take"], "version": m["version"], "label": m["label"], **{
         k: v for k, v in m["result"].items() if k.startswith(("notes_from", "timing_from"))}, "worth_a_listen": len(m["worth_a_listen"]),
         "warnings": len(m["warnings"])} for m in made]}
+
+
+def tune_proposal(sid, args):
+    """Tune a session from the start, on a copy the singer can hear and use in the editor."""
+    if args.take or args.reference or args.backing or args.separate_reference or args.out or args.trial or args.title or args.takes or args.stage or args.fit_tempo:
+        raise Problem("The session has its own take, reference and backing. Leave those options, --takes, --fit-tempo, --out, --title and --trial out.")
+    _, info = server._saved(sid)
+    if info.get("source", "vocal") != "vocal":
+        raise Problem("tune works on vocals. For drums and mixes make a draft, and use transpose, tune-hits, shape and quantize.")
+    draft = server.proposals.make(sid, sid, args.label or args.style.capitalize(), args.note, empty=True)
+    try:
+        args = copy.copy(args)
+        args.no_mix, args.reference, args.backing = True, info.get("reference_path"), info.get("backing_path")
+        with tempfile.TemporaryDirectory() as folder:
+            r = _tune(args, Work(draft), Path(info["take_name"]).stem, None, Path(folder) / "out")
+        label = server.proposals.show(draft)
+    except BaseException:
+        server.takes.drop(draft)
+        raise
+    return {"version": draft, "label": label, **{k: r[k] for k in ("did", "result", "worth_a_listen", "warnings") if k in r}}
 
 
 def _style(args):

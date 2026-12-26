@@ -1010,7 +1010,55 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 }
 
 /* ------------------------------------------------------------------ takes */
-#takes { flex: 1; min-height: 0; overflow: auto; width: min(1240px, 100%); margin: 0 auto; padding: 16px clamp(12px, 1.6vw, 22px) 28px; }
+#takes { flex: 1; min-height: 0; width: min(1240px, 100%); margin: 0 auto; }
+.chat-open { --chat: clamp(300px, 25vw, 380px); }
+.chat-open #takes { width: min(1640px, 100%); margin: 0; padding-right: var(--chat); }
+.chat-open #welcome { padding-right: var(--chat); }
+.takes-main { height: 100%; min-height: 0; overflow: auto; padding: 16px clamp(12px, 1.6vw, 22px) 28px; }
+@media (max-width: 1560px) {
+  [data-state=session] .header-actions { gap: 5px; }
+  [data-state=session] .header-actions .btn { padding-inline: 9px; }
+  [data-state=session] :is(#helpButton, #btnShortcuts) span { display: none; }
+}
+.header-actions #btnChat[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#chatPanel {
+  position: fixed; z-index: 2; right: 0; top: var(--top, 58px); bottom: 0; width: var(--chat);
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-left: 1px solid var(--line); background: var(--bg-2);
+}
+/* In the editor it lies over the Review column, so the timeline keeps its size. A wide window has room for both. */
+@media (max-width: 1749px) and (min-width: 861px) { .chat-open[data-state=session] { --chat: calc(clamp(316px, 27vw, 398px) + 6px + clamp(12px, 1.6vw, 22px)); } }
+@media (min-width: 1750px) {
+  .chat-open[data-state=session] main { padding-right: calc(var(--chat) + 14px); }
+  .chat-open #selectionHint { display: none; }
+}
+.chat-offer { width: 100%; display: grid; gap: 7px; padding: 9px 11px; border: 1px solid var(--line-2); border-left: 2px solid #ffa06b; background: var(--surface); }
+.chat-offer.used { border-left-color: var(--ok); }
+.chat-offer small { color: var(--muted); }
+.chat-offer > div { display: flex; align-items: center; gap: 7px; }
+.chat-offer .btn.active { border-color: #ffa06b; color: #ffa06b; }
+.chat-offer .badge-kept { margin: 0; }
+#chatPanel .text-btn { height: 26px; padding: 0 7px; border: 0; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+#chatPanel .text-btn:hover { background: #ffffff10; color: var(--text); }
+#chatPanel select { padding-block: 0; border: 1px solid var(--line-2); background-color: #101119; }
+.chat-top { display: flex; align-items: center; gap: 8px; padding: 12px 10px 8px 16px; }
+.chat-top h2 { flex: 1; font: 700 16px/1.2 var(--display); }
+#chatLog { overflow: auto; padding: 4px 16px 14px; display: flex; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
+.chat-singer { align-self: flex-end; max-width: 88%; padding: 8px 11px; background: #35275a; white-space: pre-wrap; }
+.chat-agent { display: grid; gap: 7px; justify-items: start; }
+.chat-agent ul, .chat-agent ol { margin: 0; padding-left: 19px; display: grid; gap: 3px; }
+.chat-agent code { font: 12px var(--mono); }
+.chat-steps { color: var(--accent); }
+[aria-busy=true] .chat-steps { animation: takes-pulse 1s ease-in-out infinite alternate; }
+.chat-problem { color: var(--warn); }
+.chat-idea { padding: 8px 11px; border: 1px solid var(--line-2); background: transparent; text-align: left; cursor: pointer; }
+.chat-idea:hover { background: #211936; border-color: var(--accent); }
+#chatForm { padding: 10px 16px 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+#chatText { width: 100%; min-height: 52px; resize: none; padding: 8px 10px; border: 1px solid var(--line-2); background: #101119; color: var(--text); font: inherit; }
+.chat-send { display: flex; justify-content: space-between; }
+#chatPanel .chat-send select { width: auto; padding-right: 26px; height: 30px; font-size: 12px; }
+#chatForm .hint { font-size: 11px; }
+#chatAccountRow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+#chatPanel #chatAccountRow select { width: 100%; height: 28px; font-size: 11.5px; text-overflow: ellipsis; }
 .takes-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .takes-top h2 { font: 700 24px/1.1 var(--display); text-transform: uppercase; letter-spacing: -.01em; }
 #takes select, #takes input[type=text] { height: 34px; padding: 0 10px; border: 1px solid var(--line-2); background-color: #101119; color: var(--text); font-size: 13px; }
@@ -1064,11 +1112,13 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 .version-numbers .warn { color: var(--warn); }
 .version-wave { width: 100%; height: 42px; cursor: crosshair; touch-action: none; }
 .version-acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
-#tuneKey { width: 100px; }
+#tuneKeyRow { display: inline-flex; align-items: center; gap: 10px; }
+#keyHint { max-width: 90ch; color: var(--muted); }
+#keyHint.warn { color: var(--warn); }
 #takesWorking { display: flex; align-items: center; gap: 9px; color: var(--accent); }
 #takesWorking i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: takes-pulse 1s ease-in-out infinite alternate; }
 @keyframes takes-pulse { to { opacity: .25; } }
-@media (prefers-reduced-motion: reduce) { #takesWorking i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #takesWorking i, .chat-steps { animation: none !important; } }
 #takesProblem { color: var(--danger); }
 @media (max-width: 900px) {
   .version { grid-template-columns: minmax(0, 1fr) auto; }
@@ -1078,3 +1128,14 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
 }
 #takes .text-btn { height: 26px; padding: 0 7px; border: 0; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; }
 #takes .text-btn:hover { background: #ffffff10; color: var(--text); }
+@media (max-width: 1240px) {
+  .chat-open #takes .version { grid-template-columns: minmax(0, 1fr) auto; }
+  .chat-open #takes .version-numbers, .chat-open #takes .version-wave { grid-row: 2; }
+  .chat-open #takes .version-acts { grid-row: 1; grid-column: 2; }
+}
+@media (max-width: 860px) {
+  .chat-open { --chat: 100%; }
+  .chat-open #takes, .chat-open #welcome { padding-right: 0; }
+  .chat-open .takes-main { height: 54%; }
+  #chatPanel { top: auto; height: 46%; border-left: 0; border-top: 1px solid var(--line-2); box-shadow: var(--shadow); }
+}

@@ -173,6 +173,7 @@ def parser():
     p.add_argument("stage", nargs="?", default="last", help="stage id, title, or last (the newest)")
     p.add_argument("--list", action="store_true", help="list the stages instead")
     p.add_argument("--show", action="store_true", help="open the stage in the browser, if VocalFix is running")
+    p.add_argument("--key", help='set the song\'s key for every take, such as "F minor", or auto for the best fit')
     p.add_argument("--discard", metavar="VERSION", help="remove a version by its id. Kept ones stay")
     p = add("draft", "Copy a version on a stage, to change the copy and keep the one the singer has heard.")
     p.add_argument("--label", required=True, help="a short name for the new version")
@@ -438,7 +439,7 @@ def show(value, indent=0):
     return "\n".join(out)
 
 
-def main(argv=None):
+def parse(argv=None):
     top = parser()
     args, rest = top.parse_known_args(argv)
     if rest:                                            # argparse loses name=value settings that follow an option
@@ -446,6 +447,11 @@ def main(argv=None):
         if not hasattr(args, "settings") or any(x.startswith("-") or "=" not in x and not names for x in rest):
             top.error(f"unrecognized arguments: {' '.join(rest)}")
         args.settings = [*args.settings, *map(setting, rest)]
+    return args
+
+
+def main(argv=None):
+    args = parse(argv)
     if args.mac_app:
         os.environ["VOCALFIX_DATA_DIR"] = str(MAC_DATA)
         os.environ.setdefault("VOCALFIX_CACHE_DIR", str(Path.home() / "Library/Caches/VocalFix"))

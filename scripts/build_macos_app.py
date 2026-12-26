@@ -35,7 +35,7 @@ def build(bundle, models):
         "CFBundleName": "VocalFix",
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": "0.1.0",
-        "CFBundleVersion": "16",
+        "CFBundleVersion": "17",
         "NSMicrophoneUsageDescription": "VocalFix records your vocal take. The recording stays on this Mac.",
         **{f"NS{place}UsageDescription": "VocalFix opens clips you send it from here and saves the tuned file beside them."
            for place in ("DocumentsFolder", "DesktopFolder", "DownloadsFolder", "RemovableVolumes", "NetworkVolumes")},
@@ -61,8 +61,10 @@ def build(bundle, models):
     )
     shutil.copy2(ROOT / "desktop" / "engine.py", resources / "engine.py")
     workspace = resources / "workspace"
-    for name in ("vocalfix", "config", "licenses"):
+    for name in ("vocalfix", "config", "licenses", "plugins"):
         shutil.copytree(ROOT / name, workspace / name, ignore=SKIP_CACHE)
+    (workspace / "guide").mkdir()
+    shutil.copy2(ROOT / "guide" / "USER_GUIDE.md", workspace / "guide" / "USER_GUIDE.md")       # the chat explains the app with it
     for model in models:
         target = workspace / "models" / model
         target.parent.mkdir(exist_ok=True, parents=True)

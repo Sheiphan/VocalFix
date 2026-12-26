@@ -28,12 +28,16 @@ REACHED = {
     "POST /api/session/{sid}/tone": "tone", "POST /api/session/{sid}/together": "shape", "POST /api/session/{sid}/together/undo": "undo",
     "POST /api/session/{sid}/tracks/export": "export", "POST /api/desktop/open-file": "open", "POST /api/session/{sid}/send-back": "send-back",
     "GET /api/stages": "takes", "POST /api/stages": "stage", "GET /api/stages/{stage}": "takes", "POST /api/stages/{stage}/takes": "stage",
-    "POST /api/stages/{stage}/tune": "tune", "GET /api/stages/{stage}/versions/{sid}": "takes", "POST /api/stages/{stage}/discard": "takes",
+    "POST /api/stages/{stage}/tune": "tune", "POST /api/stages/{stage}/key": "takes", "GET /api/stages/{stage}/versions/{sid}": "takes", "POST /api/stages/{stage}/discard": "takes",
 }
 ONLY_IN_THE_WINDOW = {
     "GET /api/session/{sid}/audio/{name}": "plays audio in the page", "GET /api/desktop/latest": "start screen", "POST /api/desktop/resume": "start screen",
     "POST /api/session/{sid}/feedback": "a person's ratings and marks",
     "GET /api/stages/{stage}/versions/{sid}/audio": "plays audio in the page", "GET /api/stages/{stage}/audio/{kind}": "plays audio in the page",
+    **{f"{m} /api/chat{path}": "the chat panel" for m, path in (("GET", ""), ("POST", "/account"), ("GET", "/at/{place}"), ("POST", "/at/{place}"),
+                                                                ("POST", "/at/{place}/stop"), ("POST", "/at/{place}/clear"))},
+    **{f"{m} /api/session/{{sid}}/proposals/{{draft}}{path}": "the chat's suggestions, for the singer to hear and decide on" for m, path in (
+        ("GET", ""), ("GET", "/audio"), ("POST", "/use"), ("POST", "/back"), ("POST", "/discard"))},
     "POST /api/stages/{stage}/keep": "only the singer keeps a version, after listening",
 }
 
