@@ -22,11 +22,12 @@ CHANGING = {"key", "detection", "sound", "protect", "fix", "correct-pitch", "dra
             "note", "change", "remove", "undo", "copy", "transpose", "tune-hits"}
 MAKING = {"tune", "draft"}
 MOST_VERSIONS = 16                      # one message can't fill the page
+MOST_CHAINS = 4
 LONGEST = 24000                         # characters of a result
 TOOLS = [
     {"name": "vocalfix", "description": "Run one VocalFix command on what is open. Give the words after `vocalfix` as a list, such as "
      '["tune", "--takes", "2", "--style", "natural", "--label", "Softer"] or ["notes", "VERSION", "--range", "4-6"]. '
-     f"Commands: takes, sessions, {', '.join(sorted(MAKING | READING | CHANGING))}. Add --help to a command for its options.",
+     f"Commands: takes, sessions, chain, {', '.join(sorted(MAKING | READING | CHANGING))}. Add --help to a command for its options.",
      "inputSchema": {"type": "object", "properties": {"arguments": {"type": "array", "items": {"type": "string"}}}, "required": ["arguments"]}},
     {"name": "picture", "description": "See the pitch of a version over time: as sung in blue, the result in green, the reference in pink.",
      "inputSchema": {"type": "object", "properties": {"version": {"type": "string"}, "from": {"type": "number", "description": "seconds"},
@@ -74,7 +75,7 @@ def _only_looks(args):
 class Desk:
     def __init__(self, place):
         self.kind, _, self.id = place.partition("-")
-        self.fresh = set()
+        self.fresh, self.chains = set(), 0
 
     def versions(self):
         from vocalfix.app import server
@@ -90,12 +91,20 @@ class Desk:
     def check(self, args):
         """Refuse whatever reaches past what is open. Raises Refused with what to do instead."""
         name = args.command
-        if name not in {"takes", "sessions"} | READING | CHANGING | MAKING:
+        if name not in {"takes", "sessions", "chain"} | READING | CHANGING | MAKING:
             raise Refused(f"{name} is not available in the chat. The singer can do that in the app.")
         if args.mac_app or any(_paths(v) for v in vars(args).values()):
             raise Refused("The chat can't open or write files. The singer adds recordings in the app.")
         if name == "takes" and self.kind != "stage":
             raise Refused("There are no takes open here. The singer finds them under Takes.")
+        if name == "chain":
+            if self.kind != "session":
+                raise Refused("The vocal chain works on one open recording. Ask the singer to keep a take and open it, or offer to open a session.")
+            if args.discard:
+                raise Refused("The singer discards versions on the page.")
+            self._version(args.session)
+            if self.chains >= MOST_CHAINS and (args.vibe or args.source or args.settings or args.moment or args.ideas):
+                raise Refused("That is enough versions for one answer. Ask the singer to listen first.")
         if name in MAKING and self.kind == "home":
             raise Refused("Nothing is open yet. Offer to open a session with offer_to_open.")
         if self.kind == "stage" and name in ("takes", "tune"):
@@ -137,6 +146,8 @@ class Desk:
             result = self._run(args)
         if args.command in MAKING:
             self.fresh |= {m["version"] for m in result["made"]} if "made" in result else {result["version"]}
+        if args.command == "chain" and "measured" in result:
+            self.chains += 1
         text = cli.show(result)
         return text if len(text) <= LONGEST else text[:LONGEST] + "\n(cut off: ask for less, such as with --range)"
 

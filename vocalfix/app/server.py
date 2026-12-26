@@ -754,7 +754,7 @@ def open_session(sid: str):
             "project": _project_of(sid)}
 
 
-PACKAGED = re.compile(r"(session|key|assignment|song|settings|accepted|protected|arrange)\.json|(input-take|input-reference)\.\w{1,5}"
+PACKAGED = re.compile(r"(session|key|assignment|song|settings|accepted|protected|arrange|chain)\.json|(input-take|input-reference)\.\w{1,5}"
                       r"|reference-vocals\.wav|backing\.\w{1,5}")
 MAX_PACKAGE = 4 << 30
 
@@ -2664,6 +2664,6 @@ def _404():
     raise HTTPException(404, "Session not found (the app was restarted): open the file again.")
 
 
-from vocalfix.app import chat, proposals, takes  # noqa: E402, F401 - they use this module, and add their routes to app
+from vocalfix.app import chains, chat, proposals, takes  # noqa: E402, F401 - they use this module, and add their routes to app
 
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

@@ -445,6 +445,77 @@ def do_draft(args):
     return {"stage": mark["id"], "take": mark["take"], "version": fresh, "label": label, "next": "Change it like any session, then ask the singer to listen."}
 
 
+def _chain_rows(d):
+    """The versions of a chain page in one line each."""
+    from vocalfix import chain
+    short = lambda c: ", ".join(k for k in chain.STEPS if c["steps"][k]["on"]) + (f"; {sum(m['on'] for m in c['moments'])} moments" if c["moments"] else "")       # noqa: E731
+    return [{"version": v["id"], "label": v["label"], "vibe": v["chain"]["vibe"], "amount": f"{v['chain']['amount']:.0%}", "by": v["by"], "steps_on": short(v["chain"])} for v in d["versions"] if v["chain"]]
+
+
+def _chain_shown(sid, vid):
+    v = next((v for v in server.chains.state(sid)["versions"] if v["id"] == vid and v["chain"]), None)
+    if v is None:
+        raise Problem(f"There is no version {vid}. List them with: vocalfix chain {sid}")
+    steps = [{"step": k, "on": s["on"], "settings": ", ".join(f"{a}={b}" for a, b in s.items() if a not in ("on", "why")), "why": s["why"]} for k, s in v["chain"]["steps"].items()]
+    return {"version": vid, "label": v["label"], "vibe": v["chain"]["vibe"], "amount": f"{v['chain']['amount']:.0%}", "steps": steps, "moments": v["chain"]["moments"]}
+
+
+def do_chain(args):
+    from vocalfix import chain
+    chains, sid = server.chains, _find(args.session)
+    making = args.vibe or args.source or args.settings or args.moment or args.ideas or args.amount is not None
+    if args.discard:
+        chains.discard(sid, args.discard)
+        return {"discarded": args.discard}
+    if args.export:
+        if not args.version or making:
+            raise Problem("Say which version to export with --version.")
+        args.export.expanduser().mkdir(parents=True, exist_ok=True)
+        return {"wrote": chains.export(sid, args.version, [*chains.PARTS, "tuned", "card"], args.export)["saved_to"], "next": "Put the prepared file under your own effects in the DAW, or the finished one as it is. All files start together."}
+    if args.version and not making:
+        return _chain_shown(sid, args.version)
+    if not making:
+        d = chains.state(sid)
+        ends = [*[p[0] for p in d["phrases"][1:]], d["seconds"]]
+        return {"session": sid, "tempo": d["tempo"], "backing": d["backing"], "found": [f"{x['what']} ({x['measured']}). Matters: {x['matters']}." for x in d["found"]], "fine": d["fine"],
+                "versions": _chain_rows(d) or "None yet. Make one with --vibe.",
+                "lines": [{"line": k, "from": round(a, 2), "to": round(b, 2), "gap_after": round(e - b, 2)} for k, ((a, b), e) in enumerate(zip(d["phrases"], ends), 1)]}
+    if args.source and (args.vibe or args.amount is not None):
+        raise Problem("Use either --from, to go on from a version, or --vibe and --amount, to start again.")
+    own = {}
+    for name, value in args.settings or []:
+        try:
+            own[name] = {"yes": True, "true": True, "on": True, "no": False, "false": False, "off": False}[value.lower()]
+        except KeyError:
+            try:
+                own[name] = float(value)
+            except ValueError:
+                own[name] = value
+    _, _, h = chains.heard(sid)
+    base = chains._one(chains.read(sid), args.source)["chain"]["moments"] if args.source else []
+    moments = list(base)
+    for kind, where in args.moment or []:
+        if where.isdigit():
+            if not 1 <= int(where) <= len(h.phrases):
+                raise Problem(f"There is no line {where}. The vocal has {len(h.phrases)}.")
+            a, b = h.phrases[int(where) - 1]
+        else:
+            a, _, b = where.partition("-")
+            try:
+                a, b = float(a), float(b)
+            except ValueError:
+                raise Problem(f"{where} is not a line number or a range in seconds.") from None
+        if kind not in chain.MOMENTS:
+            raise Problem(f"A moment can be: {', '.join(chain.MOMENTS)}.")
+        moments.append(chain.moment(kind, a, b))
+    v = chains.add(sid, args.vibe or "clean", chain.USUAL if args.amount is None else args.amount, args.label, args.note, args.source, own, moments, by="agent")
+    if args.ideas:
+        chains.ideas(sid, v["id"])
+    made = chains.preview(sid, v["id"])
+    return {**_chain_shown(sid, v["id"]), "measured": {k: made["check"].get(k) for k in ("before", "after", "space_db") if k in made["check"]}, "warnings": made["check"]["warnings"],
+            "next": "The singer hears it on the Vocal chain page, next to the tuned vocal, at the same loudness."}
+
+
 def do_rename(args):
     return server.rename_session(_find(args.session), server.TitleReq(title=args.title))
 

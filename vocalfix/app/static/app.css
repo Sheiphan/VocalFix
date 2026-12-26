@@ -1139,3 +1139,88 @@ dialog::backdrop { background: #05080ec0; backdrop-filter: blur(2px); }
   .chat-open .takes-main { height: 54%; }
   #chatPanel { top: auto; height: 46%; border-left: 0; border-top: 1px solid var(--line-2); box-shadow: var(--shadow); }
 }
+
+/* ------------------------------------------------------------------ vocal chain */
+@media (max-width: 1240px) { :is([data-state=chain], [data-state=takes]) :is(#helpButton, #btnShortcuts, #btnSessions) span { display: none; } :is([data-state=chain], [data-state=takes]) .header-actions { gap: 4px; } }
+@media (max-width: 1060px) { :is([data-state=chain], [data-state=takes]) .header-actions .btn { padding-inline: 8px; font-size: 12px; } }
+#chain { flex: 1; min-height: 0; width: min(1240px, 100%); margin: 0 auto; }
+.chat-open #chain { width: min(1640px, 100%); margin: 0; padding-right: var(--chat); }
+#chain h3 { font: 700 15px/1.2 var(--display); }
+#chainTitle { font-weight: 650; }
+#chain input[type=text], #chain select { height: 32px; padding: 0 9px; border: 1px solid var(--line-2); background-color: #101119; color: var(--text); font-size: 13px; }
+#chain select { width: auto; padding-right: 26px; }
+#chain .text-btn { height: 26px; padding: 0 7px; border: 0; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+#chain .text-btn:hover { background: #ffffff10; color: var(--text); }
+#chain input[type=range] { accent-color: var(--accent); }
+#chain ul { list-style: none; margin: 0; padding: 0; }
+#chainStage { display: grid; gap: 20px; }
+#chainStage > section, .chain-foot > section { display: grid; gap: 10px; min-width: 0; align-content: start; }
+#chainEmpty { display: grid; gap: 14px; justify-items: start; }
+#chainSessions { display: flex; flex-wrap: wrap; gap: 8px; }
+#chainSessions small { color: var(--faint); font-weight: 500; }
+#chainVibes { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+.vibe { padding: 9px 12px; border: 1px solid var(--line-2); background: var(--surface); text-align: left; font-weight: 650; font-size: 13px; cursor: pointer; }
+.vibe small { display: block; color: var(--muted); font-weight: 450; font-size: 11.5px; }
+.vibe:hover { background: var(--raised); }
+.vibe.active { border-color: var(--accent); background: #261d3d; }
+.waiting { opacity: .35; pointer-events: none; }
+#chainPlay { min-width: 92px; }
+#chainClock { font: 13px var(--mono); min-width: 68px; }
+#chainBalance { width: 90px; vertical-align: middle; }
+#chainBalanceText, #chainAmountText { display: inline-block; min-width: 52px; font: 12px var(--mono); }
+#chainList { border: 1px solid var(--line); background: var(--surface); }
+#chainList .version { grid-template-columns: minmax(150px, 1.1fr) minmax(140px, .7fr) minmax(160px, 3fr) 126px; }
+#chainList .version.blind { grid-template-columns: 1fr auto; }
+#chainList .version-numbers i { width: 62px; }
+.badge-kept.agent { background: #ba9aff2e; color: #d9c8ff; }
+.chain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#chainLabel { width: 210px; font-weight: 650; }
+#chainWarnings li { padding: 6px 10px; border-left: 2px solid var(--warn); background: #2a2213; color: #f6dca8; font-size: 12.5px; }
+#chainWarnings li + li { margin-top: 4px; }
+#chainSteps { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; }
+.step { display: grid; align-content: start; gap: 8px; padding: 11px 13px; border: 1px solid var(--line); background: var(--surface); }
+.step.off { background: transparent; }
+.step.off .dial, .step.off .hint { opacity: .5; }
+.step-head { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.step-head b { font-size: 13.5px; }
+.step-head .own { margin-left: auto; color: var(--accent); font-size: 11px; font-weight: 600; }
+#chain input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--primary-hi); }
+.dial { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; font-size: 12px; color: var(--muted); }
+.dial output { font: 11.5px var(--mono); color: var(--text); }
+.dial input[type=range], .dial small { grid-column: 1 / -1; width: 100%; }
+#momentList { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+#momentList:empty { display: none; }
+#momentList li { display: grid; grid-template-columns: auto 92px minmax(160px, 1fr) 170px auto; align-items: center; gap: 12px; padding: 6px 12px; background: var(--surface); }
+#momentList li.off .moment-text { opacity: .45; }
+.moment-text small { display: block; color: var(--muted); font-size: 11.5px; }
+.moment-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.moment-add select { max-width: 100%; }
+.chain-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+#chainFoundList { display: grid; gap: 9px; }
+#chainFoundList b { font-size: 13px; }
+#chainFoundList small { display: block; color: var(--muted); font-size: 12px; }
+.matters { margin-left: 8px; color: var(--faint); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.matters.m-a-lot { color: var(--warn); }
+.at { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.time { padding: 1px 6px; border: 1px solid var(--line-2); background: transparent; font: 11px var(--mono); cursor: pointer; }
+.time:hover { background: var(--raised); }
+#chainParts { display: grid; gap: 7px; }
+#chainParts .chk { display: flex; align-items: center; gap: 9px; }
+#chainParts small { color: var(--muted); }
+.chain-folder { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+#btnChainExport { justify-self: start; }
+#chainExportResult { display: grid; gap: 6px; justify-items: start; font-size: 12.5px; }
+#chainExportResult:empty { display: none; }
+@media (max-width: 900px) {
+  #chainList .version { grid-template-columns: minmax(0, 1fr) auto; }
+  #chainList .version-numbers, #chainList .version-wave { grid-row: 2; }
+  #chainList .version-acts { grid-row: 1; grid-column: 2; }
+  #momentList li { grid-template-columns: auto 92px 1fr auto; }
+  #momentList .dial { grid-column: 3; }
+}
+@media (max-width: 1500px) {
+  .chat-open #chainList .version { grid-template-columns: minmax(0, 1fr) auto; }
+  .chat-open #chainList .version-numbers, .chat-open #chainList .version-wave { grid-row: 2; }
+  .chat-open #chainList .version-acts { grid-row: 1; grid-column: 2; }
+}
+@media (max-width: 860px) { .chat-open #chain { padding-right: 0; } }

@@ -32,7 +32,7 @@ from vocalfix.cover import align, separate, transfer
 
 STAGE_ID = re.compile(r"[0-9a-f]{12}")
 STATE_FILES = ("accepted", "protected", "assignment", "key", "song", "settings", "arrange")
-OWN = re.compile(r"(preview|render|track)-.*|preview\.json|exports|cli-history|from-file\.json")     # not copied to a new version
+OWN = re.compile(r"(preview|render|track|chain)-.*|preview\.json|exports|cli-history|from-file\.json")     # not copied to a new version
 MAX_TAKES = 16
 PREVIEW_LOCK = threading.Lock()             # one preview at a time in this process
 JOBS = {}                                   # stage id -> {"process", "log"}: tuning started from the window

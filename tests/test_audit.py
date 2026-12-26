@@ -104,6 +104,13 @@ def test_the_level_over_the_backing(db, says):
     assert seat == ([f"The vocal {says}"] if says else [])
 
 
+def test_a_stereo_beat_is_as_loud_as_the_same_beat_in_mono():
+    sound, f0 = voice()
+    beat = .1 * _like_music(len(sound))[:, 0]
+    over = [audit.read(sound, f0, b)["in_the_mix"]["vocal_over_backing_db"] for b in (beat, np.stack([beat, beat], 1))]
+    assert over[0] == over[1]
+
+
 def test_a_phrase_under_a_loud_moment_is_named():
     sound, f0 = voice()
     beat = 0.02 * RNG.standard_normal((len(sound), 2))

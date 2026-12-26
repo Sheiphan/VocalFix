@@ -119,7 +119,7 @@ def test_a_question_and_its_answer(client, stage, claude, monkeypatch):  # noqa:
     monkeypatch.setenv("CLAUDECODE", "1")
     d = _ask(client, stage, playing={"sid": sung, "at": 1, "loop": [.5, 1.25]})
     assert d["running"] is False and d["messages"][0] == {"role": "singer", "text": "Tune take 1"}
-    assert d["messages"][1] == {"role": "agent", "text": "Take 1 is **ready**.", "steps": ["Tuning"], "made": [], "open": [], "problem": None}
+    assert d["messages"][1] == {"role": "agent", "text": "Take 1 is **ready**.", "steps": ["Tuning"], "made": [], "chains": [], "open": [], "problem": None}
     seen = asked()
     assert "Tune take 1" not in " ".join(seen["argv"]) and seen["asked"].endswith("Tune take 1")
     assert sung in seen["asked"] and "looping 0.50 to 1.25" in seen["asked"] and "CLAUDECODE" not in seen["env"]
@@ -244,7 +244,7 @@ def test_codex_answers_with_its_own_tools_switched_off(client, stage, codex):  #
     asked = codex()
     assert client.get("/api/chat", headers=HOME).json()["accounts"][0]["label"] == "Codex: ChatGPT plan"
     d = _ask(client, stage)
-    assert d["messages"][-1] == {"role": "agent", "text": "Done.", "steps": ["Shaping the tone"], "made": [], "open": [], "problem": None}
+    assert d["messages"][-1] == {"role": "agent", "text": "Done.", "steps": ["Shaping the tone"], "made": [], "chains": [], "open": [], "problem": None}
     argv = asked()["argv"]
     assert {"features.shell_tool=false", "features.hooks=false", 'sandbox_mode="read-only"', 'web_search="disabled"', "--ignore-user-config"} <= set(argv)
     assert not any("old_thing" in a or "unified_exec" in a or "dangerous" in a for a in argv)          # only what this version knows

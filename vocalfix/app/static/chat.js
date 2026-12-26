@@ -1,21 +1,24 @@
 // The chat beside every page. The agent runs on this computer (chat.py); the page asks for its answer while it grows.
 'use strict';
 (() => {
-const C = { place: null, running: false, seen: '', timer: null, account: null, draft: new Map(), versions: [] };
+const C = { place: null, running: false, seen: '', timer: null, account: null, draft: new Map(), versions: [], chains: [] };
 const OPEN = 'vf_chat_', MODEL = 'vf_chat_model';
 const IDEAS = {
   stage: ['Tune all takes, keep them natural', 'Make this one warmer and airier', 'Where are the problems in this take?', 'Only fix the notes in the part I am looping'],
   session: ['What needs fixing here?', 'Fix the pitch in my selection, but keep it natural', 'Make this take warmer and airier', 'Even out the loud and quiet words'],
+  chain: ['Make it airy but close', 'Two versions that really differ: one dry, one wide and dark', 'Same as this one, but less reverb', 'Put an echo where a line ends'],
   home: ['How do I compare several takes?', 'How do I match a reference singer?', 'Which session did I work on last?'],
 };
 const HELLO = {
   stage: 'Say what you want in your own words. New versions appear beside your takes, and you keep the one you like.',
   session: 'Say what you want in your own words, about the whole take or the part you select. You hear each suggestion against your own version before anything changes.',
+  chain: 'Say how it should feel, in your own words. New versions appear next to yours, and yours stay as they are.',
   home: 'Ask how something works, or for one of your sessions. Open a recording or some takes, and the chat can work on them with you.',
 };
-const EXAMPLE = { stage: 'Take 2, but softer at the end', session: 'Make this line softer', home: 'How do I move a word onto the beat?' };
+const EXAMPLE = { stage: 'Take 2, but softer at the end', session: 'Make this line softer', chain: 'Warm and sad, but keep the words clear', home: 'How do I move a word onto the beat?' };
 const panel = $('#chatPanel'), log = $('#chatLog'), box = $('#chatText');
 const kindOf = place => place?.split('-')[0];
+const topic = place => kindOf(place) === 'session' && chainOpen() ? 'chain' : kindOf(place);          // the same conversation, on another page
 const at = path => `/api/chat/at/${C.place}${path ?? ''}`;
 
 // ------------------------------------------------------------------ showing
@@ -53,6 +56,7 @@ function bubble(message, busyNow) {
   if (busyNow && !message.steps.length && !message.text) node.append(el('p', 'chat-steps', 'Thinking…'));
   if (kindOf(C.place) === 'stage') for (const v of takesVersions().filter(v => message.made.includes(v.sid))) node.append(button(`Take ${v.take}, ${v.label}`, () => chooseVersion(v.sid), 'btn sm', 'play'));
   else if (!busyNow) for (const v of C.versions.filter(v => message.made.includes(v.sid))) node.append(suggestion(v));
+  if (!busyNow) for (const v of C.chains.filter(v => message.chains?.includes(v.id))) node.append(button(v.label, () => chooseChain(v.id), 'btn sm', 'play'));
   for (const o of message.open ?? []) node.append(button(o.title ? `Open ${o.title}` : o.page === 'takes' ? 'Go to Takes' : 'Start a new session',
     () => o.sid ? openSession(o.sid) : o.page === 'takes' ? showTakes() : $('#newSession').click(), 'btn sm', 'arrow'));
   if (message.problem) node.append(el('p', 'chat-problem', message.problem));
@@ -76,6 +80,7 @@ function suggestion(v) {
   mine.dataset.hear = 'mine';
   const theirs = button('This', () => hearOffer(v), 'btn sm', 'play');
   theirs.dataset.hear = 'offer';
+  if (chainOpen()) { card.append(button('Hear it in the editor', () => $('#backEditor').click(), 'btn sm', 'arrow')); return card; }
   if (!v.used) { listen.append(theirs, mine); card.append(listen); }
   if (v.used) decide.append(el('span', 'badge-kept', 'In use'), button('Go back', () => useOffer(v, 'back'), 'text-btn'));
   else decide.append(button('Use it', () => useOffer(v, 'use'), 'btn sm success'), button('Discard', () => dropOffer(v), 'text-btn'));
@@ -133,7 +138,8 @@ async function dropOffer(v) {
 }
 function show(d, force) {
   C.versions = d.versions ?? [];
-  const seen = JSON.stringify(d) + (kindOf(C.place) === 'stage' ? takesVersions().map(v => v.sid + v.label).join() : '');
+  C.chains = d.chains ?? [];
+  const seen = JSON.stringify(d) + topic(C.place) + (kindOf(C.place) === 'stage' ? takesVersions().map(v => v.sid + v.label).join() : '');
   C.running = d.running;
   $('#chatStop').hidden = !d.running;
   $('#chatSend').hidden = d.running;
@@ -158,7 +164,7 @@ function welcome() {
     b.onclick = () => useAccount(x.id);
     return b;
   })];
-  return [note(HELLO[kindOf(C.place)]), ...IDEAS[kindOf(C.place)].map(text => {
+  return [note(HELLO[topic(C.place)]), ...IDEAS[topic(C.place)].map(text => {
     const b = el('button', 'chat-idea', text);
     b.type = 'button';
     b.onclick = () => { box.value = text; grow(); box.focus(); };
@@ -200,7 +206,7 @@ function takeAccount(a) {
   look(true);
 }
 function usable() { box.disabled = $('#chatSend').disabled = !ready(); }
-const playing = () => kindOf(C.place) === 'stage' ? takesPlaying()
+const playing = () => kindOf(C.place) === 'stage' ? takesPlaying() : chainOpen() && S.sess ? chainPlaying()
   : kindOf(C.place) === 'session' ? { sid: S.sess.sid, at: Math.max(0, playheadT()), loop: S.sel ? [S.sel.a, S.sel.b] : null, previewing: S.preview.length > 0 } : {};
 async function send() {
   const text = box.value.trim(), place = C.place;
@@ -246,14 +252,14 @@ function place() {
 }
 // Called whenever another page, recording or set of takes is opened.
 window.chatMoved = () => {
-  const stage = takesStage(), next = stage ? 'stage-' + stage : stage === null && !$('#workspace').hidden && S.sess ? 'session-' + S.sess.sid : 'home';
+  const stage = takesStage(), next = stage ? 'stage-' + stage : stage === null && (!$('#workspace').hidden || chainOpen()) && S.sess ? 'session-' + S.sess.sid : 'home';
   if (next !== C.place) {
     if (C.place) C.draft.set(C.place, box.value);
-    Object.assign(C, { place: next, seen: '', running: false, versions: [] });
+    Object.assign(C, { place: next, seen: '', running: false, versions: [], chains: [] });
     box.value = C.draft.get(next) ?? '';
-    box.placeholder = EXAMPLE[kindOf(next)];
     log.replaceChildren();
   }
+  box.placeholder = EXAMPLE[topic(next)];
   place();
   if (!panel.hidden) { grow(); look(true); }
 };

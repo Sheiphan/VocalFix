@@ -61,6 +61,8 @@ HERE = {
 - You never change their session. `draft SESSION --label NAME` makes a copy with all their fixes in it; change that copy. `tune` (without --stage or
   --takes) starts from the recording again and leaves their fixes out, so use it only when they want the whole take tuned. The singer hears your copy
   against their own under your answer, and clicks Use it or Discard. Make one copy unless they ask for more to compare.
+- For the sound as a whole (a feeling, "professional", EQ, compression, echo, reverb, effects), use `chain SESSION`. It adds versions to the Vocal chain
+  page and never changes the ones there. Two that really differ are better than one. Pitch, timing and single notes stay with `draft`.
 - To build on a suggestion of yours they liked, draft from that suggestion's id. After they use one, its changes are in the session.""",
     "home": """- Nothing is open. You can answer questions about VocalFix from the manual, look through the saved sessions with the `sessions` command, and put a
   button under your answer with offer_to_open. You can't tune anything here: offer to open the session or the Takes page, where you can.""",
@@ -240,9 +242,15 @@ def _versions(place):
     return {sid for sid, _ in (takes.members(key) if kind == "stage" else server.proposals.listed(key) if kind == "session" else ())}
 
 
+def _chains(place):
+    """The versions on the Vocal chain page of a session."""
+    kind, _, key = place.partition("-")
+    return [v["id"] for v in server.chains.read(key)["versions"]] if kind == "session" else []
+
+
 DOING = {"tune": "Tuning", "draft": "Making a copy", "takes": "Looking at the takes", "notes": "Reading the notes", "issues": "Looking for problems",
          "review": "Checking the result", "status": "Looking at a version", "fixes": "Reading the fixes", "tone": "Shaping the tone",
-         "level": "Evening out the level", "balance": "Setting breaths and sibilants", "timing": "Moving words", "quantize": "Tightening the timing",
+         "level": "Evening out the level", "chain": "Working on the vocal chain", "balance": "Setting breaths and sibilants", "timing": "Moving words", "quantize": "Tightening the timing",
          "key": "Setting the key", "undo": "Taking a change back", "sessions": "Looking through your sessions", "transpose": "Transposing", "tune-hits": "Tuning hits", "shape": "Shaping notes", "note": "Correcting notes", "draw": "Drawing a pitch line"}
 
 
@@ -264,10 +272,10 @@ class Run:
     def __init__(self, place, chat, question, prompt, model, account):
         self.place, self.chat, self.prompt, self.model, self.account = place, chat, prompt, model, account
         self.kind, _, self.key = place.partition("-")
-        self.answer = {"role": "agent", "text": "", "steps": [], "made": [], "open": [], "problem": None}
+        self.answer = {"role": "agent", "text": "", "steps": [], "made": [], "chains": [], "open": [], "problem": None}
         self.earlier = chat["messages"]
         chat["messages"] = [*chat["messages"], {"role": "singer", "text": question}][-MOST_MESSAGES:]
-        self.before = _versions(place)
+        self.before, self.chains = _versions(place), _chains(place)
         self.process, self.stopped, self.done = None, False, False
         self._save()
         self.thread = threading.Thread(target=self._work, daemon=True)
@@ -297,6 +305,7 @@ class Run:
                     time.sleep(0.2)
             now = _versions(self.place)
             self.answer["made"] = sorted(now - self.before)
+            self.answer["chains"] = [v for v in _chains(self.place) if v not in self.chains]
             self.answer["text"] = self.answer["text"].strip()
             self._save(self.answer)
             self.done = True
@@ -425,6 +434,12 @@ def _page(place, playing):
         text = "Open in the editor:\n" + cli.show(commands._status(w))
         if made := server.proposals.summary(key):
             text += "\nyour suggestions so far:\n" + cli.show([{"id": m["sid"], "name": m["label"], "used": m["used"]} for m in made], 1)
+        if playing.page == "chain":
+            d = server.chains.state(key)
+            text = "On the Vocal chain page of:\n" + cli.show({"session": key, "title": d["title"], "tempo": d["tempo"], "backing": d["backing"], "versions": commands._chain_rows(d) or "None yet."})
+            v = next((v for v in d["versions"] if v["id"] == playing.sid), None)
+            now, doing = (f"They are listening to {v['label']} ({v['id']}). \"This\" means that version." if v else ""), "looping"
+            return f"<page>\n{text}\n{now}{f' They are looping {playing.loop[0]:.2f} to {playing.loop[1]:.2f} s.' if playing.loop else ''}\n</page>\n\n"
         now, doing = ("They are trying out a fix that isn't accepted yet, so it is not in the session." if playing.previewing else ""), "working on the range"
     if playing.loop:
         now += f" They are {doing} {playing.loop[0]:.2f} to {playing.loop[1]:.2f} s."
@@ -439,6 +454,7 @@ class Playing(BaseModel):
     at: float = Field(0, ge=0)
     loop: tuple[float, float] | None = None
     previewing: bool = False
+    page: Literal["editor", "chain"] = "editor"
 
 
 class ChatReq(BaseModel):
@@ -456,7 +472,8 @@ def _from_this_computer(request):
 def _show(place):
     run, more = RUNS.get(place), {}
     if place.startswith("session-"):
-        more = {"versions": server.proposals.summary(place.partition("-")[2])}
+        more = {"versions": server.proposals.summary(place.partition("-")[2]),
+                "chains": [{k: v[k] for k in ("id", "label", "note")} for v in server.chains.read(place.partition("-")[2])["versions"]]}
     if run and not run.done:
         return {"messages": run.messages(), "running": True, **more}
     return {"messages": _saved(place)["messages"], "running": False, **more}
